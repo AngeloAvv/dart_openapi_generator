@@ -902,6 +902,56 @@ void main() {
 
       expect(src, contains('.map((e) => PointsResponse.fromJson(e))'));
     });
+
+    SpecDocument docWithWrapper(String name, SchemaObject component) => _makeDoc(
+      schemas: {
+        name: component,
+        'Box': ObjectSchema(
+          name: 'Box',
+          properties: [
+            SchemaProperty(
+              specName: 'items',
+              schema: ArraySchema(
+                items: AllOfSchema(name: name, schemas: [component]),
+              ),
+              isRequired: true,
+            ),
+          ],
+          required: const ['items'],
+        ),
+      },
+    );
+
+    test('items of an allOf wrapping a primitive decode as the primitive', () {
+      // `UserId` is a typedef for String: it has no fromJson to call.
+      final src = _source(
+        docWithWrapper(
+          'UserId',
+          const PrimitiveSchema(name: 'UserId', primitiveType: 'string'),
+        ),
+        'models/box.dart',
+      );
+
+      expect(src, contains('.map((e) => e as String)'));
+      expect(src, isNot(contains('UserId.fromJson')));
+    });
+
+    test('items of an allOf wrapping a number enum go through num', () {
+      // jsonDecode yields an int for `1`, which `as double` rejects.
+      final src = _source(
+        docWithWrapper(
+          'Rating',
+          const EnumSchema(
+            name: 'Rating',
+            enumType: 'number',
+            values: [1, 2.5],
+          ),
+        ),
+        'models/box.dart',
+      );
+
+      expect(src, contains('Rating.fromJson((e as num).toDouble())'));
+    });
   });
 
   group('ModelGenerator — model_class_modifier', () {

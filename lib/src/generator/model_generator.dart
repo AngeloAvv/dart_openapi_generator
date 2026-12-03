@@ -1402,19 +1402,7 @@ final class ModelGenerator {
     }
 
     if (schema is AllOfSchema && schema.name != null) {
-      final cls = _registry.dartClassName(schema.name!);
-      // Single-ref wrapper: resolved schema may be an enum (cast to primitive, not Map)
-      if (schema.schemas.length == 1 && schema.schemas.first is EnumSchema) {
-        final resolved = schema.schemas.first as EnumSchema;
-        final castType =
-            resolved.enumType == 'integer'
-                ? 'int'
-                : resolved.enumType == 'number'
-                ? 'double'
-                : 'String';
-        return '$cls.fromJson($jsonAccess as $castType)';
-      }
-      return '$cls.fromJson($jsonAccess as Map<String, dynamic>)';
+      return _allOfFromJsonVar(schema, jsonAccess);
     }
 
     if (schema is OneOfSchema && schema.name != null) {
@@ -1488,16 +1476,17 @@ final class ModelGenerator {
 
   String _allOfFromJsonVar(AllOfSchema schema, String varName) {
     final cls = _registry.dartClassName(schema.name!);
-    // Single-ref wrapper: resolved schema may be an enum (cast to primitive, not Map)
-    if (schema.schemas.length == 1 && schema.schemas.first is EnumSchema) {
-      final resolved = schema.schemas.first as EnumSchema;
-      final castType =
-          resolved.enumType == 'integer'
-              ? 'int'
-              : resolved.enumType == 'number'
-              ? 'double'
-              : 'String';
-      return '$cls.fromJson($varName as $castType)';
+    // Single-ref wrapper: the member may be a primitive or an enum rather than
+    // an object, so it must not be cast to a Map.
+    if (schema.schemas.length == 1) {
+      final member = schema.schemas.first;
+      // A primitive component is emitted as a typedef with no fromJson.
+      if (member is PrimitiveSchema) {
+        return _primitiveFromJsonVar(member, varName);
+      }
+      if (member is EnumSchema) {
+        return '$cls.fromJson(${_enumWireFromJson(member, varName)})';
+      }
     }
     return '$cls.fromJson($varName as Map<String, dynamic>)';
   }
