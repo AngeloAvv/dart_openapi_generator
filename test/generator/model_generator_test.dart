@@ -903,24 +903,25 @@ void main() {
       expect(src, contains('.map((e) => PointsResponse.fromJson(e))'));
     });
 
-    SpecDocument docWithWrapper(String name, SchemaObject component) => _makeDoc(
-      schemas: {
-        name: component,
-        'Box': ObjectSchema(
-          name: 'Box',
-          properties: [
-            SchemaProperty(
-              specName: 'items',
-              schema: ArraySchema(
-                items: AllOfSchema(name: name, schemas: [component]),
-              ),
-              isRequired: true,
+    SpecDocument docWithWrapper(String name, SchemaObject component) =>
+        _makeDoc(
+          schemas: {
+            name: component,
+            'Box': ObjectSchema(
+              name: 'Box',
+              properties: [
+                SchemaProperty(
+                  specName: 'items',
+                  schema: ArraySchema(
+                    items: AllOfSchema(name: name, schemas: [component]),
+                  ),
+                  isRequired: true,
+                ),
+              ],
+              required: const ['items'],
             ),
-          ],
-          required: const ['items'],
-        ),
-      },
-    );
+          },
+        );
 
     test('items of an allOf wrapping a primitive decode as the primitive', () {
       // `UserId` is a typedef for String: it has no fromJson to call.
