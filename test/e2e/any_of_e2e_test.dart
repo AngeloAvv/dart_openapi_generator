@@ -1,0 +1,79 @@
+import 'dart:io';
+import 'dart:isolate';
+
+import 'package:path/path.dart' as p;
+import 'package:test/test.dart';
+
+import '../support/fixtures.dart';
+
+/// Compiles the code generated from `any_of.yaml` and decodes payloads with
+/// it (see `driver/any_of_driver.dart`).
+void main() {
+  late Map<String, Object?> results;
+
+  setUpAll(() async {
+    final dir = await Directory.systemTemp.createTemp('any_of_e2e');
+    addTearDown(() => dir.delete(recursive: true));
+
+    final generated = await generateFixture('any_of.yaml');
+    for (final MapEntry(:key, :value) in generated.files.entries) {
+      File(p.join(dir.path, 'any_of', key))
+        ..createSync(recursive: true)
+        ..writeAsStringSync(value);
+    }
+    final driver = p.join(p.dirname(await fixturePath('')), 'e2e', 'driver');
+    final main = File(
+      p.join(driver, 'any_of_driver.dart'),
+    ).copySync(p.join(dir.path, 'main.dart'));
+
+    final port = ReceivePort();
+    final errors = ReceivePort();
+    await Isolate.spawnUri(
+      main.uri,
+      const [],
+      port.sendPort,
+      // Resolves `package:dio` with this package's configuration.
+      packageConfig: await Isolate.packageConfig,
+      onError: errors.sendPort,
+    );
+    final message = await Future.any([
+      port.first,
+      errors.first.then((error) => throw StateError('Driver failed: $error')),
+    ]);
+    port.close();
+    errors.close();
+    results = Map<String, Object?>.from(message as Map);
+  });
+
+  test('anyOf [\$ref, null] decodes to a nullable reference', () {
+    expect(results['nullDevice'], isTrue);
+    expect(results['device'], 'abc');
+  });
+
+  test('anyOf [T, null] decodes to a nullable primitive', () {
+    expect(results['nullNote'], isTrue);
+    expect(results['note'], 'after breakfast');
+  });
+
+  test('an inline multi-branch anyOf property keeps the raw value', () {
+    expect(results['nullKind'], isTrue);
+    expect(results['kind'], 'weight');
+  });
+
+  test('nullable anyOf fields round-trip through toJson', () {
+    expect(results['roundTrip'], {
+      'id': 2,
+      'kind': 'weight',
+      'device': {'serial': 'abc'},
+      'note': 'after breakfast',
+    });
+  });
+
+  test('an anyOf response body picks the first branch that decodes', () {
+    expect(results['readings'], 'readings:1');
+    expect(results['summaries'], 'summaries:4,5');
+    expect(results['summariesToJson'], [
+      {'count': 6},
+    ]);
+  });
+}

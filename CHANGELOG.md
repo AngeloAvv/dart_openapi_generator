@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`anyOf` support.** A schema using `anyOf` stopped the build with a parse error. It is now generated like a `oneOf`: a sealed class whose `fromJson` dispatches on the `discriminator` when one is declared, and otherwise returns the first variant that decodes. `{type: 'null'}` branches make the result nullable instead of becoming a variant, so the OpenAPI 3.1 idiom `anyOf: [{$ref: Foo}, {type: 'null'}]` that Pydantic and FastAPI emit for `Foo | None` is a nullable `Foo`, and `anyOf: [{type: string}, {type: 'null'}]` is a `String?`.
+
 ## [0.6.0] - 2026-11-08
 
 ### Changed (breaking)

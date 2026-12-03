@@ -8,7 +8,7 @@ import 'source_map.dart';
 ///
 /// Implements the discrimination rules from OpenAPI 3.x § Schema Object:
 ///   1. `$ref` key → delegate to [RefResolver] (FIRST; overrides all sibling keys in 3.0)
-///   2. `anyOf` key → throw [OpenApiParseException] (unsupported; deferred to v0.2.x)
+///   2. `anyOf` key → [OneOfSchema] without a discriminator (see [_parseAnyOf])
 ///   3. `allOf` key → [AllOfSchema]
 ///   4. `oneOf` key → [OneOfSchema] (with optional discriminator validation)
 ///   5. `enum` key → [EnumSchema]
@@ -90,14 +90,9 @@ final class SchemaParser {
       return _refResolver.resolve(ref, jsonPointer);
     }
 
-    // 2. anyOf → reject (unsupported in v0.1.0)
+    // 2. anyOf → OneOfSchema (see _parseAnyOf)
     if (raw.containsKey('anyOf')) {
-      throw OpenApiParseException(
-        '"anyOf" is not supported in v0.1.0 (planned for v0.2.x). '
-        'Use "oneOf" with a discriminator instead.',
-        jsonPointer: '$jsonPointer/anyOf',
-        sourceSpan: _sourceMap.spanAt('$jsonPointer/anyOf'),
-      );
+      return _parseAnyOf(raw, jsonPointer, name);
     }
 
     // 3. allOf → AllOfSchema
@@ -246,18 +241,98 @@ final class SchemaParser {
         sourceSpan: _sourceMap.spanAt('$pointer/oneOf'),
       );
     }
+    final variants = _parseBranches(oneOfList, '$pointer/oneOf');
+    return _buildUnion(raw, pointer, name, variants, keyword: 'oneOf');
+  }
 
-    final variants = <SchemaObject>[];
-    for (var i = 0; i < oneOfList.length; i++) {
-      variants.add(
-        parseWithName(
-          Map<String, dynamic>.from(oneOfList[i] as Map),
-          '$pointer/oneOf/$i',
-          null,
-        ),
+  /// Parses an `anyOf` schema.
+  ///
+  /// `anyOf` means "valid against at least one branch". A client decoding a
+  /// payload only needs one matching shape, so an `anyOf` is generated
+  /// exactly like a `oneOf`: a sealed class whose `fromJson` tries each branch
+  /// in order (or dispatches on a `discriminator`, when one is declared). The
+  /// one behavioral difference is that a payload matching several branches is
+  /// not an error: the first branch in generation order wins.
+  ///
+  /// `{type: 'null'}` branches are not variants: they make the result
+  /// nullable. That covers the OpenAPI 3.1 spelling of an optional reference,
+  /// `anyOf: [{$ref: Foo}, {type: 'null'}]` (what Pydantic and FastAPI emit
+  /// for `Foo | None`), which becomes a nullable `Foo` rather than a union.
+  SchemaObject _parseAnyOf(
+    Map<String, dynamic> raw,
+    String pointer,
+    String? name,
+  ) {
+    final anyOfList = raw['anyOf'] as List?;
+    if (anyOfList == null || anyOfList.isEmpty) {
+      throw OpenApiParseException(
+        '"anyOf" must be a non-empty list of schemas.',
+        jsonPointer: '$pointer/anyOf',
+        sourceSpan: _sourceMap.spanAt('$pointer/anyOf'),
+      );
+    }
+    final all = _parseBranches(anyOfList, '$pointer/anyOf');
+    final variants = all.where((v) => v is! NullSchema).toList();
+    final hasNullBranch = variants.length != all.length;
+    final isNullable = hasNullBranch || raw['nullable'] == true;
+
+    if (variants.isEmpty) {
+      // anyOf: [{type: null}] — only null is valid.
+      return NullSchema(name: name, description: raw['description'] as String?);
+    }
+
+    if (variants.length == 1 && name == null && raw['discriminator'] == null) {
+      final only = variants.single;
+      if (only.name != null) {
+        // A `$ref` branch is the shared component instance and must not be
+        // mutated. Wrap it the same way as the OpenAPI 3.0 idiom
+        // `{allOf: [{$ref}], nullable: true}` (see [_parseAllOf]).
+        return AllOfSchema(
+          name: only.name,
+          description: raw['description'] as String?,
+          schemas: [only],
+          isNullable: isNullable,
+        );
+      }
+      return _withNullable(
+        _withDescription(only, raw['description'] as String?),
+        isNullable,
       );
     }
 
+    return _buildUnion(
+      raw,
+      pointer,
+      name,
+      variants,
+      keyword: 'anyOf',
+      collapseSingle: false,
+      isNullable: isNullable,
+    );
+  }
+
+  List<SchemaObject> _parseBranches(List<dynamic> branches, String pointer) {
+    return [
+      for (var i = 0; i < branches.length; i++)
+        parseWithName(
+          Map<String, dynamic>.from(branches[i] as Map),
+          '$pointer/$i',
+          null,
+        ),
+    ];
+  }
+
+  /// Builds the [OneOfSchema] for a `oneOf` or `anyOf` ([keyword]) whose
+  /// branches are [variants].
+  SchemaObject _buildUnion(
+    Map<String, dynamic> raw,
+    String pointer,
+    String? name,
+    List<SchemaObject> variants, {
+    required String keyword,
+    bool collapseSingle = true,
+    bool isNullable = false,
+  }) {
     // A single-branch oneOf in an inline position (a parameter, a body) is just
     // that branch with extra ceremony: collapse it instead of generating a
     // sealed wrapper with one case. Named schemas are left alone — collapsing
@@ -277,7 +352,10 @@ final class SchemaParser {
     //     `isNullable` for `oneOf`), so nothing is lost relative to the
     //     non-collapsed path. If `oneOf` ever gains nullability support, it
     //     must be propagated here too.
-    if (variants.length == 1 && name == null && raw['discriminator'] == null) {
+    if (collapseSingle &&
+        variants.length == 1 &&
+        name == null &&
+        raw['discriminator'] == null) {
       return _withDescription(variants.first, raw['description'] as String?);
     }
 
@@ -304,16 +382,70 @@ final class SchemaParser {
 
       // Validate discriminator: every resolved variant must have the property
       // Run AFTER resolution (variants list is now resolved) — Pitfall 7
-      _validateDiscriminator(variants, discriminatorPropertyName, pointer);
+      _validateDiscriminator(
+        variants,
+        discriminatorPropertyName,
+        pointer,
+        keyword,
+      );
     }
 
     return OneOfSchema(
       name: name,
       description: raw['description'] as String?,
+      isNullable: isNullable,
       variants: variants,
       discriminatorPropertyName: discriminatorPropertyName,
       discriminatorMapping: discriminatorMapping,
     );
+  }
+
+  /// Returns [schema] with `isNullable: true` when [nullable] is set, or
+  /// [schema] unchanged otherwise (or when it is a named component, which is
+  /// shared and must not change; callers wrap those in an [AllOfSchema]).
+  SchemaObject _withNullable(SchemaObject schema, bool nullable) {
+    if (!nullable || schema.isNullable || schema.name != null) return schema;
+    return switch (schema) {
+      ObjectSchema() => ObjectSchema(
+        description: schema.description,
+        isNullable: true,
+        properties: schema.properties,
+        required: schema.required,
+        additionalProperties: schema.additionalProperties,
+      ),
+      EnumSchema() => EnumSchema(
+        description: schema.description,
+        isNullable: true,
+        enumType: schema.enumType,
+        values: schema.values,
+      ),
+      PrimitiveSchema() => PrimitiveSchema(
+        description: schema.description,
+        isNullable: true,
+        primitiveType: schema.primitiveType,
+        format: schema.format,
+        contentMediaType: schema.contentMediaType,
+        contentEncoding: schema.contentEncoding,
+      ),
+      ArraySchema() => ArraySchema(
+        description: schema.description,
+        isNullable: true,
+        items: schema.items,
+      ),
+      AllOfSchema() => AllOfSchema(
+        description: schema.description,
+        isNullable: true,
+        schemas: schema.schemas,
+      ),
+      OneOfSchema() => OneOfSchema(
+        description: schema.description,
+        isNullable: true,
+        variants: schema.variants,
+        discriminatorPropertyName: schema.discriminatorPropertyName,
+        discriminatorMapping: schema.discriminatorMapping,
+      ),
+      _ => schema,
+    };
   }
 
   /// Returns [schema] carrying [description], or [schema] unchanged when the
@@ -385,15 +517,16 @@ final class SchemaParser {
     List<SchemaObject> variants,
     String discriminatorProperty,
     String pointer,
+    String keyword,
   ) {
     for (var i = 0; i < variants.length; i++) {
       final variant = variants[i];
       if (!_hasDiscriminatorProperty(variant, discriminatorProperty)) {
         throw OpenApiParseException(
-          'oneOf variant at index $i is missing the discriminator property '
+          '$keyword variant at index $i is missing the discriminator property '
           '"$discriminatorProperty". Every variant must declare this property.',
-          jsonPointer: '$pointer/oneOf/$i',
-          sourceSpan: _sourceMap.spanAt('$pointer/oneOf/$i'),
+          jsonPointer: '$pointer/$keyword/$i',
+          sourceSpan: _sourceMap.spanAt('$pointer/$keyword/$i'),
         );
       }
     }

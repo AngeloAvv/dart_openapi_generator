@@ -387,6 +387,31 @@ final class GetPointsResponsePointList extends GetPointsResponse {
 A `oneOf` with one branch, written inline (on a parameter or a body), is collapsed
 to that branch — no wrapper is generated.
 
+### anyOf
+
+An `anyOf` is generated exactly like a `oneOf`: a sealed class whose `fromJson`
+dispatches on the `discriminator` when there is one, and otherwise returns the first
+variant that decodes. A payload valid against several branches is not an error; the
+first one in generation order wins.
+
+`{type: 'null'}` branches are not variants: they make the result nullable. The
+OpenAPI 3.1 spelling of an optional value, which Pydantic and FastAPI emit for
+`Foo | None`, therefore needs no wrapper:
+
+```yaml
+owner:
+  anyOf:
+    - $ref: '#/components/schemas/User'
+    - type: 'null'
+```
+
+```dart
+final User? owner;
+```
+
+An inline `anyOf` with a single non-null branch collapses to that branch, like an
+inline single-branch `oneOf`.
+
 ## Service
 
 For each OpenAPI tag, the generator emits one file `services/{tag}_api.dart` containing
