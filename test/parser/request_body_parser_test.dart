@@ -92,17 +92,13 @@ void main() {
     });
 
     test('the schema of an untyped media type is not parsed', () {
-      // `anyOf` would throw if it were parsed: the XML schema never reaches
-      // the generated code, so it must not break the build either.
+      // An empty `oneOf` would throw if it were parsed: the XML schema never
+      // reaches the generated code, so it must not break the build either.
       final op = _parseOperation(
         requestBody: {
           'content': {
             'application/xml': {
-              'schema': {
-                'anyOf': [
-                  {'type': 'string'},
-                ],
-              },
+              'schema': {'oneOf': <dynamic>[]},
             },
           },
         },
