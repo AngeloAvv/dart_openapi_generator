@@ -339,7 +339,7 @@ Every generated multipart method states this in its dartdoc.
 | `oneOf` with `discriminator` | Supported; an unrecognised value throws, or becomes `Unknown<Name>` when [lenient](/generated-code#unknown-variants) |
 | `oneOf` without `discriminator` | Supported; `fromJson` tries each variant, most specific first |
 | `oneOf` branch that is a `$ref` | Reused as a standalone class implementing the wrapper (see [Generated Code](/generated-code)) |
-| `anyOf` | Not supported — throws a parse error. Use `oneOf` with a discriminator instead. |
+| `anyOf` | Supported; generated like `oneOf`. `{type: 'null'}` branches make the result nullable (`anyOf: [{$ref: Foo}, {type: 'null'}]` → `Foo?`) |
 | Same-document `$ref` (`#/components/schemas/…`) | Supported |
 | Same-document `$ref` to a parameter, request body, response or path item (`#/components/parameters/…`, `requestBodies`, `responses`, `pathItems`, or any local pointer, array indices included) | Supported, including chains of references. A path item `$ref` may sit next to local fields: the result is the referenced item plus the local fields it does not define, and on a conflicting field (an operation, `parameters`, …) the local one wins as a whole |
 | External `$ref` (URL or file path) | Not supported |
@@ -445,9 +445,8 @@ rename one schema or operation in the spec.
 
 - **No remote/HTTPS spec support.** `input_spec` must be a local file — the builder factory reads it synchronously, before any async I/O is possible.
 - **Validation keywords are not enforced.** `minimum`, `pattern`, `minItems`, `if`/`then`/`else`, `not`, `unevaluated*` and the others are not enforced by design (the validation keywords declared on a property are documented on its field). See [Keywords that are not enforced](#keywords-that-are-not-enforced).
-- **No `anyOf` support.** Schemas using `anyOf` cause a parse error. Use `oneOf` with a discriminator as an alternative.
 - **Same-document `$ref` only.** External file or URL references are not resolved — they cause a parse error. Everything a `$ref` points at — schema, parameter, request body, response or path item — must be in the same spec file.
-- **`oneOf` without a discriminator decodes by trial.** `fromJson` tries the variants most-specific-first and returns the first that decodes. Two variants that accept the same payload are genuinely ambiguous — add a `discriminator.propertyName` to make the choice explicit.
+- **`oneOf` and `anyOf` without a discriminator decode by trial.** `fromJson` tries the variants most-specific-first and returns the first that decodes. Two variants that accept the same payload are genuinely ambiguous — add a `discriminator.propertyName` to make the choice explicit.
 - **A `oneOf` wrapper shares its file with its `$ref` branches.** Dart only allows a `sealed` type to be implemented from inside its own library, so the wrapper and its branches are emitted together. Which file a model lands in therefore depends on the spec's `oneOf` graph; import the generated barrel (`generated.dart`), not individual model files.
 - **`in: cookie` parameters are not generated.** The generator logs a warning and recommends Dio interceptors for cookie-based auth.
 - **`requestBody` on GET/HEAD/OPTIONS is not sent.** A warning is logged; HTTP semantics prevent sending a body on these methods.

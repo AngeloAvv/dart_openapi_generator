@@ -451,15 +451,163 @@ void main() {
       });
     });
 
-    group('anyOf rejection', () {
-      test('anyOf present → throws with v0.2.x mention', () {
-        expectLater(
+    group('anyOf', () {
+      const petDoc = {
+        'components': {
+          'schemas': {
+            'Pet': {
+              'type': 'object',
+              'properties': {
+                'name': {'type': 'string'},
+              },
+            },
+            'Cat': {
+              'type': 'object',
+              'properties': {
+                'kind': {'type': 'string'},
+              },
+            },
+            'Dog': {
+              'type': 'object',
+              'properties': {
+                'kind': {'type': 'string'},
+              },
+            },
+          },
+        },
+      };
+
+      test('multi-branch anyOf → OneOfSchema without discriminator', () {
+        final result = _makeParser().parse({
+          'anyOf': [
+            {'type': 'string'},
+            {'type': 'integer'},
+          ],
+        }, '#');
+        expect(result, isA<OneOfSchema>());
+        final union = result as OneOfSchema;
+        expect(union.variants, hasLength(2));
+        expect(union.discriminatorPropertyName, isNull);
+        expect(union.isNullable, isFalse);
+      });
+
+      test('anyOf [T, null] → nullable T', () {
+        final result = _makeParser().parse({
+          'anyOf': [
+            {'type': 'string', 'format': 'date'},
+            {'type': 'null'},
+          ],
+          'description': 'the wrapper description',
+        }, '#');
+        expect(result, isA<PrimitiveSchema>());
+        final s = result as PrimitiveSchema;
+        expect(s.isNullable, isTrue);
+        expect(s.format, 'date');
+        expect(s.description, 'the wrapper description');
+      });
+
+      test(r'anyOf [$ref, null] → nullable reference, component untouched', () {
+        final parser = _makeParser(petDoc);
+        final result = parser.parse({
+          'anyOf': [
+            {r'$ref': '#/components/schemas/Pet'},
+            {'type': 'null'},
+          ],
+        }, '#');
+        expect(result, isA<AllOfSchema>());
+        final wrapper = result as AllOfSchema;
+        expect(wrapper.name, 'Pet');
+        expect(wrapper.isNullable, isTrue);
+        expect(wrapper.schemas.single.isNullable, isFalse);
+      });
+
+      test(r'anyOf [$ref] without null → non-nullable reference', () {
+        final result = _makeParser(petDoc).parse({
+          'anyOf': [
+            {r'$ref': '#/components/schemas/Pet'},
+          ],
+        }, '#');
+        expect(result.name, 'Pet');
+        expect(result.isNullable, isFalse);
+      });
+
+      test('anyOf [A, B, null] → nullable OneOfSchema of A and B', () {
+        final result = _makeParser().parse({
+          'anyOf': [
+            {'type': 'string'},
+            {'type': 'integer'},
+            {'type': 'null'},
+          ],
+        }, '#');
+        expect(result, isA<OneOfSchema>());
+        final union = result as OneOfSchema;
+        expect(union.variants, hasLength(2));
+        expect(union.variants, everyElement(isA<PrimitiveSchema>()));
+        expect(union.isNullable, isTrue);
+      });
+
+      test('named single-branch anyOf is kept as a union', () {
+        // Collapsing '#/components/schemas/Foo: {anyOf: [Bar]}' would make Foo
+        // disappear, exactly as for oneOf.
+        final result = _makeParser().parse(
+          {
+            'anyOf': [
+              {'type': 'string'},
+            ],
+          },
+          '#/components/schemas/Foo',
+          name: 'Foo',
+        );
+        expect(result, isA<OneOfSchema>());
+        expect(result.name, 'Foo');
+      });
+
+      test('anyOf [null] → NullSchema', () {
+        final result = _makeParser().parse({
+          'anyOf': [
+            {'type': 'null'},
+          ],
+        }, '#');
+        expect(result, isA<NullSchema>());
+      });
+
+      test('anyOf with a discriminator keeps it', () {
+        final result = _makeParser(petDoc).parse({
+          'anyOf': [
+            {r'$ref': '#/components/schemas/Cat'},
+            {r'$ref': '#/components/schemas/Dog'},
+          ],
+          'discriminator': {'propertyName': 'kind'},
+        }, '#');
+        expect(result, isA<OneOfSchema>());
+        expect((result as OneOfSchema).discriminatorPropertyName, 'kind');
+      });
+
+      test('discriminator missing on a branch → error points at anyOf', () {
+        expect(
+          () => _makeParser(petDoc).parse({
+            'anyOf': [
+              {r'$ref': '#/components/schemas/Cat'},
+              {r'$ref': '#/components/schemas/Pet'},
+            ],
+            'discriminator': {'propertyName': 'kind'},
+          }, '#'),
+          throwsA(
+            isA<OpenApiParseException>()
+                .having((e) => e.jsonPointer, 'jsonPointer', '#/anyOf/1')
+                .having((e) => e.message, 'message', startsWith('anyOf')),
+          ),
+        );
+      });
+
+      test('empty anyOf → throws', () {
+        expect(
           () => _makeParser().parse({'anyOf': []}, '#'),
           throwsA(
             isA<OpenApiParseException>().having(
               (e) => e.message,
               'message',
-              contains('v0.2.x'),
+              contains('"anyOf" must be a non-empty list'),
             ),
           ),
         );

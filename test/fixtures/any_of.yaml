@@ -1,0 +1,62 @@
+# Feature: anyOf, as emitted by Pydantic/FastAPI for OpenAPI 3.1.
+#   - anyOf: [{$ref}, {type: null}]   → nullable reference (Foo | None)
+#   - anyOf: [{type: T}, {type: null}] → nullable primitive
+#   - anyOf: [A, B, {type: null}]      → nullable sealed union
+#   - anyOf: [list<A>, list<B>]        → union response body
+openapi: "3.1.0"
+info:
+  title: "anyOf Fixture"
+  version: "1.0.0"
+paths:
+  /readings:
+    get:
+      operationId: listReadings
+      responses:
+        "200":
+          description: Full or summarized readings
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: array
+                    items:
+                      $ref: "#/components/schemas/Reading"
+                  - type: array
+                    items:
+                      $ref: "#/components/schemas/ReadingSummary"
+components:
+  schemas:
+    Kind:
+      type: string
+      enum: [blood_pressure, weight]
+    Device:
+      type: object
+      properties:
+        serial:
+          type: string
+      required: [serial]
+    ReadingSummary:
+      type: object
+      properties:
+        count:
+          type: integer
+      required: [count]
+    Reading:
+      type: object
+      properties:
+        id:
+          type: integer
+        kind:
+          anyOf:
+            - $ref: "#/components/schemas/Kind"
+            - type: string
+            - type: "null"
+        device:
+          anyOf:
+            - $ref: "#/components/schemas/Device"
+            - type: "null"
+        note:
+          anyOf:
+            - type: string
+            - type: "null"
+      required: [id, kind, device, note]
