@@ -307,7 +307,7 @@ Every generated multipart method states this in its dartdoc.
 | `oneOf` branch that is a `$ref` | Reused as a standalone class implementing the wrapper (see [Generated Code](/generated-code)) |
 | `anyOf` | Not supported — throws a parse error. Use `oneOf` with a discriminator instead. |
 | Same-document `$ref` (`#/components/schemas/…`) | Supported |
-| Same-document `$ref` to a parameter, request body, response or path item (`#/components/parameters/…`, `requestBodies`, `responses`, `pathItems`, or any local pointer) | Supported, including chains of references |
+| Same-document `$ref` to a parameter, request body, response or path item (`#/components/parameters/…`, `requestBodies`, `responses`, `pathItems`, or any local pointer, array indices included) | Supported, including chains of references. A path item `$ref` may sit next to local fields: the result is the referenced item plus the local fields it does not define, and on a conflicting field (an operation, `parameters`, …) the local one wins as a whole |
 | External `$ref` (URL or file path) | Not supported |
 | Recursive / circular `$ref` | Supported via `late` nullable fields |
 | OpenAPI 3.0 `nullable: true` | Supported |

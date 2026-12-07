@@ -85,5 +85,43 @@ void main() {
         throwsA(isA<OpenApiParseException>()),
       );
     });
+
+    group('resolveObject array segments (RFC 6901)', () {
+      RefResolver resolver() => RefResolver({
+        'openapi': '3.1.0',
+        'x-items': [
+          {'a': 1},
+          {'b': 2},
+          'text',
+          {
+            'nested': [
+              {'c': 3},
+            ],
+          },
+        ],
+      }, const SourceMap.empty());
+
+      test('a decimal index selects the element', () {
+        expect(resolver().resolveObject('#/x-items/1', '#'), {'b': 2});
+        expect(resolver().resolveObject('#/x-items/3/nested/0', '#'), {'c': 3});
+      });
+
+      for (final ref in [
+        '#/x-items/01',
+        '#/x-items/-1',
+        '#/x-items/+1',
+        '#/x-items/4',
+        '#/x-items/-',
+        '#/x-items/one',
+        '#/x-items/2',
+      ]) {
+        test('$ref fails', () {
+          expect(
+            () => resolver().resolveObject(ref, '#'),
+            throwsA(isA<OpenApiParseException>()),
+          );
+        });
+      }
+    });
   });
 }

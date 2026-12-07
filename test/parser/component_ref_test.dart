@@ -227,6 +227,164 @@ void main() {
       );
     });
 
+    group('with sibling fields', () {
+      final base = {
+        'parameters': [
+          {
+            'name': 'verbose',
+            'in': 'query',
+            'schema': {'type': 'boolean'},
+          },
+        ],
+      };
+      Map<String, dynamic> op(String id) => {
+        'operationId': id,
+        'responses': {
+          '204': {'description': 'ok'},
+        },
+      };
+
+      test('a local operation next to the \$ref is kept', () {
+        final doc = _parse(
+          components: {
+            'pathItems': {'Base': base},
+          },
+          paths: {
+            '/health': {
+              r'$ref': '#/components/pathItems/Base',
+              'get': op('getHealth'),
+            },
+          },
+        );
+        final operation = doc.operations.single;
+        expect(operation.operationId, 'getHealth');
+        expect(operation.parameters.map((p) => p.name), ['verbose']);
+      });
+
+      test('operations of both sides are kept; the local one wins a clash', () {
+        final doc = _parse(
+          components: {
+            'pathItems': {
+              'Base': {'get': op('referencedGet'), 'put': op('referencedPut')},
+            },
+          },
+          paths: {
+            '/health': {
+              r'$ref': '#/components/pathItems/Base',
+              'get': op('localGet'),
+              'post': op('localPost'),
+            },
+          },
+        );
+        expect(
+          {for (final o in doc.operations) o.method: o.operationId},
+          {'get': 'localGet', 'put': 'referencedPut', 'post': 'localPost'},
+        );
+      });
+
+      test('a local parameter error reports the local pointer', () {
+        expect(
+          () => _parse(
+            components: {
+              'pathItems': {'Base': base},
+            },
+            paths: {
+              '/health': {
+                r'$ref': '#/components/pathItems/Base',
+                'parameters': [
+                  {'in': 'query'},
+                ],
+              },
+            },
+          ),
+          throwsA(
+            isA<OpenApiParseException>().having(
+              (e) => e.jsonPointer,
+              'jsonPointer',
+              '#/paths/~1health/parameters/0',
+            ),
+          ),
+        );
+      });
+
+      test('a referenced parameter error reports the referenced pointer', () {
+        expect(
+          () => _parse(
+            components: {
+              'pathItems': {
+                'Base': {
+                  'parameters': [
+                    {'in': 'query'},
+                  ],
+                },
+              },
+            },
+            paths: {
+              '/health': {
+                r'$ref': '#/components/pathItems/Base',
+                'get': op('getHealth'),
+              },
+            },
+          ),
+          throwsA(
+            isA<OpenApiParseException>().having(
+              (e) => e.jsonPointer,
+              'jsonPointer',
+              '#/components/pathItems/Base/parameters/0',
+            ),
+          ),
+        );
+      });
+
+      test('an operation error reports the pointer of its own side', () {
+        Object? pointerOf(
+          Map<String, dynamic> local,
+          Map<String, dynamic> ref,
+        ) {
+          try {
+            _parse(
+              components: {
+                'pathItems': {'Base': ref},
+              },
+              paths: {
+                '/health': {r'$ref': '#/components/pathItems/Base', ...local},
+              },
+            );
+          } on OpenApiParseException catch (e) {
+            return e.jsonPointer;
+          }
+          return null;
+        }
+
+        final broken = {
+          'parameters': [
+            {'in': 'query'},
+          ],
+          'responses': {
+            '204': {'description': 'ok'},
+          },
+        };
+        expect(
+          pointerOf({'get': broken}, {}),
+          '#/paths/~1health/get/parameters/0',
+        );
+        expect(
+          pointerOf({}, {'get': broken}),
+          '#/components/pathItems/Base/get/parameters/0',
+        );
+      });
+    });
+
+    test('an array segment in the pointer resolves', () {
+      final doc = const OpenApiParser().parse({
+        'openapi': '3.1.0',
+        'info': {'title': 'Test', 'version': '1.0.0'},
+        'x-path-items': [health],
+        'paths': {'/health': _ref('#/x-path-items/0')},
+      }, const SourceMap({}));
+      expect(doc.operations.single.operationId, 'getHealth');
+    });
+
     test('a circular chain fails', () {
       expect(
         () => _parse(

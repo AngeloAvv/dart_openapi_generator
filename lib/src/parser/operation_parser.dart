@@ -64,18 +64,15 @@ final class OperationParser {
 
     paths.forEach((pathKey, pathItemRaw) {
       if (pathItemRaw is! Map) return;
-      // A path item may be a Reference Object (`components/pathItems`, or
-      // any local pointer): its operations are those of the item it points at.
-      final (pathItem, pathPointer) = _followRefs(
+      final (pathItem, sources) = _resolvePathItem(
         Map<String, dynamic>.from(pathItemRaw),
         '#/paths/${_encodePointerSegment(pathKey.toString())}',
-        'path item',
       );
 
       // Path-level parameters (merged into each operation, overridden by op-level)
       final pathLevelParams = _parseParameters(
         pathItem['parameters'] as List? ?? [],
-        pathPointer,
+        sources['parameters'] ?? '',
       );
 
       // 3.2: additionalOperations (any string key not in the standard method set
@@ -96,7 +93,7 @@ final class OperationParser {
         if (operationRaw is! Map) continue;
 
         final operation = Map<String, dynamic>.from(operationRaw);
-        final opPointer = '$pathPointer/$method';
+        final opPointer = '${sources[method]}/$method';
 
         operations.add(
           _parseOperation(
@@ -275,6 +272,51 @@ final class OperationParser {
       current = ref;
     }
     return (map, current);
+  }
+
+  /// Resolves a Path Item that may be a Reference Object (`components/pathItems`
+  /// or any local pointer), and returns the merged item with, for each of its
+  /// fields, the pointer of the Path Item that field was read from.
+  ///
+  /// A `\$ref` may sit next to fields of its own. The result starts from the
+  /// referenced item and adds the local fields it does not define; when both
+  /// define the same field (an operation, `parameters`, ...) the local one wins,
+  /// replacing the referenced one as a whole. Chains apply the rule at every
+  /// link. Each field keeps its own source pointer, so an error in a local
+  /// field is reported at the local location and one in a referenced field at
+  /// the referenced one.
+  (Map<String, dynamic>, Map<String, String>) _resolvePathItem(
+    Map<String, dynamic> raw,
+    String pointer,
+  ) {
+    // Layers from the local item down to the end of the `\$ref` chain.
+    final layers = <(Map<String, dynamic>, String)>[(raw, pointer)];
+    final visited = <String>{};
+    var (map, current) = layers.first;
+    while (map[r'$ref'] is String) {
+      final ref = map[r'$ref'] as String;
+      if (!visited.add(ref)) {
+        throw OpenApiParseException(
+          'Circular \$ref chain while resolving path item: "$ref".',
+          jsonPointer: current,
+          sourceSpan: _sourceMap.spanAt(current),
+        );
+      }
+      map = _refResolver.resolveObject(ref, current);
+      current = ref;
+      layers.add((map, current));
+    }
+
+    final merged = <String, dynamic>{};
+    final sources = <String, String>{};
+    for (final (layer, layerPointer) in layers.reversed) {
+      layer.forEach((key, value) {
+        if (key == r'$ref') return;
+        merged[key] = value;
+        sources[key] = layerPointer;
+      });
+    }
+    return (merged, sources);
   }
 
   /// Merges path-level and operation-level parameters.

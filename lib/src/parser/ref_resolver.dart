@@ -110,10 +110,29 @@ final class RefResolver {
       final unescaped = segment.replaceAll('~1', '/').replaceAll('~0', '~');
       currentPointer = '$currentPointer/$segment';
 
+      if (current is List) {
+        // RFC 6901: an array segment is a decimal index without leading zeros.
+        final index =
+            RegExp(r'^(0|[1-9][0-9]*)$').hasMatch(unescaped)
+                ? int.parse(unescaped)
+                : null;
+        if (index == null || index >= current.length) {
+          throw OpenApiParseException(
+            '\$ref target not found: "#$pointer". '
+            '"$currentPointer" is not a valid index of the array '
+            '(${current.length} items).',
+            jsonPointer: callerPointer,
+            sourceSpan: _sourceMap.spanAt(callerPointer),
+          );
+        }
+        current = current[index];
+        continue;
+      }
       if (current is! Map) {
         throw OpenApiParseException(
           'Cannot navigate to "#$pointer": '
-          '"$currentPointer" is not a map (found ${current.runtimeType}).',
+          '"$currentPointer" is not a map or an array '
+          '(found ${current.runtimeType}).',
           jsonPointer: callerPointer,
           sourceSpan: _sourceMap.spanAt(callerPointer),
         );
