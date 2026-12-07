@@ -1,0 +1,58 @@
+openapi: 3.0.3
+info:
+  title: Allof inheritance
+  version: "1"
+servers:
+  - url: https://api.example.com
+paths:
+  /dogs/{id}:
+    get:
+      operationId: getDog
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Dog'}
+components:
+  schemas:
+    Entity:
+      type: object
+      required: [id]
+      properties:
+        id: {type: string}
+    Pet:
+      allOf:
+        - $ref: '#/components/schemas/Entity'
+        - type: object
+          required: [name]
+          properties:
+            name: {type: string}
+    Dog:
+      allOf:
+        - $ref: '#/components/schemas/Pet'
+        - type: object
+          properties:
+            bark: {type: boolean}
+    Tagged:
+      type: object
+      properties:
+        label: {type: string}
+      additionalProperties:
+        type: integer
+    Collar:
+      allOf:
+        - $ref: '#/components/schemas/Tagged'
+        - type: object
+          properties:
+            color: {type: string}
+    Shape:
+      oneOf:
+        - $ref: '#/components/schemas/Entity'
+        - $ref: '#/components/schemas/Tagged'
+    Mixed:
+      allOf:
+        - $ref: '#/components/schemas/Entity'
+        - $ref: '#/components/schemas/Shape'

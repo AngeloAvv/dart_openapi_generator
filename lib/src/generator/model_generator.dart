@@ -3,6 +3,7 @@ import 'package:code_builder/code_builder.dart';
 import '../date_time_converter.dart';
 import '../layout/model_layout.dart';
 import '../layout/one_of_plan.dart';
+import '../model/all_of_flattening.dart';
 import '../model/openapi_parse_exception.dart';
 import '../model/schema_object.dart';
 import '../model/spec_document.dart';
@@ -793,54 +794,45 @@ final class ModelGenerator {
     List<String> implementsClauses = const [],
     bool multipartBody = false,
   }) {
-    // Merge all ObjectSchema members
-    final mergedProperties =
-        <String, SchemaProperty>{}; // specName → first seen
-    final requiredSet = <String>{};
-
-    for (final member in schema.schemas) {
-      if (member is! ObjectSchema) continue;
-      for (final prop in member.properties) {
-        if (!mergedProperties.containsKey(prop.specName)) {
-          mergedProperties[prop.specName] = prop;
-        } else {
-          // Compare schemas structurally, not just by runtimeType.
-          // Two PrimitiveSchema instances with different primitiveType values
-          // share the same runtimeType but represent different Dart types.
-          final existing = mergedProperties[prop.specName]!;
-          final typeMismatch =
-              existing.schema.runtimeType != prop.schema.runtimeType ||
-              (existing.schema is PrimitiveSchema &&
-                  (existing.schema as PrimitiveSchema).primitiveType !=
-                      (prop.schema as PrimitiveSchema).primitiveType);
-          if (typeMismatch) {
-            onWarning?.call(
-              'allOf merge conflict: property "${prop.specName}" in "$specName" '
-              'has conflicting types across members. Using first occurrence.',
-            );
-          }
-        }
-      }
-      requiredSet.addAll(member.required);
+    final flat = flattenAllOf(schema);
+    for (final name in flat.conflicts) {
+      onWarning?.call(
+        'allOf merge conflict: property "$name" in "$specName" '
+        'has conflicting types across members. Using first occurrence.',
+      );
+    }
+    // A lone member is a wrapper around a named schema (a typedef or enum
+    // alias), not a composition: nothing is lost by not merging it.
+    final Iterable<SchemaObject> reportable =
+        schema.schemas.length > 1
+            ? flat.unmerged
+            : flat.unmerged.whereType<OneOfSchema>();
+    for (final member in reportable) {
+      onWarning?.call(
+        'allOf member of "$specName" is ${_memberKind(member)}, which cannot '
+        'be merged into an object: its properties are not part of the '
+        'generated class.',
+      );
     }
 
-    // Build synthetic ObjectSchema for the merged class
     final mergedProps =
-        mergedProperties.values.map((p) {
-          final isRequired = requiredSet.contains(p.specName);
-          return SchemaProperty(
-            specName: p.specName,
-            schema: p.schema,
-            isRequired: isRequired,
-          );
-        }).toList();
+        flat.properties.values
+            .map(
+              (p) => SchemaProperty(
+                specName: p.specName,
+                schema: p.schema,
+                isRequired: flat.required.contains(p.specName),
+              ),
+            )
+            .toList();
 
     final syntheticSchema = ObjectSchema(
       name: schema.name,
       description: schema.description,
       isNullable: schema.isNullable,
       properties: mergedProps,
-      required: requiredSet.toList(),
+      required: flat.required.toList(),
+      additionalProperties: flat.additionalProperties,
     );
 
     return _objectSpecs(
@@ -851,6 +843,14 @@ final class ModelGenerator {
       multipartBody: multipartBody,
     );
   }
+
+  static String _memberKind(SchemaObject member) => switch (member) {
+    OneOfSchema() => 'a oneOf/anyOf',
+    ArraySchema() => 'an array',
+    EnumSchema() => 'an enum',
+    PrimitiveSchema() => 'a primitive',
+    _ => 'not an object',
+  };
 
   // ---------------------------------------------------------------------------
   // OneOfSchema emission (sealed class)
