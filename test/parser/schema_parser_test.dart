@@ -562,6 +562,112 @@ void main() {
         expect(result.name, 'Foo');
       });
 
+      test(r'named anyOf [$ref, null] collapses like the 3.0 idiom', () {
+        // 'Foo: {anyOf: [{$ref: Pet}, {type: null}]}' is the 3.1 spelling of
+        // 'Foo: {allOf: [{$ref: Pet}], nullable: true}': a nullable Pet.
+        final parser = _makeParser(petDoc);
+        final anyOf = parser.parse(
+          {
+            'anyOf': [
+              {r'$ref': '#/components/schemas/Pet'},
+              {'type': 'null'},
+            ],
+          },
+          '#/components/schemas/Foo',
+          name: 'Foo',
+        );
+        final allOf = parser.parse(
+          {
+            'allOf': [
+              {r'$ref': '#/components/schemas/Pet'},
+            ],
+            'nullable': true,
+          },
+          '#/components/schemas/Bar',
+          name: 'Bar',
+        );
+        for (final result in [anyOf, allOf]) {
+          expect(result, isA<AllOfSchema>());
+          expect(result.name, 'Pet');
+          expect(result.isNullable, isTrue);
+          expect((result as AllOfSchema).schemas.single.isNullable, isFalse);
+        }
+      });
+
+      test(r'named anyOf [$ref] without null is kept as a union', () {
+        final result = _makeParser(petDoc).parse(
+          {
+            'anyOf': [
+              {r'$ref': '#/components/schemas/Pet'},
+            ],
+          },
+          '#/components/schemas/Foo',
+          name: 'Foo',
+        );
+        expect(result, isA<OneOfSchema>());
+        expect(result.name, 'Foo');
+        expect(result.isNullable, isFalse);
+      });
+
+      test('nullable: true on anyOf makes the result nullable', () {
+        final parser = _makeParser(petDoc);
+        final ref = parser.parse({
+          'anyOf': [
+            {r'$ref': '#/components/schemas/Pet'},
+          ],
+          'nullable': true,
+        }, '#');
+        expect(ref, isA<AllOfSchema>());
+        expect(ref.name, 'Pet');
+        expect(ref.isNullable, isTrue);
+
+        final primitive = parser.parse({
+          'anyOf': [
+            {'type': 'string'},
+          ],
+          'nullable': true,
+        }, '#');
+        expect(primitive, isA<PrimitiveSchema>());
+        expect(primitive.isNullable, isTrue);
+
+        final union = parser.parse({
+          'anyOf': [
+            {r'$ref': '#/components/schemas/Cat'},
+            {r'$ref': '#/components/schemas/Dog'},
+          ],
+          'nullable': true,
+        }, '#');
+        expect(union, isA<OneOfSchema>());
+        expect(union.isNullable, isTrue);
+        expect((union as OneOfSchema).isAnyOf, isTrue);
+      });
+
+      test(r'array items anyOf [$ref, null] → nullable item', () {
+        final result = _makeParser(petDoc).parse({
+          'type': 'array',
+          'items': {
+            'anyOf': [
+              {r'$ref': '#/components/schemas/Pet'},
+              {'type': 'null'},
+            ],
+          },
+        }, '#');
+        expect(result, isA<ArraySchema>());
+        final items = (result as ArraySchema).items;
+        expect(items.name, 'Pet');
+        expect(items.isNullable, isTrue);
+      });
+
+      test('a oneOf is not marked as anyOf', () {
+        final result = _makeParser().parse({
+          'oneOf': [
+            {'type': 'string'},
+            {'type': 'integer'},
+          ],
+        }, '#');
+        expect((result as OneOfSchema).isAnyOf, isFalse);
+      });
+
       test('anyOf [null] → NullSchema', () {
         final result = _makeParser().parse({
           'anyOf': [

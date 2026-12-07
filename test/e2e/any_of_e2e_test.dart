@@ -69,11 +69,50 @@ void main() {
     });
   });
 
-  test('an anyOf response body picks the first branch that decodes', () {
+  test('an anyOf response body picks the variant that decodes', () {
     expect(results['readings'], 'readings:1');
     expect(results['summaries'], 'summaries:4,5');
     expect(results['summariesToJson'], [
       {'count': 6},
     ]);
+  });
+
+  test('anyOf [\$ref, null] array items decode to nullable items', () {
+    expect(results['slots'], ['x', null]);
+    expect(results['labels'], ['kitchen', null]);
+  });
+
+  test('anyOf [\$ref, null] map values decode to nullable values', () {
+    expect(results['rooms'], {'hall': 'h', 'attic': null});
+  });
+
+  test('a named anyOf [\$ref, null] component is a nullable reference', () {
+    expect(results['backup'], isNull);
+    expect(results['primary'], isTrue);
+  });
+
+  test('nullable items and values round-trip through toJson', () {
+    expect(results['pairingToJson'], {
+      'labels': ['kitchen', null],
+      'slots': [
+        {'serial': 'x'},
+        null,
+      ],
+    });
+    expect(results['roomsToJson'], {
+      'additionalProperties': {
+        'hall': {'serial': 'h'},
+        'attic': null,
+      },
+    });
+  });
+
+  test('an anyOf [\$ref, null] response body may be null', () {
+    expect(results['found'], 1);
+    expect(results['deleted'], isTrue);
+  });
+
+  test('an array response of anyOf [\$ref, null] items keeps null items', () {
+    expect(results['devices'], ['a', null]);
   });
 }

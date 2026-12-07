@@ -175,7 +175,7 @@ final class SchemaParser {
     throw OpenApiParseException(
       'Unknown or unsupported schema type: "$effectiveType". '
       'Expected one of: object, array, string, integer, number, boolean, null, '
-      'or a composition keyword (allOf, oneOf).',
+      'or a composition keyword (allOf, oneOf, anyOf).',
       jsonPointer: '$jsonPointer/type',
       sourceSpan: _sourceMap.spanAt('$jsonPointer/type'),
     );
@@ -302,10 +302,11 @@ final class SchemaParser {
   ///
   /// `anyOf` means "valid against at least one branch". A client decoding a
   /// payload only needs one matching shape, so an `anyOf` is generated
-  /// exactly like a `oneOf`: a sealed class whose `fromJson` tries each branch
-  /// in order (or dispatches on a `discriminator`, when one is declared). The
-  /// one behavioral difference is that a payload matching several branches is
-  /// not an error: the first branch in generation order wins.
+  /// exactly like a `oneOf`: a sealed class whose `fromJson` dispatches on a
+  /// `discriminator`, when one is declared, and otherwise tries the branches
+  /// most specific first and returns the first that decodes. A payload
+  /// matching several branches is therefore not an error: the most specific
+  /// branch wins.
   ///
   /// `{type: 'null'}` branches are not variants: they make the result
   /// nullable. That covers the OpenAPI 3.1 spelling of an optional reference,
@@ -334,32 +335,12 @@ final class SchemaParser {
       return NullSchema(name: name, description: raw['description'] as String?);
     }
 
-    if (variants.length == 1 && name == null && raw['discriminator'] == null) {
-      final only = variants.single;
-      if (only.name != null) {
-        // A `$ref` branch is the shared component instance and must not be
-        // mutated. Wrap it the same way as the OpenAPI 3.0 idiom
-        // `{allOf: [{$ref}], nullable: true}` (see [_parseAllOf]).
-        return AllOfSchema(
-          name: only.name,
-          description: raw['description'] as String?,
-          schemas: [only],
-          isNullable: isNullable,
-        );
-      }
-      return _withNullable(
-        _withDescription(only, raw['description'] as String?),
-        isNullable,
-      );
-    }
-
     return _buildUnion(
       raw,
       pointer,
       name,
       variants,
       keyword: 'anyOf',
-      collapseSingle: false,
       isNullable: isNullable,
     );
   }
@@ -383,33 +364,30 @@ final class SchemaParser {
     String? name,
     List<SchemaObject> variants, {
     required String keyword,
-    bool collapseSingle = true,
     bool isNullable = false,
   }) {
-    // A single-branch oneOf in an inline position (a parameter, a body) is just
-    // that branch with extra ceremony: collapse it instead of generating a
-    // sealed wrapper with one case. Named schemas are left alone — collapsing
-    // '#/components/schemas/Foo: {oneOf: [Bar]}' would make Foo disappear.
+    // A single-branch union in an inline position (a parameter, a body) is
+    // just that branch with extra ceremony: collapse it instead of generating
+    // a sealed wrapper with one case. Named schemas are left alone —
+    // collapsing '#/components/schemas/Foo: {oneOf: [Bar]}' would make Foo
+    // disappear — except a nullable `$ref`, which is the OpenAPI 3.1 spelling
+    // of the 3.0 idiom `Foo: {allOf: [{$ref: Bar}], nullable: true}` and is
+    // generated the same way (see [_parseAllOf]).
     //
-    // The wrapper's own keywords do not survive the collapse, with one
-    // exception: its `description` is carried onto the branch when the branch
-    // is inline and has none of its own (see [_withDescription]), so the
-    // documentation the spec author wrote on the wrapper still reaches the
-    // generated code. Deliberately NOT carried over:
-    //   - `description` onto a `$ref` branch — that branch IS the shared
-    //     component instance, and the component's own description wins;
-    //   - `description` when the branch already declares one — the more
-    //     specific text wins;
-    //   - `nullable` / `type: [T, 'null']` on the wrapper — [OneOfSchema] has
-    //     no nullability of its own today (the parser never populates
-    //     `isNullable` for `oneOf`), so nothing is lost relative to the
-    //     non-collapsed path. If `oneOf` ever gains nullability support, it
-    //     must be propagated here too.
-    if (collapseSingle &&
-        variants.length == 1 &&
-        name == null &&
-        raw['discriminator'] == null) {
-      return _withDescription(variants.first, raw['description'] as String?);
+    // The wrapper's nullability survives the collapse (see [_collapseBranch]),
+    // and so does its `description`, when the branch is inline and has none
+    // of its own, so the documentation the spec author wrote on the wrapper
+    // still reaches the generated code. A `$ref` branch IS the shared
+    // component instance and keeps the component's own description; a branch
+    // with a description of its own keeps it, as the more specific text.
+    if (variants.length == 1 &&
+        raw['discriminator'] == null &&
+        (name == null || (isNullable && variants.single.name != null))) {
+      return _collapseBranch(
+        variants.single,
+        raw['description'] as String?,
+        isNullable,
+      );
     }
 
     // Discriminator (optional)
@@ -447,6 +425,7 @@ final class SchemaParser {
       name: name,
       description: raw['description'] as String?,
       isNullable: isNullable,
+      isAnyOf: keyword == 'anyOf',
       variants: variants,
       discriminatorPropertyName: discriminatorPropertyName,
       discriminatorMapping: discriminatorMapping,
@@ -480,87 +459,69 @@ final class SchemaParser {
     };
   }
 
-  /// Returns [schema] with `isNullable: true` when [nullable] is set, or
-  /// [schema] unchanged otherwise (or when it is a named component, which is
-  /// shared and must not change; callers wrap those in an [AllOfSchema]).
-  SchemaObject _withNullable(SchemaObject schema, bool nullable) {
-    if (!nullable || schema.isNullable || schema.name != null) return schema;
-    return switch (schema) {
-      ObjectSchema() => ObjectSchema(
-        description: schema.description,
+  /// The schema a single-branch union collapses to: [branch], carrying the
+  /// union's [description] and [nullable] flag.
+  ///
+  /// A named [branch] (a `$ref`) is the instance shared by every reference to
+  /// that component and is never changed: a nullable one is wrapped the same
+  /// way as the OpenAPI 3.0 idiom `{allOf: [{$ref}], nullable: true}` (see
+  /// [_parseAllOf]), and [description] is dropped in favor of the component's
+  /// own. An inline [branch] is rebuilt with the [description] (unless it
+  /// declares one of its own) and nullability.
+  SchemaObject _collapseBranch(
+    SchemaObject branch,
+    String? description,
+    bool nullable,
+  ) {
+    if (branch.name != null) {
+      if (!nullable || branch.isNullable) return branch;
+      return AllOfSchema(
+        name: branch.name,
+        description: description,
+        schemas: [branch],
         isNullable: true,
-        properties: schema.properties,
-        required: schema.required,
-        additionalProperties: schema.additionalProperties,
-      ),
-      EnumSchema() => EnumSchema(
-        description: schema.description,
-        isNullable: true,
-        enumType: schema.enumType,
-        values: schema.values,
-      ),
-      PrimitiveSchema() => PrimitiveSchema(
-        description: schema.description,
-        isNullable: true,
-        primitiveType: schema.primitiveType,
-        format: schema.format,
-        contentMediaType: schema.contentMediaType,
-        contentEncoding: schema.contentEncoding,
-      ),
-      ArraySchema() => ArraySchema(
-        description: schema.description,
-        isNullable: true,
-        items: schema.items,
-      ),
-      AllOfSchema() => AllOfSchema(
-        description: schema.description,
-        isNullable: true,
-        schemas: schema.schemas,
-      ),
-      OneOfSchema() => OneOfSchema(
-        description: schema.description,
-        isNullable: true,
-        variants: schema.variants,
-        discriminatorPropertyName: schema.discriminatorPropertyName,
-        discriminatorMapping: schema.discriminatorMapping,
-      ),
-      _ => schema,
-    };
+      );
+    }
+    return _rebuild(
+      branch,
+      description: branch.description ?? description,
+      isNullable: branch.isNullable || nullable,
+    );
   }
 
-  /// Returns [schema] carrying [description], or [schema] unchanged when the
-  /// description cannot be applied.
+  /// [schema] rebuilt with [description] and [isNullable].
   ///
   /// [SchemaObject] and its subtypes are immutable and have no `copyWith`, so
-  /// the carrier is a rebuild of the same subtype with the same fields. It is
-  /// applied only to inline schemas (`name == null`) that declare no
-  /// description of their own; a named schema is the instance shared by every
-  /// `$ref` to that component, and overwriting its description here would leak
-  /// one call site's wording into all the others. The cyclic-ref sentinel is
-  /// private to the model library and is returned untouched.
-  SchemaObject _withDescription(SchemaObject schema, String? description) {
-    if (description == null ||
-        schema.name != null ||
-        schema.description != null) {
+  /// this is a rebuild of the same subtype with the same fields. Only for an
+  /// inline schema (`name == null`): a named schema is the instance shared by
+  /// every `$ref` to that component. The cyclic-ref sentinel is private to the
+  /// model library and is returned untouched.
+  SchemaObject _rebuild(
+    SchemaObject schema, {
+    required String? description,
+    required bool isNullable,
+  }) {
+    assert(schema.name == null, 'Rebuilding shared component ${schema.name}');
+    if (description == schema.description && isNullable == schema.isNullable) {
       return schema;
     }
     return switch (schema) {
       ObjectSchema() => ObjectSchema(
         description: description,
-        isNullable: schema.isNullable,
+        isNullable: isNullable,
         properties: schema.properties,
         required: schema.required,
         additionalProperties: schema.additionalProperties,
       ),
       EnumSchema() => EnumSchema(
         description: description,
-        isNullable: schema.isNullable,
+        isNullable: isNullable,
         enumType: schema.enumType,
         values: schema.values,
       ),
       PrimitiveSchema() => PrimitiveSchema(
         description: description,
-        isNullable: schema.isNullable,
+        isNullable: isNullable,
         primitiveType: schema.primitiveType,
         format: schema.format,
         contentMediaType: schema.contentMediaType,
@@ -568,17 +529,18 @@ final class SchemaParser {
       ),
       ArraySchema() => ArraySchema(
         description: description,
-        isNullable: schema.isNullable,
+        isNullable: isNullable,
         items: schema.items,
       ),
       AllOfSchema() => AllOfSchema(
         description: description,
-        isNullable: schema.isNullable,
+        isNullable: isNullable,
         schemas: schema.schemas,
       ),
       OneOfSchema() => OneOfSchema(
         description: description,
-        isNullable: schema.isNullable,
+        isNullable: isNullable,
+        isAnyOf: schema.isAnyOf,
         variants: schema.variants,
         discriminatorPropertyName: schema.discriminatorPropertyName,
         discriminatorMapping: schema.discriminatorMapping,

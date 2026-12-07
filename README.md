@@ -289,7 +289,7 @@ final client = MyApiClient(
 | `allOf` | Flat merge of all `object` members, recursively through members that are `allOf` themselves; a member that is not an object (e.g. a `oneOf`) is reported as a warning |
 | `oneOf` with `discriminator` | Sealed class + switch expression dispatch; opt-in `Unknown<Name>` variant for values the client does not know |
 | `oneOf` without `discriminator` | Sealed class + `fromJson` that tries each variant, most specific first |
-| `anyOf` | Generated like `oneOf` (the first branch that decodes wins); `{type: 'null'}` branches make the result nullable |
+| `anyOf` | Generated like `oneOf` (without a `discriminator`, variants are tried most specific first); `{type: 'null'}` branches make the result nullable — a property, an array item, a map value or a response body |
 | `securitySchemes` | `bearer`, `basic`, `apiKey` (header and query) |
 | `security` (document and operation level) | Supported: each operation's requirements (override, `security: []`, alternatives, optional `{}`, combined schemes) decide which auth interceptors apply |
 | Path parameters | Supported; URI-encoded via `Uri.encodeComponent` |

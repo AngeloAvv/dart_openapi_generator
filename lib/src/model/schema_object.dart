@@ -131,7 +131,8 @@ final class AllOfSchema extends SchemaObject {
   });
 }
 
-/// An OpenAPI `oneOf` composition schema with optional discriminator.
+/// An OpenAPI `oneOf` (or `anyOf`, see [isAnyOf]) composition schema with an
+/// optional discriminator.
 ///
 /// [variants] is the list of resolved variant schemas (after `$ref` resolution).
 /// [discriminatorPropertyName] is the value of `discriminator.propertyName`.
@@ -141,6 +142,12 @@ final class AllOfSchema extends SchemaObject {
 @immutable
 final class OneOfSchema extends SchemaObject {
   final List<SchemaObject> variants;
+
+  /// Whether the spec declared this union with `anyOf` rather than `oneOf`.
+  /// Both generate the same code; only the wording of its documentation
+  /// differs.
+  final bool isAnyOf;
+
   final String? discriminatorPropertyName;
   final Map<String, String>? discriminatorMapping;
 
@@ -148,6 +155,7 @@ final class OneOfSchema extends SchemaObject {
     super.name,
     super.description,
     super.isNullable,
+    this.isAnyOf = false,
     required this.variants,
     this.discriminatorPropertyName,
     this.discriminatorMapping,

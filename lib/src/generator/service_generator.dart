@@ -653,10 +653,16 @@ final class ServiceGenerator {
     // `Future<List<X>>` has to be unwrapped twice before asking the layout —
     // otherwise a list of a polymorphic union is decoded as if every element
     // were a JSON object.
-    final innerType =
+    final rawInnerType =
         isList
             ? RegExp(r'^Future<List<(.+)>>$').firstMatch(returnType)?.group(1)
             : RegExp(r'^Future<(.+)>$').firstMatch(returnType)?.group(1);
+    // A nullable item (`List<X?>`) or body (`Future<X?>`): the union class is
+    // `X`, without the `?`.
+    final innerType =
+        rawInnerType != null && rawInnerType.endsWith('?')
+            ? rawInnerType.substring(0, rawInnerType.length - 1)
+            : rawInnerType;
     final bool isPolymorphic =
         innerType != null && _layout.isPolymorphicUnion(innerType);
 
@@ -1040,6 +1046,9 @@ final class ServiceGenerator {
     } else if (!isMap) {
       innerType = RegExp(r'^Future<(.+)>$').firstMatch(returnType)?.group(1);
     }
+    // `List<X?>` holds null items; `Future<X?>` accepts a null body.
+    final isNullable = innerType != null && innerType.endsWith('?');
+    if (isNullable) innerType = innerType.substring(0, innerType.length - 1);
 
     final errorMsg =
         isList
@@ -1053,7 +1062,12 @@ final class ServiceGenerator {
       ifStatement(
         refer('data').equalTo(literalNull),
         then: Block.of([
-          refer('StateError').call([literalString(errorMsg)]).thrown.statement,
+          if (isNullable && !isList)
+            literalNull.returned.statement
+          else
+            refer(
+              'StateError',
+            ).call([literalString(errorMsg)]).thrown.statement,
         ]),
       ),
       if (isList && innerType != null)
@@ -1063,15 +1077,21 @@ final class ServiceGenerator {
               Method((m) {
                 m.lambda = true;
                 m.requiredParameters.add(Parameter((p) => p.name = 'e'));
+                final decoded = refer(innerType!).property('fromJson').call([
+                  // A polymorphic union accepts Object?: an element may be
+                  // an array or a primitive, so casting it to a JSON map
+                  // would throw at runtime on exactly those branches.
+                  isPolymorphic
+                      ? refer('e')
+                      : refer('e').asA(refer('Map<String, dynamic>')),
+                ]);
                 m.body =
-                    refer(innerType!).property('fromJson').call([
-                      // A polymorphic union accepts Object?: an element may be
-                      // an array or a primitive, so casting it to a JSON map
-                      // would throw at runtime on exactly those branches.
-                      isPolymorphic
-                          ? refer('e')
-                          : refer('e').asA(refer('Map<String, dynamic>')),
-                    ]).code;
+                    (isNullable
+                            ? refer('e')
+                                .equalTo(literalNull)
+                                .conditional(literalNull, decoded)
+                            : decoded)
+                        .code;
               }).closure,
             ])
             .property('toList')
@@ -1233,10 +1253,13 @@ final class ServiceGenerator {
       final itemType = _itemType(schema.items, op);
       return 'List<$itemType>';
     }
-    // Named component schema
+    // Named component schema. A nullable one (`anyOf: [{$ref: X},
+    // {type: 'null'}]`, or 3.0's `{allOf: [{$ref: X}], nullable: true}`) is a
+    // body the server may send as `null`.
     if (schema.name != null) {
       try {
-        return _registry.dartClassName(schema.name!);
+        final type = _registry.dartClassName(schema.name!);
+        return schema.isNullable ? '$type?' : type;
       } on StateError {
         return 'Map<String, dynamic>';
       }
@@ -1254,7 +1277,8 @@ final class ServiceGenerator {
   String _itemType(SchemaObject items, OperationItem op) {
     if (items.name != null) {
       try {
-        return _registry.dartClassName(items.name!);
+        final type = _registry.dartClassName(items.name!);
+        return items.isNullable ? '$type?' : type;
       } on StateError {
         return 'Map<String, dynamic>';
       }

@@ -464,9 +464,9 @@ to that branch — no wrapper is generated.
 ### anyOf
 
 An `anyOf` is generated exactly like a `oneOf`: a sealed class whose `fromJson`
-dispatches on the `discriminator` when there is one, and otherwise returns the first
-variant that decodes. A payload valid against several branches is not an error; the
-first one in generation order wins.
+dispatches on the `discriminator` when there is one, and otherwise tries the variants
+most specific first and returns the first that decodes. A payload valid against several
+branches is not an error; the most specific one wins.
 
 `{type: 'null'}` branches are not variants: they make the result nullable. The
 OpenAPI 3.1 spelling of an optional value, which Pydantic and FastAPI emit for
@@ -483,8 +483,17 @@ owner:
 final User? owner;
 ```
 
+The same holds wherever the schema appears: an array item is a `List<User?>`, an
+`additionalProperties` value a `Map<String, User?>`, and a response body a
+`Future<User?>` that completes with `null` when the server sends `null`. A
+`nullable: true` on the `anyOf` itself has the same effect as a `{type: 'null'}`
+branch.
+
 An inline `anyOf` with a single non-null branch collapses to that branch, like an
-inline single-branch `oneOf`.
+inline single-branch `oneOf`. So does a named one with a `{type: 'null'}` branch:
+`Foo: {anyOf: [{$ref: Bar}, {type: 'null'}]}` is generated exactly like its
+OpenAPI 3.0 spelling `Foo: {allOf: [{$ref: Bar}], nullable: true}`, and a
+reference to `Foo` is a `Bar?`.
 
 ## Service
 
