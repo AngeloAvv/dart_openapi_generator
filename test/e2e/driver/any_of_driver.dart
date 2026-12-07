@@ -38,6 +38,9 @@ const _answers = <String, Object?>{
     null,
   ],
   '/devices/primary': null,
+  '/readings/latest': null,
+  '/notes/today': {'text': 'hi'},
+  '/devices/spare': null,
 };
 
 Future<void> main(List<String> args, SendPort port) async {
@@ -87,6 +90,8 @@ Future<void> main(List<String> args, SendPort port) async {
     final num? typeArray = m.typeArray;
     final Score? score = m.score;
     final IntOrDevice? source = m.source;
+    final Object? owner = m.owner;
+    final Owner? holder = m.holder;
     return {
       'value': '$value:${value.runtimeType}',
       'samples': samples.map((s) => '$s:${s.runtimeType}').toList(),
@@ -98,6 +103,12 @@ Future<void> main(List<String> args, SendPort port) async {
         Device(:final serial) => 'device:$serial',
         null => 'null',
       },
+      'owner': '$owner',
+      'holder': switch (holder) {
+        Device(:final serial) => 'device:$serial',
+        OwnerString(:final value) => 'string:$value',
+        null => 'null',
+      },
       'toJson': m.toJson(),
     };
   }
@@ -106,6 +117,9 @@ Future<void> main(List<String> args, SendPort port) async {
   final Reading? deleted = await api.getReading(2);
   final List<Device?> devices = await api.listDevices();
   final Device? primary = await api.getPrimaryDevice();
+  final GetLatestReadingResponse? latest = await api.getLatestReading();
+  final GetTodayNoteResponse? note = await api.getTodayNote();
+  final List<Device>? spare = await api.listSpareDevices();
 
   String animal(Map<String, Object?> json) => switch (Animal.fromJson(json)) {
     Cat(:final lives) => 'cat:$lives',
@@ -125,6 +139,8 @@ Future<void> main(List<String> args, SendPort port) async {
       'typeArray': 3,
       'score': 4,
       'source': 5,
+      'owner': 'me',
+      'holder': 'me',
     }),
     'measurementDoubles': measurement({
       'value': 1.5,
@@ -132,6 +148,8 @@ Future<void> main(List<String> args, SendPort port) async {
       'typeArray': 3.5,
       'score': 4.5,
       'source': {'serial': 'd'},
+      'owner': {'serial': 'o'},
+      'holder': {'serial': 'o'},
     }),
     'measurementNulls': measurement({
       'value': null,
@@ -139,6 +157,8 @@ Future<void> main(List<String> args, SendPort port) async {
       'typeArray': null,
       'score': null,
       'source': null,
+      'owner': null,
+      'holder': null,
     }),
     'slots': pairing.slots.map((d) => d?.serial).toList(),
     'labels': pairing.labels,
@@ -150,6 +170,9 @@ Future<void> main(List<String> args, SendPort port) async {
     'deleted': deleted == null,
     'devices': devices.map((d) => d?.serial).toList(),
     'primary': primary == null,
+    'latest': latest == null,
+    'todayNote': note?.text,
+    'spare': spare == null,
     'nullDevice': withNulls.device == null,
     'nullNote': withNulls.note == null,
     'nullKind': withNulls.kind == null,

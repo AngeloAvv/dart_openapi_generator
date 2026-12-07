@@ -1048,7 +1048,7 @@ final class ModelGenerator {
 
     if (arms.isEmpty) {
       onWarning?.call(
-        '${schema.isAnyOf ? 'anyOf' : 'oneOf'} "$specName" has no usable variant; '
+        '${schema.keyword} "$specName" has no usable variant; '
         'emitting an empty sealed class.',
       );
     }
@@ -1083,7 +1083,7 @@ final class ModelGenerator {
         c.name = className;
         if (schema.discriminatorPropertyName == null && arms.isNotEmpty) {
           c.docs.addAll([
-            '/// A `${schema.isAnyOf ? 'anyOf' : 'oneOf'}` union with no `discriminator`.',
+            '/// A `${schema.keyword}` union with no `discriminator`.',
             '///',
             '/// [$className.fromJson] guesses the variant from the shape of the',
             '/// payload; read its documentation before relying on the result.',

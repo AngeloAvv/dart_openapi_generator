@@ -1605,6 +1605,88 @@ void main() {
   // -------------------------------------------------------------------------
   // Inline anonymous response schema (Pitfall 6 / _schemaToType fallback)
   // -------------------------------------------------------------------------
+  group('ServiceGenerator — nullable response body', () {
+    const user = ObjectSchema(name: 'User', properties: [], required: []);
+
+    String sourceFor(SchemaObject response) => _source(
+      _makeDocWithSchemas(
+        schemas: {'User': user},
+        operations: [
+          OperationItem(
+            path: '/user',
+            method: 'get',
+            operationId: 'getUser',
+            tags: const ['user'],
+            parameters: const [],
+            responses: {
+              '200': ResponseObject(statusCode: '200', schema: response),
+            },
+            security: const [],
+            additionalMethods: const [],
+          ),
+        ],
+      ),
+      'services/user_api.dart',
+    );
+
+    test('a nullable named body is Future<X?> and returns null', () {
+      // What the parser makes of anyOf: [{$ref: User}, {type: 'null'}].
+      final src = sourceFor(
+        const AllOfSchema(name: 'User', schemas: [user], isNullable: true),
+      );
+      expect(src, contains('Future<User?> getUser('));
+      expect(src, contains('if (data == null) {\n      return null;\n    }'));
+      expect(src, isNot(contains('Expected JSON response body')));
+    });
+
+    test('a nullable inline body is Future<XResponse?> and returns null', () {
+      final src = sourceFor(
+        const ObjectSchema(
+          properties: [
+            SchemaProperty(
+              specName: 'text',
+              schema: PrimitiveSchema(primitiveType: 'string'),
+              isRequired: true,
+            ),
+          ],
+          required: ['text'],
+          isNullable: true,
+        ),
+      );
+      expect(src, contains('Future<GetUserResponse?> getUser('));
+      expect(src, contains('return null;'));
+    });
+
+    test('a nullable list body is Future<List<X>?> and returns null', () {
+      final src = sourceFor(const ArraySchema(items: user, isNullable: true));
+      expect(src, contains('Future<List<User>?> getUser('));
+      expect(src, contains('return null;'));
+    });
+
+    test('nullable items are List<X?> and decode null as null', () {
+      final src = sourceFor(
+        const ArraySchema(
+          items: AllOfSchema(name: 'User', schemas: [user], isNullable: true),
+        ),
+      );
+      expect(src, contains('Future<List<User?>> getUser('));
+      expect(
+        src,
+        contains(
+          'e == null ? null : User.fromJson((e as Map<String, dynamic>))',
+        ),
+      );
+      // The list itself is not nullable.
+      expect(src, contains('Expected JSON list response body'));
+    });
+
+    test('a non-nullable body still throws on null', () {
+      final src = sourceFor(user);
+      expect(src, contains('Future<User> getUser('));
+      expect(src, contains('Expected JSON response body but received null.'));
+    });
+  });
+
   group('ServiceGenerator — inline anonymous response schema fallback', () {
     test(
       'inline response schema registered in registry → emitted return type is computed class name',

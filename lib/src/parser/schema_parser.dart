@@ -331,7 +331,13 @@ final class SchemaParser {
     final all = _parseBranches(anyOfList, '$pointer/anyOf');
     final variants = all.where((v) => v is! NullSchema).toList();
     final hasNullBranch = variants.length != all.length;
-    final isNullable = hasNullBranch || raw['nullable'] == true;
+    // `null` is valid when any branch accepts it: a `{type: 'null'}` branch,
+    // `nullable: true` on the anyOf, or a branch that is nullable itself
+    // (`{type: [string, 'null']}`, `{nullable: true}`, a nullable `$ref`).
+    final isNullable =
+        hasNullBranch ||
+        raw['nullable'] == true ||
+        variants.any((v) => v.isNullable);
 
     if (variants.isEmpty) {
       // anyOf: [{type: null}] — only null is valid.
@@ -474,12 +480,16 @@ final class SchemaParser {
     };
   }
 
-  /// Whether [variants] are primitives that are each an `integer` or a
-  /// `number` (or both), with both present.
+  /// Whether [variants] are primitives that are each an `integer`, a
+  /// `number`, or already both ([numericPrimitiveType]), covering both
+  /// `integer` and `number` between them.
   bool _isIntegerOrNumber(List<SchemaObject> variants) {
+    const numeric = {'integer', 'number', numericPrimitiveType};
     final types = <String>{};
     for (final v in variants) {
-      if (v is! PrimitiveSchema) return false;
+      if (v is! PrimitiveSchema || !numeric.contains(v.primitiveType)) {
+        return false;
+      }
       types.add(v.primitiveType);
     }
     return types.contains(numericPrimitiveType) ||

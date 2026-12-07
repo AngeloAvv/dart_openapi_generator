@@ -158,6 +158,9 @@ final class OneOfSchema extends SchemaObject {
   /// differs.
   final bool isAnyOf;
 
+  /// The composition keyword the spec used: `anyOf` or `oneOf`.
+  String get keyword => isAnyOf ? 'anyOf' : 'oneOf';
+
   final String? discriminatorPropertyName;
   final Map<String, String>? discriminatorMapping;
 

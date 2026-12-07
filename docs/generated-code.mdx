@@ -485,9 +485,10 @@ final User? owner;
 
 The same holds wherever the schema appears: an array item is a `List<User?>`, an
 `additionalProperties` value a `Map<String, User?>`, and a response body a
-`Future<User?>` that completes with `null` when the server sends `null`. A
-`nullable: true` on the `anyOf` itself has the same effect as a `{type: 'null'}`
-branch.
+`Future<User?>` that completes with `null` when the server sends `null`, whether
+the body is a component or written inline. A `nullable: true` on the `anyOf` itself
+has the same effect as a `{type: 'null'}` branch, and so does a branch that accepts
+`null` on its own (`type: [string, 'null']`): `null` is valid for the whole union.
 
 A union of `integer` and `number` (with `anyOf`, `oneOf` or `type: [integer, number]`),
 which Pydantic and FastAPI emit for `int | float`, is Dart's own union of the two: `num`.

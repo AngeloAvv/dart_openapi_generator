@@ -136,9 +136,14 @@ final class OpenApiBuilder implements Builder {
     for (final name in config.lenientUnions) {
       if (eligible.contains(name)) continue;
       final known = document.schemas[name];
+      final reason = switch (known) {
+        null => 'is not a schema of the spec',
+        OneOfSchema() => 'is a ${known.keyword} without a discriminator',
+        _ => 'is not a oneOf or anyOf with a discriminator',
+      };
       throw ArgumentError(
         'dart_openapi_generator: "lenient_unions" lists "$name", which '
-        '${known == null ? 'is not a schema of the spec' : 'is not a oneOf with a discriminator'}. '
+        '$reason. '
         'Eligible unions: '
         '${eligible.isEmpty ? '(none)' : (eligible.toList()..sort()).join(', ')}',
       );

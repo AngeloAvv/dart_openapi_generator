@@ -752,6 +752,23 @@ void main() {
           expect(result, isA<OneOfSchema>());
         });
 
+        test(
+          'a numeric type array next to a non-numeric branch keeps the union',
+          () {
+            for (final other in ['string', 'boolean']) {
+              final result = _makeParser().parse({
+                'anyOf': [
+                  {
+                    'type': ['integer', 'number'],
+                  },
+                  {'type': other},
+                ],
+              }, '#');
+              expect(result, isA<OneOfSchema>(), reason: other);
+            }
+          },
+        );
+
         test('integer alone or number alone is not a num', () {
           final result = _makeParser().parse({
             'anyOf': [
@@ -761,6 +778,41 @@ void main() {
           }, '#');
           expect(result, isA<OneOfSchema>());
         });
+      });
+
+      test('a branch that accepts null makes the anyOf nullable', () {
+        final parser = _makeParser(petDoc);
+        for (final branch in [
+          {
+            'type': ['string', 'null'],
+          },
+          {'type': 'string', 'nullable': true},
+        ]) {
+          final result = parser.parse({
+            'anyOf': [
+              {r'$ref': '#/components/schemas/Cat'},
+              branch,
+            ],
+          }, '#');
+          expect(result, isA<OneOfSchema>(), reason: '$branch');
+          expect(result.isNullable, isTrue, reason: '$branch');
+        }
+      });
+
+      test('the keyword getter names the spec keyword', () {
+        final parser = _makeParser();
+        const branches = [
+          {'type': 'string'},
+          {'type': 'boolean'},
+        ];
+        expect(
+          (parser.parse({'anyOf': branches}, '#') as OneOfSchema).keyword,
+          'anyOf',
+        );
+        expect(
+          (parser.parse({'oneOf': branches}, '#') as OneOfSchema).keyword,
+          'oneOf',
+        );
       });
 
       test('a oneOf is not marked as anyOf', () {

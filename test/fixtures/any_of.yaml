@@ -8,6 +8,8 @@
 #   - anyOf: [{type: integer}, {type: number}] → num (int | float)
 #   - a property referencing a named union with a non-object branch
 #   - anyOf with a discriminator, listed in lenient_unions → UnknownAnimal
+#   - a union whose nullability comes from a branch, not a {type: null}
+#   - inline nullable response bodies: a union, an object and a list
 openapi: "3.1.0"
 info:
   title: "anyOf Fixture"
@@ -71,6 +73,49 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/MaybeDevice"
+  /readings/latest:
+    get:
+      operationId: getLatestReading
+      responses:
+        "200":
+          description: The latest reading in either form, or null
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: "#/components/schemas/Reading"
+                  - $ref: "#/components/schemas/ReadingSummary"
+                  - type: "null"
+  /notes/today:
+    get:
+      operationId: getTodayNote
+      responses:
+        "200":
+          description: Today's note, or null
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      text:
+                        type: string
+                    required: [text]
+                  - type: "null"
+  /devices/spare:
+    get:
+      operationId: listSpareDevices
+      responses:
+        "200":
+          description: Spare devices, or null when unknown
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: array
+                    items:
+                      $ref: "#/components/schemas/Device"
+                  - type: "null"
 components:
   schemas:
     MaybeDevice:
@@ -125,7 +170,19 @@ components:
           $ref: "#/components/schemas/Score"
         source:
           $ref: "#/components/schemas/IntOrDevice"
-      required: [value, samples, typeArray, score, source]
+        owner:
+          # Nullable through a branch, with no {type: null} branch.
+          anyOf:
+            - $ref: "#/components/schemas/Device"
+            - type: [string, "null"]
+        holder:
+          $ref: "#/components/schemas/Owner"
+      required: [value, samples, typeArray, score, source, owner, holder]
+    Owner:
+      anyOf:
+        - $ref: "#/components/schemas/Device"
+        - type: string
+          nullable: true
     Cat:
       type: object
       properties:
