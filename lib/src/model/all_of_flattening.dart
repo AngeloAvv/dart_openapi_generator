@@ -17,6 +17,13 @@ class FlattenedAllOf {
   /// primitive, an enum, ...). Their content is not part of [properties].
   final List<SchemaObject> unmerged;
 
+  /// The [unmerged] members that [flattenAllOf]'s argument is responsible for
+  /// reporting: those declared on it or on an inline (unnamed) nested
+  /// composition. A member reached through a named `allOf` is reported by that
+  /// schema's own model, so it is left out here to avoid a duplicate warning.
+  /// [direct] flags the ones that are members of the argument itself.
+  final List<({SchemaObject member, bool direct})> reportable;
+
   /// Properties declared with a different type by several members.
   final List<String> conflicts;
 
@@ -25,6 +32,7 @@ class FlattenedAllOf {
     required this.required,
     required this.additionalProperties,
     required this.unmerged,
+    required this.reportable,
     required this.conflicts,
   });
 }
@@ -39,10 +47,15 @@ FlattenedAllOf flattenAllOf(AllOfSchema schema) {
   final properties = <String, SchemaProperty>{};
   final required = <String>{};
   final unmerged = <SchemaObject>[];
+  final reportable = <({SchemaObject member, bool direct})>[];
+  final merged = Set<AllOfSchema>.identity();
   final conflicts = <String>[];
   Object? additionalProperties;
 
-  void merge(AllOfSchema composition) {
+  void merge(AllOfSchema composition, {required bool reported}) {
+    // A composition reachable by several paths contributes once: the first
+    // visit, in declaration order, already set every property and conflict.
+    if (!merged.add(composition)) return;
     for (final member in composition.schemas) {
       switch (member) {
         case ObjectSchema():
@@ -64,19 +77,23 @@ FlattenedAllOf flattenAllOf(AllOfSchema schema) {
             additionalProperties = true;
           }
         case AllOfSchema():
-          merge(member);
+          merge(member, reported: reported && member.name == null);
         default:
           unmerged.add(member);
+          if (reported) {
+            reportable.add((member: member, direct: composition == schema));
+          }
       }
     }
   }
 
-  merge(schema);
+  merge(schema, reported: true);
   return FlattenedAllOf(
     properties: properties,
     required: required,
     additionalProperties: additionalProperties,
     unmerged: unmerged,
+    reportable: reportable,
     conflicts: conflicts,
   );
 }

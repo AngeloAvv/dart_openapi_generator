@@ -48,6 +48,17 @@ components:
         - type: object
           properties:
             color: {type: string}
+    Timestamps:
+      type: object
+      additionalProperties:
+        type: string
+        format: date-time
+    Audited:
+      allOf:
+        - $ref: '#/components/schemas/Timestamps'
+        - type: object
+          properties:
+            label: {type: string}
     Shape:
       oneOf:
         - $ref: '#/components/schemas/Entity'
@@ -56,3 +67,15 @@ components:
       allOf:
         - $ref: '#/components/schemas/Entity'
         - $ref: '#/components/schemas/Shape'
+    Stacked:
+      allOf:
+        - allOf:
+            - type: object
+              properties:
+                x: {type: string}
+            - type: array
+              items: {type: string}
+    Diamond:
+      allOf:
+        - $ref: '#/components/schemas/Pet'
+        - $ref: '#/components/schemas/Dog'

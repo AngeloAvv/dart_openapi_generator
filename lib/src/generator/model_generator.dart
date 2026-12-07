@@ -502,6 +502,11 @@ final class ModelGenerator {
           if (p.specName == r'$additionalProperties') {
             if (p.schema != null && _isGeneratedType(p.schema!)) {
               return "  if (${p.fieldName}.isNotEmpty) 'additionalProperties': ${p.fieldName}.map((k, v) => MapEntry(k, v.toJson())),";
+            } else if (p.schema case final PrimitiveSchema prim
+                when prim.primitiveType == 'string' &&
+                    prim.format == 'date-time') {
+              final encode = _primitiveToJson(prim, 'v', false);
+              return "  if (${p.fieldName}.isNotEmpty) 'additionalProperties': ${p.fieldName}.map((k, v) => MapEntry(k, $encode)),";
             } else {
               return "  if (${p.fieldName}.isNotEmpty) 'additionalProperties': ${p.fieldName},";
             }
@@ -801,13 +806,17 @@ final class ModelGenerator {
         'has conflicting types across members. Using first occurrence.',
       );
     }
-    // A lone member is a wrapper around a named schema (a typedef or enum
-    // alias), not a composition: nothing is lost by not merging it.
-    final Iterable<SchemaObject> reportable =
-        schema.schemas.length > 1
-            ? flat.unmerged
-            : flat.unmerged.whereType<OneOfSchema>();
-    for (final member in reportable) {
+    // A lone direct member is a wrapper around a named schema (a typedef or
+    // enum alias), not a composition: nothing is lost by not merging it. A
+    // member of an inline nested composition has no model of its own to
+    // report it, so it is always reported here.
+    for (final entry in flat.reportable) {
+      final member = entry.member;
+      if (schema.schemas.length == 1 &&
+          entry.direct &&
+          member is! OneOfSchema) {
+        continue;
+      }
       onWarning?.call(
         'allOf member of "$specName" is ${_memberKind(member)}, which cannot '
         'be merged into an object: its properties are not part of the '

@@ -1,5 +1,8 @@
 import 'package:test/test.dart';
 
+import 'package:dart_openapi_generator/src/model/all_of_flattening.dart';
+import 'package:dart_openapi_generator/src/model/schema_object.dart';
+
 import '../support/fixtures.dart';
 
 void main() {
@@ -47,5 +50,59 @@ void main() {
 
   test('additionalProperties of a member is preserved', () {
     expect(source('collar'), contains('additionalProperties'));
+  });
+
+  test('date-time values of an inherited additionalProperties map are '
+      'serialized', () {
+    expect(
+      source('audited').replaceAll(RegExp(r'\s+'), ''),
+      contains(
+        "'additionalProperties':additionalProperties"
+        '.map((k,v)=>MapEntry(k,v.toIso8601String()))',
+      ),
+    );
+  });
+
+  group('unmergeable members', () {
+    test('a lone inline composition reports its own unsupported member', () {
+      expect(
+        generated.warnings,
+        contains(allOf(contains('Stacked'), contains('array'))),
+      );
+    });
+
+    test('a lone \$ref does not repeat the warning of its target', () {
+      expect(
+        generated.warnings.where((w) => w.contains('allOf member of "Mixed"')),
+        hasLength(1),
+      );
+    });
+  });
+
+  test('a shared ancestor is merged once', () {
+    expect(generated.warnings.where((w) => w.contains('Diamond')), isEmpty);
+    expect('required this.id'.allMatches(source('diamond')), hasLength(1));
+  });
+
+  test('a diamond of 40 stacked ancestors flattens without revisiting', () {
+    var node = AllOfSchema(
+      name: 'A0',
+      schemas: [
+        ObjectSchema(
+          required: const [],
+          properties: [
+            SchemaProperty(
+              specName: 'id',
+              isRequired: false,
+              schema: PrimitiveSchema(primitiveType: 'string'),
+            ),
+          ],
+        ),
+      ],
+    );
+    for (var i = 1; i <= 40; i++) {
+      node = AllOfSchema(name: 'A$i', schemas: [node, node]);
+    }
+    expect(flattenAllOf(node).properties.keys, ['id']);
   });
 }
