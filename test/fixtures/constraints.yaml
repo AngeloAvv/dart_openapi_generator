@@ -1,0 +1,43 @@
+openapi: 3.0.3
+info:
+  title: Constraints
+  version: 1.0.0
+paths:
+  /profiles:
+    get:
+      operationId: getProfile
+      responses:
+        '200':
+          description: The profile.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Profile'
+components:
+  schemas:
+    Base:
+      type: object
+      properties:
+        id:
+          type: string
+          pattern: '^[a-z0-9-]+$'
+    Profile:
+      allOf:
+        - $ref: '#/components/schemas/Base'
+        - type: object
+          properties:
+            score:
+              type: integer
+              minimum: 0
+              maximum: 100
+              exclusiveMaximum: true
+            tags:
+              type: array
+              items:
+                type: string
+              minItems: 1
+              uniqueItems: true
+            nickname:
+              type: string
+              minLength: 2
+              maxLength: 8

@@ -391,6 +391,47 @@ final class ModelGenerator {
     );
   }
 
+  /// The `///` line documenting the validation keywords of a property, or
+  /// `null` when it declares none. The keywords are documented, not enforced.
+  String? _constraintsDoc(Map<String, Object> constraints) {
+    final parts = <String>[];
+    for (final MapEntry(:key, :value) in constraints.entries) {
+      switch (key) {
+        case 'minimum' || 'maximum':
+          // OpenAPI 3.0 flags the bound as exclusive with a boolean next to it.
+          final exclusive = constraints['exclusive${_capitalize(key)}'] == true;
+          parts.add('${exclusive ? 'exclusive ' : ''}$key $value');
+        case 'exclusiveMinimum' || 'exclusiveMaximum':
+          if (value is num) {
+            parts.add('exclusive ${_lowerFirst(key.substring(9))} $value');
+          }
+        case 'multipleOf':
+          parts.add('multiple of $value');
+        case 'minLength' || 'maxLength':
+          parts.add(
+            '${key.startsWith('min') ? 'minimum' : 'maximum'} length $value',
+          );
+        case 'minItems' || 'maxItems':
+          parts.add(
+            '${key.startsWith('min') ? 'minimum' : 'maximum'} items $value',
+          );
+        case 'minProperties' || 'maxProperties':
+          parts.add(
+            '${key.startsWith('min') ? 'minimum' : 'maximum'} properties $value',
+          );
+        case 'pattern':
+          parts.add('pattern `$value`');
+        case 'uniqueItems':
+          if (value == true) parts.add('unique items');
+      }
+    }
+    if (parts.isEmpty) return null;
+    return '/// Constraints: ${parts.join(', ')}.';
+  }
+
+  static String _capitalize(String s) => s[0].toUpperCase() + s.substring(1);
+  static String _lowerFirst(String s) => s[0].toLowerCase() + s.substring(1);
+
   Class _buildObjectClass({
     required String className,
     required List<_ResolvedProp> props,
@@ -417,6 +458,10 @@ final class ModelGenerator {
               f.docs.add(
                 '/// Additional properties from the JSON object. Always non-null; defaults to an empty map.',
               );
+            }
+            final constraintDoc = _constraintsDoc(p.constraints);
+            if (constraintDoc != null) {
+              f.docs.add(constraintDoc);
             }
           }),
         );
@@ -857,6 +902,7 @@ final class ModelGenerator {
                 specName: p.specName,
                 schema: p.schema,
                 isRequired: flat.required.contains(p.specName),
+                constraints: p.constraints,
               ),
             )
             .toList();
@@ -1423,6 +1469,7 @@ final class ModelGenerator {
           isMapOfGenerated: isMapOfGenerated,
           isFile: isFile,
           schema: prop.schema,
+          constraints: prop.constraints,
         ),
       );
     }
@@ -2297,6 +2344,10 @@ final class _ResolvedProp {
   final bool isFile;
   final SchemaObject? schema;
 
+  /// Validation keywords documented on the field. See
+  /// [SchemaProperty.constraints].
+  final Map<String, Object> constraints;
+
   const _ResolvedProp({
     required this.specName,
     required this.fieldName,
@@ -2316,5 +2367,6 @@ final class _ResolvedProp {
     required this.isMapOfGenerated,
     this.isFile = false,
     required this.schema,
+    this.constraints = const {},
   });
 }

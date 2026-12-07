@@ -303,7 +303,7 @@ final client = MyApiClient(
 
 ### Keywords that are not enforced
 
-The generator produces types and (de)serialization, not a validator. These JSON Schema keywords are accepted in a spec and silently ignored, on purpose: a field that violates them still decodes, and nothing rejects it on `toJson`. Validate on the server (or with a dedicated validation layer), not in the generated models.
+The generator produces types and (de)serialization, not a validator. These JSON Schema keywords are accepted in a spec and not enforced, by design: a field that violates them still decodes, and nothing rejects it on `toJson`. Validate on the server (or with a dedicated validation layer), not in the generated models.
 
 | Keywords | Why they are not enforced |
 |----------|---------------------------|
@@ -315,7 +315,12 @@ The generator produces types and (de)serialization, not a validator. These JSON 
 | `if` / `then` / `else`, `dependentRequired`, `dependentSchemas`, `not` | Conditional and negated schemas cannot be expressed as a static Dart type. |
 | `unevaluatedProperties`, `unevaluatedItems` | They depend on annotation results across `allOf`/`oneOf`, which a static type cannot represent. |
 
-Constraints are not rendered as doc comments on the generated fields either; `description` is the only schema text carried over.
+The validation keywords of a property (`minimum`, `maximum`, `exclusive*`, `multipleOf`, `minLength`, `maxLength`, `pattern`, `minItems`, `maxItems`, `uniqueItems`, `minProperties`, `maxProperties`) are rendered as a doc comment on the generated field, so they stay visible to whoever reads the model:
+
+```dart
+/// Constraints: minimum 0, maximum 100.
+final int? score;
+```
 
 **`int64` on Flutter web.** `type: integer` (with or without `format: int64`) is a Dart `int`. On the web `int` is a JavaScript number, so integers above 2^53 lose precision when decoded. If your API returns such values (snowflake ids, large counters), declare them as `type: string` in the spec, or handle them outside the generated models.
 

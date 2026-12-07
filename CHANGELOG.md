@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **The validation keywords of a property are rendered as a doc comment on its generated field.** `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `multipleOf`, `minLength`, `maxLength`, `pattern`, `minItems`, `maxItems`, `uniqueItems`, `minProperties` and `maxProperties` now produce a line such as `/// Constraints: minimum 0, maximum 100.` above the field. Documentation only: nothing is enforced, and a field whose schema declares none of them generates exactly as before. ([#68](https://github.com/AngeloAvv/dart_openapi_generator/issues/68))
+
 ### Documentation
 
 - **The JSON Schema keywords the generator does not enforce are documented.** The README and `docs/advanced.mdx` now list the validation keywords (`minimum`, `maximum`, `exclusive*`, `multipleOf`, `minLength`, `maxLength`, `pattern`, `minItems`, `maxItems`, `uniqueItems`, `minProperties`, `maxProperties`, `required` beyond nullability), the conditional and dependent keywords (`if`/`then`/`else`, `dependentRequired`, `dependentSchemas`, `not`) and `unevaluatedProperties`/`unevaluatedItems` as unsupported by design, with the reason, and warn that `int64` values above 2^53 lose precision on Flutter web. ([#68](https://github.com/AngeloAvv/dart_openapi_generator/issues/68))

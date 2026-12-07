@@ -1710,4 +1710,140 @@ void main() {
       );
     });
   });
+
+  group('property constraints', () {
+    String source(List<SchemaProperty> props) => _source(
+      _makeDoc(
+        schemas: {
+          'Widget': ObjectSchema(
+            name: 'Widget',
+            properties: props,
+            required: const [],
+          ),
+        },
+      ),
+      'models/widget.dart',
+    );
+
+    test('are rendered as a doc comment on the field', () {
+      final out = source(const [
+        SchemaProperty(
+          specName: 'score',
+          schema: PrimitiveSchema(primitiveType: 'integer'),
+          isRequired: false,
+          constraints: {'minimum': 0, 'maximum': 100, 'multipleOf': 5},
+        ),
+      ]);
+      expect(
+        out,
+        contains(
+          '  /// Constraints: minimum 0, maximum 100, multiple of 5.\n'
+          '  final int? score;',
+        ),
+      );
+    });
+
+    test('read naturally for every keyword', () {
+      final out = source(const [
+        SchemaProperty(
+          specName: 'a',
+          schema: PrimitiveSchema(primitiveType: 'number'),
+          isRequired: false,
+          constraints: {'minimum': 0, 'exclusiveMinimum': true},
+        ),
+        SchemaProperty(
+          specName: 'b',
+          schema: PrimitiveSchema(primitiveType: 'number'),
+          isRequired: false,
+          constraints: {'exclusiveMaximum': 10},
+        ),
+        SchemaProperty(
+          specName: 'c',
+          schema: PrimitiveSchema(primitiveType: 'string'),
+          isRequired: false,
+          constraints: {'minLength': 2, 'maxLength': 8, 'pattern': r'^[a-z]+$'},
+        ),
+        SchemaProperty(
+          specName: 'd',
+          schema: ArraySchema(items: PrimitiveSchema(primitiveType: 'string')),
+          isRequired: false,
+          constraints: {'minItems': 1, 'maxItems': 3, 'uniqueItems': true},
+        ),
+        SchemaProperty(
+          specName: 'e',
+          schema: ObjectSchema(properties: [], required: []),
+          isRequired: false,
+          constraints: {'minProperties': 1, 'maxProperties': 4},
+        ),
+      ]);
+      expect(out, contains('/// Constraints: exclusive minimum 0.'));
+      expect(out, contains('/// Constraints: exclusive maximum 10.'));
+      expect(
+        out,
+        contains(
+          r'/// Constraints: minimum length 2, maximum length 8, '
+          r'pattern `^[a-z]+$`.',
+        ),
+      );
+      expect(
+        out,
+        contains(
+          '/// Constraints: minimum items 1, maximum items 3, unique items.',
+        ),
+      );
+      expect(
+        out,
+        contains(
+          '/// Constraints: minimum properties 1, maximum properties 4.',
+        ),
+      );
+    });
+
+    test('a keyword that does not constrain is left out', () {
+      final out = source(const [
+        SchemaProperty(
+          specName: 'tags',
+          schema: ArraySchema(items: PrimitiveSchema(primitiveType: 'string')),
+          isRequired: false,
+          constraints: {'uniqueItems': false},
+        ),
+      ]);
+      expect(out, isNot(contains('Constraints')));
+    });
+
+    test(
+      'reach the generated fields of a parsed spec, merged allOf included',
+      () async {
+        final r = await generateFixture('constraints.yaml');
+        final out =
+            r.files.entries
+                .singleWhere((e) => e.key.endsWith('profile.dart'))
+                .value;
+        expect(out, contains('/// Constraints: pattern `^[a-z0-9-]+\$`.'));
+        expect(
+          out,
+          contains('/// Constraints: minimum 0, exclusive maximum 100.'),
+        );
+        expect(
+          out,
+          contains('/// Constraints: minimum items 1, unique items.'),
+        );
+        expect(
+          out,
+          contains('/// Constraints: minimum length 2, maximum length 8.'),
+        );
+      },
+    );
+
+    test('a field without constraints has no doc comment', () {
+      final out = source(const [
+        SchemaProperty(
+          specName: 'name',
+          schema: PrimitiveSchema(primitiveType: 'string'),
+          isRequired: false,
+        ),
+      ]);
+      expect(out, isNot(contains('Constraints')));
+    });
+  });
 }
