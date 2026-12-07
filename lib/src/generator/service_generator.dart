@@ -133,8 +133,9 @@ final class ServiceGenerator {
     List<String> non200Primary,
     List<String> untypedPrimary,
   ) {
-    final bodyPlans = {for (final op in ops) op: _planBody(op)};
-    final imports = _collectImports(ops, bodyPlans);
+    final methodOps = [for (final op in ops) ..._methodVariants(op)];
+    final bodyPlans = {for (final op in methodOps) op: _planBody(op)};
+    final imports = _collectImports(methodOps, bodyPlans);
     final dartImports = {
       if (bodyPlans.values.any((p) => p.needsJsonEncode)) 'dart:convert',
       if (ops.any((op) => _responseKind(op) == _ResponseKind.bytes))
@@ -142,9 +143,9 @@ final class ServiceGenerator {
     };
 
     // Sort ops alphabetically by derived method name
-    final methodNames = _allocateMethodNames(ops);
+    final methodNames = _allocateMethodNames(methodOps);
     final sortedOps =
-        ops.toList()..sort(
+        methodOps.toList()..sort(
           (a, b) =>
               methodNames.operations[a]!.compareTo(methodNames.operations[b]!),
         );
@@ -195,7 +196,12 @@ final class ServiceGenerator {
 
             // Emit additionalMethod stubs after all standard methods
             c.methods.addAll(
-              _buildAdditionalMethods(sortedOps, methodNames.additional),
+              _buildAdditionalMethods(
+                sortedOps
+                    .where((op) => op.requestBody?.suffix.isEmpty ?? true)
+                    .toList(),
+                methodNames.additional,
+              ),
             );
           }),
         );
@@ -321,7 +327,10 @@ final class ServiceGenerator {
     } else {
       // Inline schema: look up computed name
       final base = _methodBaseName(op);
-      specName = isRequest ? '${base}Request' : '${base}Response';
+      specName =
+          isRequest
+              ? '$base${op.requestBody?.suffix ?? ''}Request'
+              : '${base}Response';
     }
 
     final import = _modelImport(specName);
@@ -392,6 +401,13 @@ final class ServiceGenerator {
           op.operationId ??
           '${op.method.toUpperCase()} ${op.path}';
       m.docs.addAll(_docLines(docTitle));
+      if (op.requestBody case RequestBodyObject(
+        :final suffix,
+        :final mediaType?,
+      ) when suffix.isNotEmpty) {
+        m.docs.add('///');
+        m.docs.addAll(_docLines('Sends the request body as `$mediaType`.'));
+      }
       if (op.description != null && op.description != op.summary) {
         m.docs.add('///');
         m.docs.addAll(_docLines(op.description!));
@@ -1691,7 +1707,7 @@ final class ServiceGenerator {
     }
     // Inline request body schema
     final base = _methodBaseName(op);
-    final computedName = '${base}Request';
+    final computedName = '$base${op.requestBody?.suffix ?? ''}Request';
     try {
       return _registry.dartClassName(computedName);
     } on StateError {
@@ -2022,7 +2038,11 @@ final class ServiceGenerator {
     final bases = <String>[];
     final keys = <Object>[];
     for (final op in ops) {
-      bases.add(toMemberIdentifier(_methodBaseName(op)));
+      bases.add(
+        toMemberIdentifier(
+          '${_methodBaseName(op)}${op.requestBody?.suffix ?? ''}',
+        ),
+      );
       keys.add(op);
     }
     final seen = <String>{};
@@ -2073,9 +2093,22 @@ final class ServiceGenerator {
     }
   }
 
+  /// [op], then one copy per further media type of its request body (see
+  /// [OperationItem.requestVariants]). A GET-like operation never sends its
+  /// body, so it has no variants.
+  List<OperationItem> _methodVariants(OperationItem op) =>
+      _getLikeMethods.contains(op.method.toLowerCase())
+          ? [op]
+          : op.requestVariants;
+
   /// How build warnings name [op].
-  String _opLabel(OperationItem op) =>
-      op.operationId ?? '${op.method} ${op.path}';
+  String _opLabel(OperationItem op) {
+    final label = op.operationId ?? '${op.method} ${op.path}';
+    final body = op.requestBody;
+    return body != null && body.suffix.isNotEmpty
+        ? '$label (${body.mediaType})'
+        : label;
+  }
 
   /// Turns free-form spec [text] into dartdoc lines: every line of [text]
   /// gets the `///` prefix, so a description with line breaks cannot leave

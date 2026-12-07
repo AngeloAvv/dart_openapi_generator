@@ -1,0 +1,80 @@
+openapi: 3.0.3
+info:
+  title: Request media variants
+  version: 1.0.0
+servers:
+  - url: https://api.example.com
+paths:
+  /items:
+    post:
+      operationId: createItem
+      tags: [Items]
+      summary: Create an item
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Item'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ItemUpload'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Item'
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Item'
+  /notes:
+    post:
+      operationId: createNote
+      tags: [Items]
+      description: Inline schemas, one per media type.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text:
+                  type: string
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [text, pinned]
+              properties:
+                text:
+                  type: string
+                pinned:
+                  type: boolean
+      responses:
+        '204':
+          description: Created
+components:
+  schemas:
+    Item:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+        count:
+          type: integer
+    ItemUpload:
+      type: object
+      required: [name, file]
+      properties:
+        name:
+          type: string
+        file:
+          type: string
+          format: binary

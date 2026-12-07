@@ -147,6 +147,34 @@ final class OperationItem {
     this.additionalMethodServers = const {},
     String? baseName,
   }) : _baseName = baseName;
+
+  /// This operation with [requestBody] replaced.
+  OperationItem withRequestBody(RequestBodyObject? requestBody) =>
+      OperationItem(
+        path: path,
+        method: method,
+        operationId: operationId,
+        summary: summary,
+        description: description,
+        tags: tags,
+        parameters: parameters,
+        requestBody: requestBody,
+        responses: responses,
+        security: security,
+        additionalMethods: additionalMethods,
+        additionalMethodSecurity: additionalMethodSecurity,
+        servers: servers,
+        additionalMethodServers: additionalMethodServers,
+        baseName: _baseName,
+      );
+
+  /// The operation itself, then one copy per alternative media type of its
+  /// request body, each carrying that alternative as its [requestBody].
+  List<OperationItem> get requestVariants => [
+    this,
+    for (final alternative in requestBody?.alternatives ?? const [])
+      withRequestBody(alternative),
+  ];
 }
 
 /// An OpenAPI Parameter Object.
@@ -187,6 +215,10 @@ final class ParameterObject {
 /// when the media type declares no schema or an empty one.
 /// [encoding] is the Encoding Object map of [mediaType], keyed by property
 /// name; only meaningful for the two form kinds.
+/// [alternatives] are the other media types of `content`, each as a body of
+/// its own, identified by its [suffix] (`Multipart`, `Form`, `OctetStream`):
+/// the generated client gets one more method per alternative. [suffix] is
+/// empty for the primary body.
 @immutable
 final class RequestBodyObject {
   final String? description;
@@ -194,6 +226,8 @@ final class RequestBodyObject {
   final String? mediaType;
   final SchemaObject? schema;
   final Map<String, EncodingObject> encoding;
+  final List<RequestBodyObject> alternatives;
+  final String suffix;
 
   const RequestBodyObject({
     this.description,
@@ -201,6 +235,8 @@ final class RequestBodyObject {
     this.mediaType,
     this.schema,
     this.encoding = const {},
+    this.alternatives = const [],
+    this.suffix = '',
   });
 
   /// How [mediaType] is encoded; null when the body declares no content.
