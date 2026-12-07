@@ -1,11 +1,15 @@
 import 'package:dart_openapi_generator/src/date_time_converter.dart';
 import 'package:dart_openapi_generator/src/generator/model_generator.dart';
 import 'package:dart_openapi_generator/src/layout/model_layout.dart';
+import 'package:dart_openapi_generator/src/layout/one_of_plan.dart';
 import 'package:dart_openapi_generator/src/model/schema_object.dart';
 import 'package:dart_openapi_generator/src/model/spec_document.dart';
 import 'package:dart_openapi_generator/src/model_class_modifier.dart';
 import 'package:dart_openapi_generator/src/name_registry/name_registry.dart';
+import 'package:dart_openapi_generator/src/unknown_discriminator.dart';
 import 'package:test/test.dart';
+
+import '../support/fixtures.dart';
 
 SpecDocument _makeDoc({Map<String, SchemaObject> schemas = const {}}) =>
     SpecDocument(
@@ -20,11 +24,13 @@ SpecDocument _makeDoc({Map<String, SchemaObject> schemas = const {}}) =>
 ModelGenerator _makeGen(
   SpecDocument doc, {
   ModelClassModifier modelClassModifier = ModelClassModifier.final$,
+  Set<String> lenientWrappers = const {},
 }) {
-  final registry = buildNameRegistry(doc);
+  final plan = OneOfPlan.build(doc, lenientWrappers: lenientWrappers);
+  final registry = buildNameRegistry(doc, oneOfPlan: plan);
   return ModelGenerator(
     registry,
-    ModelLayout.build(doc, registry),
+    ModelLayout.build(doc, registry, oneOfPlan: plan),
     DateTimeConverter.iso8601,
     modelClassModifier: modelClassModifier,
   );
@@ -34,8 +40,13 @@ String _source(
   SpecDocument doc,
   String filename, {
   ModelClassModifier modelClassModifier = ModelClassModifier.final$,
+  Set<String> lenientWrappers = const {},
 }) {
-  final gen = _makeGen(doc, modelClassModifier: modelClassModifier);
+  final gen = _makeGen(
+    doc,
+    modelClassModifier: modelClassModifier,
+    lenientWrappers: lenientWrappers,
+  );
   final result = gen.generate(doc);
   return result[filename] ??
       (throw StateError('File not found: $filename. Got: ${result.keys}'));
@@ -1329,6 +1340,302 @@ void main() {
       expect(src, contains('sealed class Inner implements Outer'));
       expect(src, contains('sealed class Outer'));
       expect(src, contains('final class Leaf implements Inner'));
+    });
+  });
+
+  group('ModelGenerator — lenient oneOf (Unknown<Name> variant)', () {
+    final doc = _makeDoc(
+      schemas: {'Circle': _circle, 'Shape': _shape, 'Square': _square},
+    );
+
+    test('a strict union has no Unknown variant and still throws', () {
+      final src = _source(doc, 'models/shape.dart');
+
+      expect(src, isNot(contains('UnknownShape')));
+      expect(src, isNot(contains('_deepEquals')));
+      expect(src, contains('Unknown Shape discriminator value'));
+    });
+
+    test('a lenient union falls back to UnknownShape', () {
+      final src = _source(doc, 'models/shape.dart', lenientWrappers: {'Shape'});
+
+      expect(src, contains('_ => UnknownShape(json),'));
+      expect(src, isNot(contains('Unknown Shape discriminator value')));
+      expect(src, contains('final class UnknownShape implements Shape {'));
+      expect(src, contains('const UnknownShape(this.json);'));
+      expect(src, contains('final Map<String, dynamic> json;'));
+      expect(src, contains('Map<String, dynamic> toJson() => json;'));
+      expect(src, contains('_deepEquals(json, other.json)'));
+      expect(src, contains('int get hashCode => _deepHash(json);'));
+    });
+
+    test('a missing or null discriminator still throws', () {
+      final src = _source(doc, 'models/shape.dart', lenientWrappers: {'Shape'});
+
+      // The guard precedes the switch, so the fallback never sees it.
+      expect(
+        src.indexOf('Missing or null discriminator "type"'),
+        lessThan(src.indexOf('_ => UnknownShape(json)')),
+      );
+      expect(
+        src,
+        contains(
+          "throw ArgumentError('Missing or null discriminator \"type\" in JSON')",
+        ),
+      );
+    });
+
+    test('only the listed union is lenient', () {
+      final pets = _makeDoc(
+        schemas: {
+          'Circle': _circle,
+          'Shape': _shape,
+          'Square': _square,
+          'Pet': const OneOfSchema(
+            name: 'Pet',
+            variants: [
+              ObjectSchema(name: 'Cat', properties: [_id], required: ['id']),
+            ],
+            discriminatorPropertyName: 'species',
+          ),
+        },
+      );
+      final files = _makeGen(pets, lenientWrappers: {'Shape'}).generate(pets);
+
+      expect(files['models/shape.dart'], contains('class UnknownShape'));
+      expect(files['models/pet.dart'], isNot(contains('UnknownPet')));
+      expect(
+        files['models/pet.dart'],
+        contains('Unknown Pet discriminator value'),
+      );
+    });
+
+    test('a union without a discriminator is left alone', () {
+      final doc = _makeDoc(
+        schemas: {
+          'Circle': _circle,
+          'Square': _square,
+          'Shape': const OneOfSchema(
+            name: 'Shape',
+            variants: [_circle, _square],
+          ),
+        },
+      );
+      final src = _source(doc, 'models/shape.dart', lenientWrappers: {'Shape'});
+
+      expect(src, isNot(contains('UnknownShape')));
+      expect(src, contains('no variant matched the payload'));
+    });
+
+    test('model_class_modifier none drops the final modifier', () {
+      final src = _source(
+        doc,
+        'models/shape.dart',
+        modelClassModifier: ModelClassModifier.none,
+        lenientWrappers: {'Shape'},
+      );
+
+      expect(src, contains('class UnknownShape implements Shape {'));
+      expect(src, isNot(contains('final class UnknownShape')));
+    });
+
+    test('a polymorphic union returns Object? from toJson', () {
+      final mixed = _makeDoc(
+        schemas: {
+          'Circle': _circle,
+          'Shape': const OneOfSchema(
+            name: 'Shape',
+            variants: [_circle, PrimitiveSchema(primitiveType: 'string')],
+            discriminatorPropertyName: 'type',
+          ),
+        },
+      );
+      final src = _source(
+        mixed,
+        'models/shape.dart',
+        lenientWrappers: {'Shape'},
+      );
+
+      expect(src, contains('Object? toJson() => json;'));
+      expect(src, contains('_ => UnknownShape(json),'));
+    });
+
+    test('the name yields to a component already called UnknownShape', () {
+      final taken = _makeDoc(
+        schemas: {
+          'Circle': _circle,
+          'Shape': _shape,
+          'Square': _square,
+          'UnknownShape': const ObjectSchema(
+            name: 'UnknownShape',
+            properties: [_id],
+            required: ['id'],
+          ),
+        },
+      );
+      final files = _makeGen(taken, lenientWrappers: {'Shape'}).generate(taken);
+
+      expect(
+        files['models/shape.dart'],
+        allOf(
+          contains('_ => UnknownShape2(json),'),
+          contains('final class UnknownShape2 implements Shape'),
+        ),
+      );
+      expect(
+        files['models/unknown_shape.dart'],
+        contains('final class UnknownShape {'),
+      );
+      _declarationOwners(files);
+    });
+
+    test('turning lenient on renames no class that already exists', () {
+      final inline = _makeDoc(
+        schemas: {
+          'Shape': const OneOfSchema(
+            name: 'Shape',
+            variants: [
+              ObjectSchema(properties: [_side], required: ['side']),
+              ObjectSchema(properties: [_radius], required: ['radius']),
+            ],
+            discriminatorPropertyName: 'type',
+          ),
+          'UnknownShape': _square,
+        },
+      );
+      final strict = _declarationOwners(_makeGen(inline).generate(inline));
+      final lenient = _declarationOwners(
+        _makeGen(inline, lenientWrappers: {'Shape'}).generate(inline),
+      );
+
+      expect(lenient.keys.toSet(), {...strict.keys, 'UnknownShape2'});
+    });
+  });
+
+  group('ModelGenerator — lenient oneOf configured through build.yaml', () {
+    const lenient = UnknownDiscriminator.lenient;
+
+    Future<String> market({
+      UnknownDiscriminator mode = UnknownDiscriminator.strict,
+      List<String> unions = const [],
+    }) async {
+      final r = await generateFixture(
+        'lenient_union.yaml',
+        unknownDiscriminator: mode,
+        lenientUnions: unions,
+      );
+      return r.files['models/market.dart']!;
+    }
+
+    Future<String> pet({
+      UnknownDiscriminator mode = UnknownDiscriminator.strict,
+      List<String> unions = const [],
+    }) async {
+      final r = await generateFixture(
+        'lenient_union.yaml',
+        unknownDiscriminator: mode,
+        lenientUnions: unions,
+      );
+      return r.files['models/pet.dart']!;
+    }
+
+    test('strict is the default: no Unknown variant anywhere', () async {
+      final r = await generateFixture('lenient_union.yaml');
+      final all = r.files.values.join('\n');
+
+      expect(all, isNot(contains(RegExp('Unknown[A-Z]'))));
+      expect(all, contains('Unknown Market discriminator value'));
+      expect(all, contains('Unknown Pet discriminator value'));
+    });
+
+    test('lenient globally: every discriminated union gets one', () async {
+      expect(await market(mode: lenient), contains('_ => UnknownMarket(json)'));
+      expect(await pet(mode: lenient), contains('_ => UnknownPet(json)'));
+    });
+
+    test(
+      'lenient globally leaves a union with no discriminator alone',
+      () async {
+        final r = await generateFixture(
+          'lenient_union.yaml',
+          unknownDiscriminator: lenient,
+        );
+        final src = r.files['models/plain.dart']!;
+
+        expect(src, isNot(contains('UnknownPlain')));
+        expect(src, contains('no variant matched the payload'));
+      },
+    );
+
+    test('strict + lenient_unions: only the listed union is lenient', () async {
+      final listed = await market(unions: ['Market']);
+      final other = await pet(unions: ['Market']);
+
+      expect(listed, contains('_ => UnknownMarket(json)'));
+      expect(other, isNot(contains('UnknownPet')));
+      expect(other, contains('Unknown Pet discriminator value'));
+    });
+
+    test('a listed union is validated even under a global lenient', () {
+      expect(
+        generateFixture(
+          'lenient_union.yaml',
+          unknownDiscriminator: lenient,
+          lenientUnions: ['Nope'],
+        ),
+        throwsA(isA<ArgumentError>()),
+      );
+    });
+
+    test('a name that is not a schema fails the build, naming it', () {
+      expect(
+        generateFixture('lenient_union.yaml', lenientUnions: ['Marekt']),
+        throwsA(
+          isA<ArgumentError>().having(
+            (e) => e.message,
+            'message',
+            allOf(
+              contains('"Marekt"'),
+              contains('lenient_unions'),
+              contains('not a schema of the spec'),
+              // The way out: the unions it could have meant.
+              contains('Eligible unions: Market, Pet'),
+            ),
+          ),
+        ),
+      );
+    });
+
+    test('a schema that is not a oneOf fails the build, naming it', () {
+      expect(
+        generateFixture('lenient_union.yaml', lenientUnions: ['Football']),
+        throwsA(
+          isA<ArgumentError>().having(
+            (e) => e.message,
+            'message',
+            allOf(
+              contains('"Football"'),
+              contains('not a oneOf with a discriminator'),
+            ),
+          ),
+        ),
+      );
+    });
+
+    test('a oneOf without a discriminator fails the build, naming it', () {
+      expect(
+        generateFixture('lenient_union.yaml', lenientUnions: ['Plain']),
+        throwsA(
+          isA<ArgumentError>().having(
+            (e) => e.message,
+            'message',
+            allOf(
+              contains('"Plain"'),
+              contains('not a oneOf with a discriminator'),
+            ),
+          ),
+        ),
+      );
     });
   });
 }

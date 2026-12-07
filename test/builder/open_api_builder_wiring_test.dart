@@ -15,6 +15,8 @@ import 'package:dart_openapi_generator/src/model/spec_document.dart';
 import 'package:dart_openapi_generator/src/name_registry/name_registry.dart';
 import 'package:test/test.dart';
 
+import '../support/fixtures.dart';
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -326,6 +328,72 @@ void main() {}
           'pkg|lib/generated/generated.dart': anything,
           'pkg|lib/generated/services/default_api.dart': anything,
         },
+      );
+    });
+  });
+
+  group('unknown_discriminator and lenient_unions options', () {
+    Future<Builder> builderWith(Map<String, Object?> options) async =>
+        dartOpenApiBuilder(
+          BuilderOptions({
+            'input_spec': await fixturePath('lenient_union.yaml'),
+            'output_dir': 'lib/generated',
+            ...options,
+          }),
+        );
+
+    Future<void> expectMarket(
+      Map<String, Object?> options,
+      Matcher market,
+    ) async => testBuilders(
+      [await builderWith(options)],
+      {'pkg|lib/placeholder.dart': 'void main() {}'},
+      outputs: {
+        'pkg|lib/generated/models/market.dart': decodedMatches(market),
+        'pkg|lib/generated/models/pet.dart': anything,
+        'pkg|lib/generated/models/plain.dart': anything,
+        'pkg|lib/generated/models/portfolio.dart': anything,
+        'pkg|lib/generated/api_client.dart': anything,
+        'pkg|lib/generated/generated.dart': anything,
+        'pkg|lib/generated/services/portfolio_api.dart': anything,
+      },
+    );
+
+    test('build.yaml options reach the generated union', () async {
+      await expectMarket({
+        'unknown_discriminator': 'lenient',
+      }, contains('_ => UnknownMarket(json)'));
+      await expectMarket({
+        'lenient_unions': ['Market'],
+      }, contains('final class UnknownMarket implements Market'));
+      await expectMarket({}, isNot(contains('UnknownMarket')));
+    });
+
+    test('an invalid unknown_discriminator fails the build', () async {
+      expect(
+        () => builderWith({'unknown_discriminator': 'lax'}),
+        throwsA(
+          isA<ArgumentError>().having(
+            (e) => e.message,
+            'message',
+            contains('strict, lenient'),
+          ),
+        ),
+      );
+    });
+
+    test('a lenient_unions name that is no union fails the build', () async {
+      expect(
+        () => builderWith({
+          'lenient_unions': ['Nope'],
+        }),
+        throwsA(
+          isA<ArgumentError>().having(
+            (e) => e.message,
+            'message',
+            contains('"Nope"'),
+          ),
+        ),
       );
     });
   });

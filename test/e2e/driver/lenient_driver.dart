@@ -1,0 +1,107 @@
+// Driver of test/e2e/lenient_union_e2e_test.dart. Not analyzed in place: the
+// test copies it next to the code generated from lenient_union.yaml (in
+// lenient mode), then runs it in its own isolate. It decodes a response whose
+// unions carry a discriminator value the client has never heard of, and sends
+// what it found back to the test.
+import 'dart:convert';
+import 'dart:isolate';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+
+import 'generated/generated.dart';
+
+/// Answers every request with [body].
+class _CannedAdapter implements HttpClientAdapter {
+  final Object body;
+
+  _CannedAdapter(this.body);
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async => ResponseBody.fromString(
+    jsonEncode(body),
+    200,
+    headers: {
+      Headers.contentTypeHeader: [Headers.jsonContentType],
+    },
+  );
+
+  @override
+  void close({bool force = false}) {}
+}
+
+/// The payload a backend that has since added `basketball` sends.
+Map<String, Object?> _basketball() => {
+  'kind': 'basketball',
+  'points': 102,
+  'quarters': [
+    {'n': 1, 'score': 24},
+    {'n': 2, 'score': 30},
+  ],
+};
+
+Future<Portfolio> _portfolio(Object body) {
+  final dio = Dio(BaseOptions(baseUrl: 'https://api.test'))
+    ..httpClientAdapter = _CannedAdapter(body);
+  return ApiClient(dio: dio).portfolio.getPortfolio();
+}
+
+String _describe(Market market) => switch (market) {
+  Football(:final goals) => 'football:$goals',
+  Tennis(:final sets) => 'tennis:$sets',
+  UnknownMarket(:final json) => 'unknown:${json['kind']}',
+};
+
+Future<void> main(List<String> args, SendPort port) async {
+  final portfolio = await _portfolio({
+    'main': {'kind': 'tennis', 'sets': 3},
+    'markets': [
+      {'kind': 'football', 'goals': 2},
+      _basketball(),
+      {'kind': 'tennis', 'sets': 5},
+    ],
+  });
+
+  final unknown = portfolio.markets[1] as UnknownMarket;
+  final again = UnknownMarket(
+    jsonDecode(jsonEncode(_basketball())) as Map<String, dynamic>,
+  );
+
+  // A payload without the discriminator is malformed, not new.
+  Future<String> failure(Object body) async {
+    try {
+      await _portfolio(body);
+      return 'decoded';
+    } on DioException catch (e) {
+      return e.error.runtimeType.toString();
+    } catch (e) {
+      return e.runtimeType.toString();
+    }
+  }
+
+  port.send({
+    'markets': [for (final m in portfolio.markets) _describe(m)],
+    'main': _describe(portfolio.main!),
+    'unknownJson': unknown.json,
+    'roundTrip': portfolio.toJson(),
+    'equalToCopy': unknown == again,
+    'sameHash': unknown.hashCode == again.hashCode,
+    'notEqualToOther':
+        unknown ==
+        UnknownMarket({'kind': 'basketball', 'points': 99, 'quarters': []}),
+    'missingDiscriminator': await failure({
+      'markets': [
+        {'goals': 1},
+      ],
+    }),
+    'nullDiscriminator': await failure({
+      'markets': [
+        {'kind': null},
+      ],
+    }),
+  });
+}

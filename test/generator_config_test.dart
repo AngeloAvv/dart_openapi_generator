@@ -2,6 +2,7 @@ import 'package:build/build.dart';
 import 'package:dart_openapi_generator/src/date_time_converter.dart';
 import 'package:dart_openapi_generator/src/generator_config.dart';
 import 'package:dart_openapi_generator/src/model_class_modifier.dart';
+import 'package:dart_openapi_generator/src/unknown_discriminator.dart';
 import 'package:test/test.dart';
 
 GeneratorConfig _fromConfig(Map<String, dynamic> config) =>
@@ -155,6 +156,94 @@ void main() {
         }),
         throwsA(isA<ArgumentError>()),
       );
+    });
+  });
+
+  group('unknown_discriminator parsing', () {
+    const base = {'input_spec': 'openapi.yaml', 'output_dir': 'lib/generated'};
+
+    test('defaults to strict, with no lenient union', () {
+      final config = _fromConfig(base);
+
+      expect(config.unknownDiscriminator, UnknownDiscriminator.strict);
+      expect(config.lenientUnions, isEmpty);
+    });
+
+    test('"lenient" and "strict" resolve to their values', () {
+      expect(
+        _fromConfig({
+          ...base,
+          'unknown_discriminator': 'lenient',
+        }).unknownDiscriminator,
+        UnknownDiscriminator.lenient,
+      );
+      expect(
+        _fromConfig({
+          ...base,
+          'unknown_discriminator': 'strict',
+        }).unknownDiscriminator,
+        UnknownDiscriminator.strict,
+      );
+    });
+
+    test('an invalid value fails and lists the allowed ones', () {
+      expect(
+        () => _fromConfig({...base, 'unknown_discriminator': 'lax'}),
+        throwsA(
+          isA<ArgumentError>().having(
+            (e) => e.message,
+            'message',
+            allOf(
+              contains('"lax"'),
+              contains('unknown_discriminator'),
+              contains('strict, lenient'),
+            ),
+          ),
+        ),
+      );
+    });
+
+    test('a value that is not a string fails and lists the allowed ones', () {
+      expect(
+        () => _fromConfig({...base, 'unknown_discriminator': true}),
+        throwsA(
+          isA<ArgumentError>().having(
+            (e) => e.message,
+            'message',
+            contains('strict, lenient'),
+          ),
+        ),
+      );
+    });
+
+    test('lenient_unions is read as a list of names', () {
+      final config = _fromConfig({
+        ...base,
+        'lenient_unions': ['Market', 'Pet'],
+      });
+
+      expect(config.lenientUnions, ['Market', 'Pet']);
+    });
+
+    test('lenient_unions that is not a list of names fails', () {
+      for (final bad in <Object>[
+        'Market',
+        3,
+        [1],
+        [''],
+      ]) {
+        expect(
+          () => _fromConfig({...base, 'lenient_unions': bad}),
+          throwsA(
+            isA<ArgumentError>().having(
+              (e) => e.message,
+              'message',
+              contains('lenient_unions'),
+            ),
+          ),
+          reason: '$bad',
+        );
+      }
     });
   });
 

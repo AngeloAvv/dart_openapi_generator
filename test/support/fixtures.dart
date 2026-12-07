@@ -4,6 +4,7 @@ import 'package:dart_openapi_generator/src/builder/open_api_builder.dart';
 import 'package:dart_openapi_generator/src/date_time_converter.dart';
 import 'package:dart_openapi_generator/src/generator_config.dart';
 import 'package:dart_openapi_generator/src/model_class_modifier.dart';
+import 'package:dart_openapi_generator/src/unknown_discriminator.dart';
 import 'package:path/path.dart' as p;
 
 /// Absolute path of `test/fixtures/<name>`.
@@ -24,13 +25,18 @@ Future<({Map<String, String> files, List<String> warnings})> generateFixture(
   String name, {
   String clientName = 'ApiClient',
   DateTimeConverter dateTimeConverter = DateTimeConverter.iso8601,
+  ModelClassModifier modelClassModifier = ModelClassModifier.final$,
+  UnknownDiscriminator unknownDiscriminator = UnknownDiscriminator.strict,
+  List<String> lenientUnions = const [],
 }) async => OpenApiBuilder.generateFiles(
   GeneratorConfig(
     inputSpec: await fixturePath(name),
     outputDir: 'lib/generated',
     clientName: clientName,
     dateTimeConverter: dateTimeConverter,
-    modelClassModifier: ModelClassModifier.final$,
+    modelClassModifier: modelClassModifier,
+    unknownDiscriminator: unknownDiscriminator,
+    lenientUnions: lenientUnions,
     debugLogging: false,
   ),
 );
