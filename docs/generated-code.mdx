@@ -209,7 +209,12 @@ final class User {
 ## Model: Enum
 
 For an OpenAPI `enum` schema the generator emits a Dart `enum` with `fromJson`/`toJson`
-switch expressions. String, integer, and number enum types are all handled.
+switch expressions. String, integer, number, and boolean enum types are all handled: the
+value type is the schema's `type` (the non-null member of a 3.1 `type` array), or, when
+there is none, the type shared by the values. `enum: [1, 2, 3]` generates
+`fromJson(int v)` and `int toJson()`; `fromJson` of a `number` enum accepts an integer JSON
+value. A `null` value in `enum` is not a constant: it makes the schema nullable. An enum
+mixing value types (`[1, 'two', true]`) fails the build, since an enum has a single wire type.
 
 ```dart title="lib/generated/models/user_role.dart"
 // GENERATED CODE - DO NOT MODIFY BY HAND

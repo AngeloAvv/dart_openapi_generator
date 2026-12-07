@@ -794,14 +794,7 @@ final class ModelGenerator {
     entries.sort((a, b) => a.dart.compareTo(b.dart));
 
     // Determine fromJson/toJson parameter type
-    final String jsonType;
-    if (schema.enumType == 'integer') {
-      jsonType = 'int';
-    } else if (schema.enumType == 'number') {
-      jsonType = 'double';
-    } else {
-      jsonType = 'String';
-    }
+    final jsonType = _enumWireType(schema);
 
     return _SchemaSpecs(
       body: [
@@ -1653,13 +1646,7 @@ final class ModelGenerator {
 
     if (schema is EnumSchema && schema.name != null) {
       final cls = _registry.dartClassName(schema.name!);
-      final castType =
-          schema.enumType == 'integer'
-              ? 'int'
-              : schema.enumType == 'number'
-              ? 'double'
-              : 'String';
-      return '$cls.fromJson($jsonAccess as $castType)';
+      return '$cls.fromJson(${_enumWireFromJson(schema, jsonAccess)})';
     }
 
     if (schema is AllOfSchema && schema.name != null) {
@@ -1683,6 +1670,7 @@ final class ModelGenerator {
   String _enumWireType(EnumSchema schema) => switch (schema.enumType) {
     'integer' => 'int',
     'number' => 'double',
+    'boolean' => 'bool',
     _ => 'String',
   };
 
@@ -1780,13 +1768,7 @@ final class ModelGenerator {
 
   String _enumFromJsonVar(EnumSchema schema, String varName) {
     final cls = _registry.dartClassName(schema.name!);
-    final castType =
-        schema.enumType == 'integer'
-            ? 'int'
-            : schema.enumType == 'number'
-            ? 'double'
-            : 'String';
-    return '$cls.fromJson($varName as $castType)';
+    return '$cls.fromJson(${_enumWireFromJson(schema, varName)})';
   }
 
   String _nestedArrayFromJson(ArraySchema schema, String varName) {
@@ -1953,6 +1935,7 @@ final class ModelGenerator {
 
   Expression _wireToLiteral(String wire, String jsonType) {
     if (jsonType == 'String') return _stringLiteral(wire);
+    if (jsonType == 'bool') return literalBool(wire == 'true');
     if (jsonType == 'int') {
       final n = int.tryParse(wire);
       if (n != null) return literalNum(n);

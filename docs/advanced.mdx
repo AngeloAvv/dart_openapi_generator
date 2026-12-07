@@ -334,7 +334,7 @@ Every generated multipart method states this in its dartdoc.
 | `array` (with `items`) | Supported |
 | `string`, `integer`, `number`, `boolean` primitives | Supported |
 | `string` + `format: date-time` | Supported (see `date_time_converter`) |
-| `enum` (string, integer, number values) | Supported |
+| `enum` (string, integer, number, boolean values) | Supported |
 | `allOf` (flat merge of object members, including multi-level inheritance) | Supported |
 | `oneOf` with `discriminator` | Supported; an unrecognised value throws, or becomes `Unknown<Name>` when [lenient](/generated-code#unknown-variants) |
 | `oneOf` without `discriminator` | Supported; `fromJson` tries each variant, most specific first |

@@ -1653,6 +1653,7 @@ final class ServiceGenerator {
       // An inline enum parameter has no class: it is its wire value.
       EnumSchema(enumType: 'integer') => 'int',
       EnumSchema(enumType: 'number') => 'double',
+      EnumSchema(enumType: 'boolean') => 'bool',
       EnumSchema() => 'String',
       AllOfSchema() when schema.name != null => _registry.dartClassName(
         schema.name!,
