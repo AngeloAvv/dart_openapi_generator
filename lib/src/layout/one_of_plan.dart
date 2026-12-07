@@ -80,15 +80,31 @@ final class SkippedBranch extends OneOfBranch {
 final class OneOfPlan {
   final Map<String, List<OneOfBranch>> _branchesByWrapper;
   final Map<String, String> _synthesizedSources;
+  final Map<String, String> _unknownVariants;
 
-  const OneOfPlan._(this._branchesByWrapper, this._synthesizedSources);
+  const OneOfPlan._(
+    this._branchesByWrapper,
+    this._synthesizedSources,
+    this._unknownVariants,
+  );
 
   /// Classifies every `oneOf` branch in [document].
   ///
   /// Wrappers are visited in sorted order so that the synthesised names — and
   /// therefore the disambiguation suffixes below — never depend on the order
   /// the schemas happen to appear in the spec.
-  factory OneOfPlan.build(SpecDocument document) {
+  ///
+  /// [lenientWrappers] are the spec names of the unions whose `fromJson` falls
+  /// back to an `Unknown<Name>` variant on an unrecognised discriminator value
+  /// (see [unknownVariantOf]). Their names are reserved after every other
+  /// synthesised name, so turning the option on never renames a class that
+  /// was already generated. A name that is not a `oneOf` with a
+  /// `discriminator` is ignored: reporting it is the caller's job, it knows
+  /// where the name came from.
+  factory OneOfPlan.build(
+    SpecDocument document, {
+    Set<String> lenientWrappers = const {},
+  }) {
     // Every Dart class name the user's own schemas already claim. Comparison
     // happens on the PascalCase form because that is what actually collides in
     // the generated code: `foo_string` and `FooString` are one class name.
@@ -171,9 +187,24 @@ final class OneOfPlan {
       branchesByWrapper[wrapper] = List.unmodifiable(branches);
     }
 
+    final unknownVariants = <String, String>{};
+    for (final wrapper in wrapperNames) {
+      final schema = document.schemas[wrapper]! as OneOfSchema;
+      // Only a discriminator lookup can meet a value it does not know.
+      if (!lenientWrappers.contains(wrapper) ||
+          schema.discriminatorPropertyName == null) {
+        continue;
+      }
+      final specName = claim('Unknown${toPascalCase(wrapper)}');
+      synthesizedSources[specName] =
+          '#/components/schemas/$wrapper/discriminator';
+      unknownVariants[wrapper] = specName;
+    }
+
     return OneOfPlan._(
       Map.unmodifiable(branchesByWrapper),
       Map.unmodifiable(synthesizedSources),
+      Map.unmodifiable(unknownVariants),
     );
   }
 
@@ -191,6 +222,14 @@ final class OneOfPlan {
   /// user's own schema names. Every name here is already guaranteed unique
   /// against the document's schema keys.
   Map<String, String> get synthesizedSpecNames => _synthesizedSources;
+
+  /// Spec name of the `Unknown<Name>` variant of [wrapperSpecName], or `null`
+  /// when the union is strict (the default).
+  ///
+  /// Registered with the name registry like any synthesised branch, and
+  /// declared in the wrapper's own library.
+  String? unknownVariantOf(String wrapperSpecName) =>
+      _unknownVariants[wrapperSpecName];
 
   /// Whether [wrapperSpecName] has a branch that is not a JSON object.
   ///

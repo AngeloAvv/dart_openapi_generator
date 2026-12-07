@@ -4,6 +4,9 @@ import '../generator/aggregator_generator.dart';
 import '../generator/model_generator.dart';
 import '../generator/service_generator.dart';
 import '../generator_config.dart';
+import '../model/schema_object.dart';
+import '../model/spec_document.dart';
+import '../unknown_discriminator.dart';
 import '../layout/model_layout.dart';
 import '../layout/one_of_plan.dart';
 import '../name_registry/name_converter.dart';
@@ -60,7 +63,10 @@ final class OpenApiBuilder implements Builder {
 
     // Classify every `oneOf` branch once; the registry, the layout and both
     // generators all read that single plan.
-    final oneOfPlan = OneOfPlan.build(parseResult.document);
+    final oneOfPlan = OneOfPlan.build(
+      parseResult.document,
+      lenientWrappers: lenientUnionNames(parseResult.document, config),
+    );
     final registry = buildNameRegistry(
       parseResult.document,
       oneOfPlan: oneOfPlan,
@@ -96,6 +102,38 @@ final class OpenApiBuilder implements Builder {
       barrelFileName: '${barrelBaseName(config.outputDir)}.dart',
     );
     return (files: files, warnings: warnings);
+  }
+
+  /// Spec names of the unions whose `fromJson` returns an `Unknown<Name>`
+  /// variant for an unrecognised discriminator value.
+  ///
+  /// With `unknown_discriminator: lenient` that is every `oneOf` with a
+  /// `discriminator`; otherwise only the ones `lenient_unions` lists. A listed
+  /// name that is not such a union fails the build, whatever the global mode:
+  /// ignoring it would leave the client strict while its owner believes it is
+  /// not.
+  static Set<String> lenientUnionNames(
+    SpecDocument document,
+    GeneratorConfig config,
+  ) {
+    final eligible = <String>{
+      for (final MapEntry(:key, :value) in document.schemas.entries)
+        if (value is OneOfSchema && value.discriminatorPropertyName != null)
+          key,
+    };
+    for (final name in config.lenientUnions) {
+      if (eligible.contains(name)) continue;
+      final known = document.schemas[name];
+      throw ArgumentError(
+        'dart_openapi_generator: "lenient_unions" lists "$name", which '
+        '${known == null ? 'is not a schema of the spec' : 'is not a oneOf with a discriminator'}. '
+        'Eligible unions: '
+        '${eligible.isEmpty ? '(none)' : (eligible.toList()..sort()).join(', ')}',
+      );
+    }
+    return config.unknownDiscriminator == UnknownDiscriminator.lenient
+        ? eligible
+        : config.lenientUnions.toSet();
   }
 
   /// Derives the barrel file's base name (without `.dart`) from `outputDir`'s

@@ -71,6 +71,7 @@ final class ModelGenerator {
       var needsUndefined = false;
       var needsListEquals = false;
       var needsMapEquals = false;
+      var needsDeepEquals = false;
 
       for (final specName in _layout.membersOf(file)) {
         // Non-null: the layout is built from `document.schemas`, so every
@@ -88,6 +89,7 @@ final class ModelGenerator {
         needsUndefined = needsUndefined || specs.needsUndefined;
         needsListEquals = needsListEquals || specs.needsListEquals;
         needsMapEquals = needsMapEquals || specs.needsMapEquals;
+        needsDeepEquals = needsDeepEquals || specs.needsDeepEquals;
       }
       if (body.isEmpty) continue;
 
@@ -113,6 +115,10 @@ final class ModelGenerator {
           }
           if (needsListEquals) lib.body.add(_listEqualsMethod());
           if (needsMapEquals) lib.body.add(_mapEqualsMethod());
+          if (needsDeepEquals) {
+            lib.body.add(_deepEqualsMethod());
+            lib.body.add(_deepHashMethod());
+          }
           lib.body.addAll(body);
         }),
       );
@@ -862,6 +868,7 @@ final class ModelGenerator {
     var needsUndefined = false;
     var needsListEquals = false;
     var needsMapEquals = false;
+    var needsDeepEquals = false;
 
     // Branches were classified once, for the whole document, by [OneOfPlan]:
     //  - [ReusedRefBranch]    a $ref to a class-shaped component: reused, and
@@ -928,6 +935,14 @@ final class ModelGenerator {
     final isPolymorphic = _layout.oneOfPlan.isPolymorphic(specName);
 
     // Discriminator mapping: wire value → variant spec name.
+    // Lenient unions (build.yaml `unknown_discriminator` / `lenient_unions`)
+    // decode a value the mapping does not know into `Unknown<Name>`.
+    final unknownSpecName = _layout.oneOfPlan.unknownVariantOf(specName);
+    final unknownClassName =
+        unknownSpecName == null
+            ? null
+            : _registry.dartClassName(unknownSpecName);
+
     final Map<String, String> wireToVariantSpec;
     if (schema.discriminatorMapping != null) {
       wireToVariantSpec = {
@@ -962,6 +977,7 @@ final class ModelGenerator {
             wireToVariantSpec,
             arms,
             isPolymorphic: isPolymorphic,
+            unknownClassName: unknownClassName,
           ),
         );
         c.methods.add(
@@ -1013,13 +1029,111 @@ final class ModelGenerator {
       );
     }
 
+    if (unknownClassName != null) {
+      needsDeepEquals = true;
+      body.add(
+        _buildUnknownVariantClass(
+          className: unknownClassName,
+          wrapperClassName: className,
+          discriminatorPropertyName: schema.discriminatorPropertyName!,
+          isPolymorphic: isPolymorphic,
+        ),
+      );
+    }
+
     return _SchemaSpecs(
       body: body,
       imports: imports,
       needsUndefined: needsUndefined,
       needsListEquals: needsListEquals,
       needsMapEquals: needsMapEquals,
+      needsDeepEquals: needsDeepEquals,
     );
+  }
+
+  /// The `Unknown<Wrapper>` variant of a lenient union: what `fromJson`
+  /// returns for a discriminator value the union has no variant for.
+  ///
+  /// It holds the raw payload, so the client can log it or forward it, and
+  /// `toJson` hands it back untouched. Equality is deep: the payload is
+  /// arbitrary JSON, whose nested maps and lists `==` would compare by
+  /// identity.
+  Class _buildUnknownVariantClass({
+    required String className,
+    required String wrapperClassName,
+    required String discriminatorPropertyName,
+    required bool isPolymorphic,
+  }) {
+    return Class((c) {
+      c.modifier = _classModifier;
+      c.name = className;
+      c.implements.add(refer(wrapperClassName));
+      c.docs.addAll([
+        '/// A [$wrapperClassName] with a `$discriminatorPropertyName` this client does not know,',
+        '/// typically a variant added to the API after the client was generated.',
+        '///',
+        '/// [$wrapperClassName.fromJson] returns it instead of throwing, so one unknown',
+        '/// variant does not fail the decoding of the payload around it. A',
+        '/// missing or null `$discriminatorPropertyName` is still rejected.',
+        '///',
+        '/// [json] is the payload as received, kept by reference: do not mutate it.',
+      ]);
+      c.fields.add(
+        Field((f) {
+          f.modifier = FieldModifier.final$;
+          f.name = 'json';
+          f.type = refer('Map<String, dynamic>');
+        }),
+      );
+      c.constructors.add(
+        Constructor((ctor) {
+          ctor.constant = true;
+          ctor.requiredParameters.add(
+            Parameter((p) {
+              p.name = 'json';
+              p.toThis = true;
+            }),
+          );
+        }),
+      );
+      c.methods.add(
+        Method((m) {
+          m.annotations.add(refer('override'));
+          m.name = 'toJson';
+          m.returns = refer(isPolymorphic ? 'Object?' : 'Map<String, dynamic>');
+          m.lambda = true;
+          m.body = const Code('json');
+        }),
+      );
+      c.methods.add(
+        Method((m) {
+          m.annotations.add(refer('override'));
+          m.name = 'operator ==';
+          m.returns = refer('bool');
+          m.requiredParameters.add(
+            Parameter((p) {
+              p.name = 'other';
+              p.type = refer('Object');
+            }),
+          );
+          m.lambda = true;
+          m.body = Code(
+            'identical(this, other) || '
+            'other is $className && _deepEquals(json, other.json)',
+          );
+        }),
+      );
+      c.methods.add(
+        Method((m) {
+          m.annotations.add(refer('override'));
+          m.name = 'hashCode';
+          m.type = MethodType.getter;
+          m.returns = refer('int');
+          m.lambda = true;
+          m.body = const Code('_deepHash(json)');
+        }),
+      );
+    });
   }
 
   /// Number of required and declared properties of a schema, used to order
@@ -1746,6 +1860,7 @@ final class ModelGenerator {
     Map<String, String> wireToVariantSpec,
     List<_OneOfArm> arms, {
     required bool isPolymorphic,
+    String? unknownClassName,
   }) {
     final classNameBySpec = {for (final a in arms) a.specName: a.className};
     final jsonType = isPolymorphic ? 'Object?' : 'Map<String, dynamic>';
@@ -1769,7 +1884,9 @@ final class ModelGenerator {
           caseLines.add("  '${entry.key}' => $variantClass.fromJson(json),");
         }
         caseLines.add(
-          "  final t => throw ArgumentError('Unknown $className discriminator value: \$t (key: $discriminatorPropertyName)'),",
+          unknownClassName != null
+              ? '  _ => $unknownClassName(json),'
+              : "  final t => throw ArgumentError('Unknown $className discriminator value: \$t (key: $discriminatorPropertyName)'),",
         );
         final buffer = StringBuffer();
         if (isPolymorphic) {
@@ -1918,6 +2035,7 @@ final class _SchemaSpecs {
   final bool needsUndefined;
   final bool needsListEquals;
   final bool needsMapEquals;
+  final bool needsDeepEquals;
 
   const _SchemaSpecs({
     this.body = const [],
@@ -1925,6 +2043,7 @@ final class _SchemaSpecs {
     this.needsUndefined = false,
     this.needsListEquals = false,
     this.needsMapEquals = false,
+    this.needsDeepEquals = false,
   });
 }
 
@@ -1985,6 +2104,63 @@ Method _listEqualsMethod() => Method((m) {
     ),
     literalTrue.returned.statement,
   ]);
+});
+
+/// `_deepEquals` helper: structural equality of decoded JSON, which nests
+/// maps and lists that `==` would compare by identity.
+Method _deepEqualsMethod() => Method((m) {
+  m.name = '_deepEquals';
+  m.returns = refer('bool');
+  m.requiredParameters.addAll([
+    Parameter((p) {
+      p.name = 'a';
+      p.type = refer('Object?');
+    }),
+    Parameter((p) {
+      p.name = 'b';
+      p.type = refer('Object?');
+    }),
+  ]);
+  m.body = const Code('''
+if (identical(a, b)) return true;
+if (a is Map && b is Map) {
+  if (a.length != b.length) return false;
+  for (final key in a.keys) {
+    if (!b.containsKey(key) || !_deepEquals(a[key], b[key])) return false;
+  }
+  return true;
+}
+if (a is List && b is List) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (!_deepEquals(a[i], b[i])) return false;
+  }
+  return true;
+}
+return a == b;''');
+});
+
+/// `_deepHash` helper: hash code consistent with `_deepEquals`. A map's hash
+/// does not depend on its iteration order, as its equality does not.
+Method _deepHashMethod() => Method((m) {
+  m.name = '_deepHash';
+  m.returns = refer('int');
+  m.requiredParameters.add(
+    Parameter((p) {
+      p.name = 'value';
+      p.type = refer('Object?');
+    }),
+  );
+  m.body = const Code('''
+if (value is Map) {
+  var hash = 0;
+  for (final entry in value.entries) {
+    hash += Object.hash(_deepHash(entry.key), _deepHash(entry.value));
+  }
+  return hash;
+}
+if (value is List) return Object.hashAll(value.map(_deepHash));
+return value.hashCode;''');
 });
 
 /// `_mapEquals<K, V>` helper — compares two nullable maps key-by-key.
