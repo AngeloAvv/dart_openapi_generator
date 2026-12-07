@@ -234,6 +234,25 @@ void main() {
       expect(src, isNot(contains('contentType:')));
     });
 
+    test('a readOnly property is not sent, as toJson leaves it out', () {
+      final thing = ObjectSchema(
+        name: 'Thing',
+        properties: [
+          const SchemaProperty(
+            specName: 'id',
+            schema: _str,
+            isRequired: true,
+            isReadOnly: true,
+          ),
+          const SchemaProperty(specName: 'url', schema: _str, isRequired: true),
+        ],
+        required: const ['id', 'url'],
+      );
+      final src = _formSource(multipart, thing);
+      expect(src, contains("formData.fields.add(MapEntry('url', body.url));"));
+      expect(src, isNot(contains("MapEntry('id'")));
+    });
+
     test('the dartdoc tells interceptors to clone the FormData', () {
       final src = _formSource(multipart, _thing({'url': _str}));
       expect(src, contains('encoded into a new'));

@@ -81,8 +81,8 @@ For an OpenAPI `object` schema the generator emits a `final class` with:
 
 A property marked `readOnly` or `writeOnly` is nullable even when it is `required`, since one class serves both as request and as response:
 
-- `readOnly` (a server-assigned `id`): optional in the constructor and never written by `toJson()`.
-- `writeOnly` (a `password`): optional in the constructor and in `fromJson`, so a response that omits it decodes. `toJson()` still sends it.
+- `readOnly` (a server-assigned `id`): optional in the constructor, never written by `toJson()` and never sent in a `multipart/form-data` body.
+- `writeOnly` (a `password`): optional in `fromJson`, so a response that omits it decodes. `toJson()` still sends it, and when the property is `required` the constructor keeps requiring it (`required String this.password`) even though the field is `String?`.
 
 Verbatim from `example/lib/generated/models/user.dart`:
 

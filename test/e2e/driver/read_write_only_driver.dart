@@ -21,5 +21,8 @@ Future<void> main(List<String> args, SendPort port) async {
   results['round trip json'] =
       User(id: '1', email: 'a@example.com', password: 'x').toJson();
 
+  // A decoded response, which lacks the password, can still be copied.
+  results['copy password'] = response.copyWith(email: 'b@example.com').password;
+
   port.send(results);
 }

@@ -676,13 +676,18 @@ void main() {
         expect(src, isNot(contains("'id':")));
       });
 
-      test('a writeOnly property is optional to decode and still sent'
-          '${allOf ? ' (allOf)' : ''}', () {
-        final src = user(allOf: allOf);
-        expect(src, isNot(contains('required this.password')));
-        expect(src, contains("json['password'] == null ? null"));
-        expect(src, contains("'password': password"));
-      });
+      test(
+        'a required writeOnly property stays required to build, optional to decode'
+        '${allOf ? ' (allOf)' : ''}',
+        () {
+          final src = user(allOf: allOf);
+          // Required in the request direction, nullable for fromJson.
+          expect(src, contains('required String this.password'));
+          expect(src, contains('final String? password;'));
+          expect(src, contains("json['password'] == null ? null"));
+          expect(src, contains("'password': password"));
+        },
+      );
     }
   });
 

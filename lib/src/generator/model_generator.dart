@@ -484,12 +484,39 @@ final class ModelGenerator {
                 param.name = p.fieldName;
                 param.toThis = true;
                 param.named = true;
-                param.required = !p.isNullable;
+                param.required = !p.isNullable || p.isRequiredToBuild;
+                // The field is nullable but the parameter is not: the type is
+                // spelled out on the initializing formal.
+                if (p.isNullable && p.isRequiredToBuild) {
+                  param.type = refer(p.dartType);
+                }
               }),
             );
           }
         }),
       );
+
+      // A required writeOnly property is required of the caller but absent from
+      // a response, so fromJson and copyWith build through a private
+      // constructor whose parameters are the nullable fields themselves.
+      if (props.any((p) => p.isRequiredToBuild)) {
+        c.constructors.add(
+          Constructor((ctor) {
+            ctor.name = '_';
+            if (isConstEligible) ctor.constant = true;
+            for (final p in props) {
+              ctor.optionalParameters.add(
+                Parameter((param) {
+                  param.name = p.fieldName;
+                  param.toThis = true;
+                  param.named = true;
+                  param.required = !p.isNullable;
+                }),
+              );
+            }
+          }),
+        );
+      }
 
       // fromJson factory
       c.constructors.add(_buildFromJsonConstructor(className, props));
@@ -513,6 +540,10 @@ final class ModelGenerator {
       c.methods.add(_buildHashCodeMethod(props));
     });
   }
+
+  /// The constructor fromJson and copyWith build through.
+  String _buildCall(String className, List<_ResolvedProp> props) =>
+      props.any((p) => p.isRequiredToBuild) ? '$className._' : className;
 
   Constructor _buildFromJsonConstructor(
     String className,
@@ -558,7 +589,7 @@ final class ModelGenerator {
           p.type = refer('Map<String, dynamic>');
         }),
       );
-      ctor.body = Code('$className(\n$argLines\n)');
+      ctor.body = Code('${_buildCall(className, props)}(\n$argLines\n)');
     });
   }
 
@@ -627,7 +658,7 @@ final class ModelGenerator {
         );
       }
       m.lambda = true;
-      m.body = Code('$className(\n$argLines\n)');
+      m.body = Code('${_buildCall(className, props)}(\n$argLines\n)');
     });
   }
 
@@ -1421,6 +1452,7 @@ final class ModelGenerator {
             isNullable: true, // cyclic refs are always nullable
             isRequired: prop.isRequired,
             isReadOnly: prop.isReadOnly,
+            isWriteOnly: prop.isWriteOnly,
             isListType: false,
             isMapType: false,
             isCyclic: true,
@@ -1476,6 +1508,7 @@ final class ModelGenerator {
           isNullable: isNullable,
           isRequired: prop.isRequired,
           isReadOnly: prop.isReadOnly,
+          isWriteOnly: prop.isWriteOnly,
           isListType: isListType,
           isMapType: isMapType,
           isCyclic: false,
@@ -2349,6 +2382,9 @@ final class _ResolvedProp {
 
   /// Declared `readOnly`: decoded, never encoded.
   final bool isReadOnly;
+
+  /// Declared `writeOnly`: encoded, absent from what the server answers.
+  final bool isWriteOnly;
   final bool isListType;
   final bool isMapType;
   final bool isCyclic;
@@ -2362,6 +2398,14 @@ final class _ResolvedProp {
   final bool dateTimeIsTimestamp;
   final bool isListOfGenerated;
   final bool isMapOfGenerated;
+
+  /// A `required` `writeOnly` property: the field is nullable, since a
+  /// response omits it, but the caller must still supply it.
+  bool get isRequiredToBuild =>
+      isRequired &&
+      isWriteOnly &&
+      !isReadOnly &&
+      !(schema?.isNullable ?? false);
 
   /// A `MultipartFile` (or a list of them) of a multipart body.
   final bool isFile;
@@ -2378,6 +2422,7 @@ final class _ResolvedProp {
     required this.isNullable,
     required this.isRequired,
     this.isReadOnly = false,
+    this.isWriteOnly = false,
     required this.isListType,
     required this.isMapType,
     required this.isCyclic,

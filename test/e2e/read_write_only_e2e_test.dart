@@ -44,19 +44,23 @@ void main() {
     results = Map<String, Object?>.from(message as Map);
   });
 
-  test('a readOnly property is neither required nor sent', () {
-    expect(results['request json'], {
-      'email': 'a@example.com',
-      'password': 's3cret',
-    });
-    expect(results['round trip json'], {
-      'email': 'a@example.com',
-      'password': 'x',
-    });
-  });
+  test(
+    'a readOnly property is neither required nor sent; a writeOnly one is required to build',
+    () {
+      expect(results['request json'], {
+        'email': 'a@example.com',
+        'password': 's3cret',
+      });
+      expect(results['round trip json'], {
+        'email': 'a@example.com',
+        'password': 'x',
+      });
+    },
+  );
 
   test('a response without its writeOnly property decodes', () {
     expect(results['response id'], '1');
     expect(results['response password'], isNull);
+    expect(results['copy password'], isNull);
   });
 }

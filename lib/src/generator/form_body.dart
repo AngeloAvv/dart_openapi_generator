@@ -40,6 +40,7 @@ final class FormProperty {
 /// An `allOf` is merged the way [ModelGenerator] merges it — the `object`
 /// members only, first occurrence of a property wins, `required` lists
 /// unioned — so every property listed here is a field of the generated class.
+/// A `readOnly` property is left out: it is never sent.
 List<FormProperty>? formProperties(
   SchemaObject schema,
   String modelSpecName,
@@ -60,16 +61,18 @@ List<FormProperty>? formProperties(
       return null;
   }
   return [
+    // A readOnly property is never sent, as `toJson()` leaves it out.
     for (final prop in properties)
-      FormProperty(
-        wireName: prop.specName,
-        fieldName: registry.dartFieldName(modelSpecName, prop.specName),
-        schema: prop.schema,
-        isNullable:
-            !(prop.isRequired || required.contains(prop.specName)) ||
-            prop.schema.isNullable,
-        encoding: encoding[prop.specName],
-      ),
+      if (!prop.isReadOnly)
+        FormProperty(
+          wireName: prop.specName,
+          fieldName: registry.dartFieldName(modelSpecName, prop.specName),
+          schema: prop.schema,
+          isNullable:
+              !(prop.isRequired || required.contains(prop.specName)) ||
+              prop.schema.isNullable,
+          encoding: encoding[prop.specName],
+        ),
   ];
 }
 
