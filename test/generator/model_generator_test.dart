@@ -629,6 +629,63 @@ void main() {
     );
   });
 
+  group('ModelGenerator — readOnly / writeOnly', () {
+    String user({bool allOf = false}) {
+      const props = [
+        SchemaProperty(
+          specName: 'id',
+          schema: PrimitiveSchema(primitiveType: 'string'),
+          isRequired: true,
+          isReadOnly: true,
+        ),
+        SchemaProperty(
+          specName: 'password',
+          schema: PrimitiveSchema(primitiveType: 'string'),
+          isRequired: true,
+          isWriteOnly: true,
+        ),
+        SchemaProperty(
+          specName: 'email',
+          schema: PrimitiveSchema(primitiveType: 'string'),
+          isRequired: true,
+        ),
+      ];
+      const object = ObjectSchema(
+        name: 'User',
+        properties: props,
+        required: ['id', 'password', 'email'],
+      );
+      final doc = _makeDoc(
+        schemas: {
+          'User':
+              allOf
+                  ? const AllOfSchema(name: 'User', schemas: [object])
+                  : object,
+        },
+      );
+      return _source(doc, 'models/user.dart');
+    }
+
+    for (final allOf in [false, true]) {
+      test('a readOnly property is optional and left out of toJson'
+          '${allOf ? ' (allOf)' : ''}', () {
+        final src = user(allOf: allOf);
+        expect(src, contains('required this.email'));
+        expect(src, isNot(contains('required this.id')));
+        expect(src, contains('final String? id;'));
+        expect(src, isNot(contains("'id':")));
+      });
+
+      test('a writeOnly property is optional to decode and still sent'
+          '${allOf ? ' (allOf)' : ''}', () {
+        final src = user(allOf: allOf);
+        expect(src, isNot(contains('required this.password')));
+        expect(src, contains("json['password'] == null ? null"));
+        expect(src, contains("'password': password"));
+      });
+    }
+  });
+
   group('ModelGenerator — oneOf sealed class', () {
     test(r'discriminated oneOf reuses its $ref branches via implements', () {
       final doc = _makeDoc(

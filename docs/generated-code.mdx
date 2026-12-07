@@ -79,6 +79,11 @@ For an OpenAPI `object` schema the generator emits a `final class` with:
 - `copyWith` — uses an `_Undefined` sentinel for nullable fields to distinguish "not provided" from `null`
 - `operator ==` and `hashCode` — deep equality, uses `Object.hash`
 
+A property marked `readOnly` or `writeOnly` is nullable even when it is `required`, since one class serves both as request and as response:
+
+- `readOnly` (a server-assigned `id`): optional in the constructor and never written by `toJson()`.
+- `writeOnly` (a `password`): optional in the constructor and in `fromJson`, so a response that omits it decodes. `toJson()` still sends it.
+
 Verbatim from `example/lib/generated/models/user.dart`:
 
 ```dart title="lib/generated/models/user.dart"

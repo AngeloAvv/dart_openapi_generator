@@ -106,6 +106,29 @@ void main() {
       });
     });
 
+    group('readOnly / writeOnly', () {
+      test('are reported on the property', () {
+        final result =
+            _makeParser().parse({
+                  'type': 'object',
+                  'required': ['id', 'password', 'email'],
+                  'properties': {
+                    'id': {'type': 'string', 'readOnly': true},
+                    'password': {'type': 'string', 'writeOnly': true},
+                    'email': {'type': 'string'},
+                  },
+                }, '#')
+                as ObjectSchema;
+        final byName = {for (final p in result.properties) p.specName: p};
+        expect(byName['id']!.isReadOnly, isTrue);
+        expect(byName['id']!.isWriteOnly, isFalse);
+        expect(byName['password']!.isWriteOnly, isTrue);
+        expect(byName['password']!.isReadOnly, isFalse);
+        expect(byName['email']!.isReadOnly, isFalse);
+        expect(byName['email']!.isWriteOnly, isFalse);
+      });
+    });
+
     group('OneOfSchema', () {
       test('multi-branch oneOf → OneOfSchema', () {
         final result = _makeParser().parse({

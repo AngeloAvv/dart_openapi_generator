@@ -568,6 +568,7 @@ final class ModelGenerator {
     required bool isOverride,
   }) {
     final entryLines = props
+        .where((p) => !p.isReadOnly)
         .map((p) {
           if (p.specName == r'$additionalProperties') {
             if (p.schema != null && _isGeneratedType(p.schema!)) {
@@ -910,6 +911,8 @@ final class ModelGenerator {
                 schema: p.schema,
                 isRequired: flat.required.contains(p.specName),
                 constraints: p.constraints,
+                isReadOnly: p.isReadOnly,
+                isWriteOnly: p.isWriteOnly,
               ),
             )
             .toList();
@@ -1398,7 +1401,14 @@ final class ModelGenerator {
 
     for (final prop in schema.properties) {
       final fieldName = _registry.dartFieldName(specName, prop.specName);
-      final isNullable = !prop.isRequired || prop.schema.isNullable;
+      // A readOnly property is absent from what the caller builds, and a
+      // writeOnly one from what the server answers: `required` only holds in
+      // the other direction, so the one class has to accept both.
+      final isNullable =
+          !prop.isRequired ||
+          prop.schema.isNullable ||
+          prop.isReadOnly ||
+          prop.isWriteOnly;
 
       if (isCyclicRef(prop.schema)) {
         final targetName = cyclicRefTargetName(prop.schema);
@@ -1410,6 +1420,7 @@ final class ModelGenerator {
             dartType: targetClass,
             isNullable: true, // cyclic refs are always nullable
             isRequired: prop.isRequired,
+            isReadOnly: prop.isReadOnly,
             isListType: false,
             isMapType: false,
             isCyclic: true,
@@ -1464,6 +1475,7 @@ final class ModelGenerator {
           dartType: dartType,
           isNullable: isNullable,
           isRequired: prop.isRequired,
+          isReadOnly: prop.isReadOnly,
           isListType: isListType,
           isMapType: isMapType,
           isCyclic: false,
@@ -2334,6 +2346,9 @@ final class _ResolvedProp {
   final String dartType;
   final bool isNullable;
   final bool isRequired;
+
+  /// Declared `readOnly`: decoded, never encoded.
+  final bool isReadOnly;
   final bool isListType;
   final bool isMapType;
   final bool isCyclic;
@@ -2362,6 +2377,7 @@ final class _ResolvedProp {
     required this.dartType,
     required this.isNullable,
     required this.isRequired,
+    this.isReadOnly = false,
     required this.isListType,
     required this.isMapType,
     required this.isCyclic,
