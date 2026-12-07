@@ -1,10 +1,6 @@
-import 'dart:io';
-import 'dart:isolate';
-
-import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
-import '../support/fixtures.dart';
+import '../support/e2e.dart';
 
 /// Compiles the code generated from `any_of.yaml` and decodes payloads with
 /// it (see `driver/any_of_driver.dart`).
@@ -12,39 +8,9 @@ void main() {
   late Map<String, Object?> results;
 
   setUpAll(() async {
-    final dir = await Directory.systemTemp.createTemp('any_of_e2e');
-    addTearDown(() => dir.delete(recursive: true));
-
-    final generated = await generateFixture(
-      'any_of.yaml',
-      lenientUnions: const ['Animal'],
-    );
-    for (final MapEntry(:key, :value) in generated.files.entries) {
-      File(p.join(dir.path, 'any_of', key))
-        ..createSync(recursive: true)
-        ..writeAsStringSync(value);
-    }
-    final driver = p.join(p.dirname(await fixturePath('')), 'e2e', 'driver');
-    final main = File(
-      p.join(driver, 'any_of_driver.dart'),
-    ).copySync(p.join(dir.path, 'main.dart'));
-
-    final port = ReceivePort();
-    final errors = ReceivePort();
-    await Isolate.spawnUri(
-      main.uri,
-      const [],
-      port.sendPort,
-      // Resolves `package:dio` with this package's configuration.
-      packageConfig: await Isolate.packageConfig,
-      onError: errors.sendPort,
-    );
-    final message = await Future.any([
-      port.first,
-      errors.first.then((error) => throw StateError('Driver failed: $error')),
+    final message = await runDriver('any_of_driver.dart', const [
+      DriverFixture('any_of.yaml', 'any_of', lenientUnions: ['Animal']),
     ]);
-    port.close();
-    errors.close();
     results = Map<String, Object?>.from(message as Map);
   });
 
@@ -141,6 +107,8 @@ void main() {
       'typeArray': 3,
       'score': 4,
       'source': 5,
+      'owner': 'me',
+      'holder': 'me',
     });
   });
 
@@ -155,5 +123,20 @@ void main() {
 
   test('a lenient anyOf with a discriminator decodes an unknown value', () {
     expect(results['animals'], ['cat:9', 'dog:true', 'unknown:fish']);
+  });
+
+  test('a branch that accepts null makes the union nullable', () {
+    expect((results['measurementInts'] as Map)['owner'], 'me');
+    expect((results['measurementDoubles'] as Map)['owner'], '{serial: o}');
+    expect((results['measurementNulls'] as Map)['owner'], 'null');
+    expect((results['measurementInts'] as Map)['holder'], 'string:me');
+    expect((results['measurementDoubles'] as Map)['holder'], 'device:o');
+    expect((results['measurementNulls'] as Map)['holder'], 'null');
+  });
+
+  test('inline nullable response bodies may be null', () {
+    expect(results['latest'], isTrue);
+    expect(results['todayNote'], 'hi');
+    expect(results['spare'], isTrue);
   });
 }
