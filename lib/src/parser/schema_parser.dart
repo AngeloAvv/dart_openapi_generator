@@ -152,6 +152,11 @@ final class SchemaParser {
       return _parseArray(raw, jsonPointer, name, isNullable);
     }
 
+    // 8a. nothing constrains the type → AnySchema (`Object?`)
+    if (effectiveType == null && !_hasStructure(raw)) {
+      return AnySchema(name: name, description: raw['description'] as String?);
+    }
+
     // 8. type: object OR properties present OR no type (implicit object) → ObjectSchema
     // IMPORTANT: type==null with no enum/array/oneOf/allOf = implicit object (Pitfall 6)
     if (effectiveType == 'object' ||
@@ -187,6 +192,26 @@ final class SchemaParser {
   }
 
   // --- Private helpers ---
+
+  /// Keywords that say what a schema without `type` describes: an object, an
+  /// array, a constant. A schema with none of them accepts any value.
+  static const _structuralKeywords = {
+    'properties',
+    'additionalProperties',
+    'patternProperties',
+    'required',
+    'items',
+    'prefixItems',
+    'enum',
+    'const',
+    'oneOf',
+    'allOf',
+    'anyOf',
+    r'$ref',
+  };
+
+  bool _hasStructure(Map<String, dynamic> raw) =>
+      raw.keys.any(_structuralKeywords.contains);
 
   AllOfSchema _parseAllOf(
     Map<String, dynamic> raw,
@@ -452,6 +477,7 @@ final class SchemaParser {
         discriminatorMapping: schema.discriminatorMapping,
       ),
       NullSchema() => NullSchema(description: description),
+      AnySchema() => AnySchema(description: description),
       // Cyclic-ref sentinel: not constructible from here.
       _ => schema,
     };

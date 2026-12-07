@@ -219,6 +219,7 @@ final class ModelGenerator {
         implementsClauses: implementsClauses,
       ),
       NullSchema() => const _SchemaSpecs(), // top-level null schema: skip
+      AnySchema() => _anySpecs(specName),
       // Unreachable: _CyclicRefSchema is caught above by isCyclicRef() guard.
       _ => const _SchemaSpecs(),
     };
@@ -487,10 +488,13 @@ final class ModelGenerator {
                 param.name = p.fieldName;
                 param.toThis = true;
                 param.named = true;
-                param.required = !p.isNullable || p.isRequiredToBuild;
+                param.required =
+                    p.isAny
+                        ? p.isRequired && !p.isReadOnly
+                        : !p.isNullable || p.isRequiredToBuild;
                 // The field is nullable but the parameter is not: the type is
                 // spelled out on the initializing formal.
-                if (p.isNullable && p.isRequiredToBuild) {
+                if (!p.isAny && p.isNullable && p.isRequiredToBuild) {
                   param.type = refer(p.dartType);
                 }
               }),
@@ -565,6 +569,8 @@ final class ModelGenerator {
             } else {
               return "  ${p.fieldName}: Map<String, dynamic>.from((json['additionalProperties'] as Map?) ?? {}),";
             }
+          } else if (p.isAny) {
+            return "  ${p.fieldName}: json[${dartStringLiteral(p.specName)}],";
           } else if (p.isNullable && !p.isRequiredOnDecode) {
             final decode = _fromJsonExpr(
               p,
@@ -615,6 +621,10 @@ final class ModelGenerator {
             } else {
               return "  if (${p.fieldName}.isNotEmpty) 'additionalProperties': ${p.fieldName},";
             }
+          } else if (p.isAny) {
+            return p.isRequired && !p.isReadOnly && !p.isWriteOnly
+                ? "  ${dartStringLiteral(p.specName)}: ${p.fieldName},"
+                : "  if (${p.fieldName} != null) ${dartStringLiteral(p.specName)}: ${p.fieldName},";
           } else if (p.isNullable) {
             final encode = _toJsonExpr(p);
             return "  if (${p.fieldName} != null) ${dartStringLiteral(p.specName)}: $encode,";
@@ -877,6 +887,19 @@ final class ModelGenerator {
       ],
     );
   }
+
+  // ---------------------------------------------------------------------------
+  // AnySchema emission (typedef)
+  // ---------------------------------------------------------------------------
+
+  _SchemaSpecs _anySpecs(String specName) => _SchemaSpecs(
+    body: [
+      TypeDef((t) {
+        t.name = _registry.dartClassName(specName);
+        t.definition = refer('Object?');
+      }),
+    ],
+  );
 
   // ---------------------------------------------------------------------------
   // ArraySchema emission (typedef)
@@ -1447,7 +1470,10 @@ final class ModelGenerator {
       // A readOnly property is absent from what the caller builds, and a
       // writeOnly one from what the server answers: `required` only holds in
       // the other direction, so the one class has to accept both.
+      final isAny = prop.schema is AnySchema;
+      // An untyped value may be null: `Object?`, with no wrapper nullability.
       final isNullable =
+          isAny ||
           !prop.isRequired ||
           prop.schema.isNullable ||
           prop.isReadOnly ||
@@ -1492,6 +1518,8 @@ final class ModelGenerator {
               ? (prop.schema is ArraySchema
                   ? 'List<${dioRef('MultipartFile')}>'
                   : dioRef('MultipartFile'))
+              : isAny
+              ? 'Object'
               : _dartType(specName, prop.schema);
       final isListType = dartType.startsWith('List<');
       final isMapType =
@@ -1533,6 +1561,7 @@ final class ModelGenerator {
           isListOfGenerated: isListOfGenerated,
           isMapOfGenerated: isMapOfGenerated,
           isFile: isFile,
+          isAny: isAny,
           schema: prop.schema,
           constraints: prop.constraints,
         ),
@@ -1578,6 +1607,7 @@ final class ModelGenerator {
       OneOfSchema() when schema.name != null => _registry.dartClassName(
         schema.name!,
       ),
+      AnySchema() => 'Object?',
       NullSchema() => 'dynamic',
       _ => 'dynamic',
     };
@@ -2446,6 +2476,9 @@ final class _ResolvedProp {
 
   /// A `MultipartFile` (or a list of them) of a multipart body.
   final bool isFile;
+
+  /// An untyped value: the field is `Object?` and is passed through as is.
+  final bool isAny;
   final SchemaObject? schema;
 
   /// Validation keywords documented on the field. See
@@ -2472,6 +2505,7 @@ final class _ResolvedProp {
     required this.isListOfGenerated,
     required this.isMapOfGenerated,
     this.isFile = false,
+    this.isAny = false,
     required this.schema,
     this.constraints = const {},
   });

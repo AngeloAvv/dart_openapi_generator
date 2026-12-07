@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
 
+import 'package:dart_openapi_generator/src/model/schema_object.dart';
 import 'package:dart_openapi_generator/src/parser/openapi_parser.dart';
 import 'package:dart_openapi_generator/src/parser/spec_sniffer.dart';
 import 'package:dart_openapi_generator/src/model/spec_document.dart';
@@ -54,7 +55,7 @@ paths:
       expect(op.parameters.first.location, equals('querystring'));
     });
 
-    test('empty response schema {} → schema is null (treated as void)', () {
+    test('empty response schema {} → AnySchema', () {
       const yaml = '''
 openapi: "3.0.3"
 info:
@@ -73,10 +74,10 @@ paths:
 ''';
       final doc = _parseYaml(yaml);
       final op = doc.operations.first;
-      expect(op.responses['201']!.schema, isNull);
+      expect(op.responses['201']!.schema, isA<AnySchema>());
     });
 
-    test('empty request body schema {} → schema is null', () {
+    test('empty request body schema {} → AnySchema', () {
       const yaml = '''
 openapi: "3.0.3"
 info:
@@ -96,7 +97,7 @@ paths:
 ''';
       final doc = _parseYaml(yaml);
       final op = doc.operations.first;
-      expect(op.requestBody!.schema, isNull);
+      expect(op.requestBody!.schema, isA<AnySchema>());
     });
 
     test('additionalMethods stored on 3.2 spec (from fixture)', () async {
