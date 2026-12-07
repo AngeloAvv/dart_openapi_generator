@@ -2,6 +2,7 @@ import 'package:build/build.dart';
 
 import 'date_time_converter.dart';
 import 'model_class_modifier.dart';
+import 'unknown_discriminator.dart';
 
 /// Resolved builder configuration, sourced from the `options:` block of the
 /// consumer's `build.yaml` (via [BuilderOptions.config]) rather than a Dart
@@ -13,6 +14,15 @@ final class GeneratorConfig {
   final String clientName;
   final DateTimeConverter dateTimeConverter;
   final ModelClassModifier modelClassModifier;
+
+  /// Applies to every `oneOf` with a `discriminator`; see [lenientUnions] to
+  /// opt in one union at a time.
+  final UnknownDiscriminator unknownDiscriminator;
+
+  /// Spec names (keys under `components/schemas`) of the unions that decode an
+  /// unrecognised discriminator value into their `Unknown<Name>` variant, even
+  /// when [unknownDiscriminator] is [UnknownDiscriminator.strict].
+  final List<String> lenientUnions;
   final bool debugLogging;
 
   const GeneratorConfig({
@@ -22,6 +32,8 @@ final class GeneratorConfig {
     required this.dateTimeConverter,
     required this.modelClassModifier,
     required this.debugLogging,
+    this.unknownDiscriminator = UnknownDiscriminator.strict,
+    this.lenientUnions = const [],
   });
 
   factory GeneratorConfig.fromBuilderOptions(BuilderOptions options) {
@@ -58,6 +70,10 @@ final class GeneratorConfig {
       modelClassModifier: _readModelClassModifier(
         config['model_class_modifier'],
       ),
+      unknownDiscriminator: _readUnknownDiscriminator(
+        config['unknown_discriminator'],
+      ),
+      lenientUnions: _readLenientUnions(config['lenient_unions']),
       debugLogging: (config['debug_logging'] as bool?) ?? false,
     );
   }
@@ -103,5 +119,40 @@ final class GeneratorConfig {
       );
     }
     return value;
+  }
+
+  static const _unknownDiscriminatorNames = <String, UnknownDiscriminator>{
+    'strict': UnknownDiscriminator.strict,
+    'lenient': UnknownDiscriminator.lenient,
+  };
+
+  static UnknownDiscriminator _readUnknownDiscriminator(Object? raw) {
+    if (raw == null) return UnknownDiscriminator.strict;
+    final valid = _unknownDiscriminatorNames.keys.join(', ');
+    if (raw is! String) {
+      throw ArgumentError(
+        'dart_openapi_generator: "unknown_discriminator" must be a string '
+        '(one of $valid), got: $raw',
+      );
+    }
+    final value = _unknownDiscriminatorNames[raw];
+    if (value == null) {
+      throw ArgumentError(
+        'dart_openapi_generator: unknown "unknown_discriminator" value "$raw". '
+        'Expected one of: $valid',
+      );
+    }
+    return value;
+  }
+
+  static List<String> _readLenientUnions(Object? raw) {
+    if (raw == null) return const [];
+    if (raw is! List || raw.any((name) => name is! String || name.isEmpty)) {
+      throw ArgumentError(
+        'dart_openapi_generator: "lenient_unions" must be a list of schema '
+        'names, e.g. [Market, Pet], got: $raw',
+      );
+    }
+    return List.unmodifiable(raw.cast<String>());
   }
 }

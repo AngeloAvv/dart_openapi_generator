@@ -70,6 +70,8 @@ All parameters are set in the `options:` block of your `build.yaml` (see [Setup]
 | `client_name` | `String` | `'ApiClient'` | Name of the generated aggregator class |
 | `date_time_converter` | `String` | `'iso8601'` | `'iso8601'` → ISO 8601 strings; `'timestamp'` → milliseconds since epoch |
 | `model_class_modifier` | `String` | `'final'` | Class modifier on generated models. `'none'` drops it so models can be mocked — see [Testing](https://docs.page/angeloavv/dart_openapi_generator/advanced#testing) |
+| `unknown_discriminator` | `String` | `'strict'` | What `fromJson` does with a discriminator value the `oneOf` has no variant for. `'strict'` throws an `ArgumentError`; `'lenient'` returns the union's generated `Unknown<Name>` variant, which keeps the raw payload — see [Unknown variants](https://docs.page/angeloavv/dart_openapi_generator/generated-code#unknown-variants) |
+| `lenient_unions` | `List<String>` | `[]` | Schema names of the `oneOf` unions that are lenient, even when `unknown_discriminator` is `'strict'`. A name that is not a `oneOf` with a `discriminator` fails the build |
 | `debug_logging` | `bool` | `false` | Log every file prepared |
 
 Why `build.yaml` and not a Dart annotation: `input_spec`/`output_dir` must be readable **synchronously**, in the builder factory, before build_runner freezes its asset graph — annotation resolution requires a build already in progress, so it can't run early enough. See [How it works](#how-it-works).
@@ -283,7 +285,7 @@ final client = MyApiClient(
 | Implicit object (no `type`, no composition keyword) | Treated as `object` |
 | `array` with `items` | Supported |
 | `allOf` | Flat merge of all `object` members |
-| `oneOf` with `discriminator` | Sealed class + switch expression dispatch |
+| `oneOf` with `discriminator` | Sealed class + switch expression dispatch; opt-in `Unknown<Name>` variant for values the client does not know |
 | `oneOf` without `discriminator` | Sealed class + `fromJson` that tries each variant, most specific first |
 | `anyOf` | Not supported; causes a build error |
 | `securitySchemes` | `bearer`, `basic`, `apiKey` (header and query) |
@@ -312,6 +314,7 @@ dart_openapi_generator/
 │   ├── generator_config.dart        ← GeneratorConfig, sourced from build.yaml options
 │   ├── date_time_converter.dart     ← DateTimeConverter enum
 │   ├── model_class_modifier.dart    ← ModelClassModifier enum
+│   ├── unknown_discriminator.dart   ← UnknownDiscriminator enum
 │   ├── parser/                      ← OpenAPI 3.x YAML/JSON parser
 │   ├── generator/                   ← ModelGenerator, ServiceGenerator, AggregatorGenerator
 │   ├── writer/                      ← FileWriter (format + barrel)

@@ -51,6 +51,17 @@ targets:
   [model_class_modifier](#model_class_modifier-1) below.
 </Property>
 
+<Property name="unknown_discriminator" type="String">
+  What the generated `fromJson` of a `oneOf` with a `discriminator` does with a value it has no
+  variant for — `'strict'` (default) or `'lenient'`. See
+  [unknown_discriminator](#unknown_discriminator-1) below.
+</Property>
+
+<Property name="lenient_unions" type="List<String>">
+  Schema names of the unions that are lenient, even when `unknown_discriminator` is `'strict'`.
+  Defaults to none. See [lenient_unions](#lenient_unions-1) below.
+</Property>
+
 <Property name="debug_logging" type="bool">
   When `true`, the generator logs every file it prepares. Defaults to `false` (errors only).
 </Property>
@@ -125,6 +136,55 @@ setUpAll(() {
   provideDummy<UserRole>(UserRole.admin);
 });
 ```
+
+## unknown_discriminator
+
+Controls what the generated `fromJson` of a `oneOf` with a `discriminator` does when the
+discriminator value is not one it has a variant for. Applied to **every** such union; use
+[`lenient_unions`](#lenient_unions-1) to choose them one by one.
+
+| Value | Unrecognised value | Use it when |
+|-------|--------------------|-------------|
+| `strict` (default) | `fromJson` throws an `ArgumentError` naming the value | the client is always generated from the spec of the backend it talks to |
+| `lenient` | `fromJson` returns the union's `Unknown<Name>` variant, which keeps the raw payload | the client can be older than the backend, which may add variants at any time |
+
+A discriminator that is **missing or `null`** is an `ArgumentError` in both modes: the fallback
+covers a variant added after the client was generated, not a malformed payload.
+
+```yaml title="build.yaml"
+targets:
+  $default:
+    builders:
+      dart_openapi_generator:
+        options:
+          input_spec: "openapi/api.yaml"
+          output_dir: "lib/generated"
+          unknown_discriminator: "lenient"
+```
+
+Any other value fails the build, with a message listing `strict` and `lenient`. A `oneOf` without
+a `discriminator` is not affected: it has no value to be unknown. See
+[Unknown variants](/generated-code#unknown-variants) for the generated type.
+
+## lenient_unions
+
+A list of schema names — the keys under `components/schemas` — whose unions are lenient, whatever
+`unknown_discriminator` says. It is how to opt in one union without touching the others:
+
+```yaml title="build.yaml"
+targets:
+  $default:
+    builders:
+      dart_openapi_generator:
+        options:
+          input_spec: "openapi/api.yaml"
+          output_dir: "lib/generated"
+          lenient_unions: [Market]
+```
+
+A name that is not a schema of the spec, or that is not a `oneOf` with a `discriminator`, fails the
+build with an error that names it and lists the unions it could have meant. It is never ignored
+silently, so a typo cannot leave a union strict.
 
 ---
 

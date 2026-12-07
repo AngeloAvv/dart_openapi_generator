@@ -1630,7 +1630,7 @@ final class ServiceGenerator {
   // Naming helpers
   // ---------------------------------------------------------------------------
 
-  String _tagToClassName(String tag) => '${toPascalCase(tag)}Api';
+  String _tagToClassName(String tag) => tagToServiceClassName(tag);
 
   String _tagToFileName(String tag) => 'services/${tagToSnake(tag)}_api.dart';
 

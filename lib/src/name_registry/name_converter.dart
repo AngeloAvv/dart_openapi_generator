@@ -43,6 +43,14 @@ String toLowerCamelCase(String specName) {
   return pascal[0].toLowerCase() + pascal.substring(1);
 }
 
+/// Dart class name of the generated service for [tag]: `'pet store'` →
+/// `'PetStoreApi'`.
+///
+/// Shared by the service and aggregator generators and by [OneOfPlan], which
+/// has to keep its own synthesised names clear of these classes: they share
+/// the barrel, so a clash would be an `ambiguous_export`.
+String tagToServiceClassName(String tag) => '${toPascalCase(tag)}Api';
+
 /// Converts a Dart PascalCase class name to snake_case for use as a filename
 /// fragment.
 ///

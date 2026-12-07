@@ -302,7 +302,7 @@ Every generated multipart method states this in its dartdoc.
 | `string` + `format: date-time` | Supported (see `date_time_converter`) |
 | `enum` (string, integer, number values) | Supported |
 | `allOf` (flat merge of object members) | Supported |
-| `oneOf` with `discriminator` | Supported |
+| `oneOf` with `discriminator` | Supported; an unrecognised value throws, or becomes `Unknown<Name>` when [lenient](/generated-code#unknown-variants) |
 | `oneOf` without `discriminator` | Supported; `fromJson` tries each variant, most specific first |
 | `oneOf` branch that is a `$ref` | Reused as a standalone class implementing the wrapper (see [Generated Code](/generated-code)) |
 | `anyOf` | Not supported — throws a parse error. Use `oneOf` with a discriminator instead. |

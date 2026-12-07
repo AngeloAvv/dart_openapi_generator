@@ -1,0 +1,89 @@
+# Feature: oneOf with a discriminator, decoded leniently (an unknown
+# discriminator value becomes UnknownMarket) or strictly (Pet).
+openapi: "3.0.3"
+info:
+  title: "Lenient Union Fixture"
+  version: "1.0.0"
+servers:
+  - url: https://api.example.com
+paths:
+  /portfolio:
+    get:
+      operationId: getPortfolio
+      tags: [Portfolio]
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Portfolio'
+components:
+  schemas:
+    Portfolio:
+      type: object
+      required: [markets]
+      properties:
+        main:
+          $ref: '#/components/schemas/Market'
+        markets:
+          type: array
+          items:
+            $ref: '#/components/schemas/Market'
+    Market:
+      oneOf:
+        - $ref: '#/components/schemas/Football'
+        - $ref: '#/components/schemas/Tennis'
+      discriminator:
+        propertyName: kind
+        mapping:
+          football: '#/components/schemas/Football'
+          tennis: '#/components/schemas/Tennis'
+    Football:
+      type: object
+      required: [kind, goals]
+      properties:
+        kind:
+          type: string
+        goals:
+          type: integer
+    Tennis:
+      type: object
+      required: [kind, sets]
+      properties:
+        kind:
+          type: string
+        sets:
+          type: integer
+    Pet:
+      oneOf:
+        - $ref: '#/components/schemas/Cat'
+        - $ref: '#/components/schemas/Dog'
+      discriminator:
+        propertyName: species
+    Cat:
+      type: object
+      required: [species]
+      properties:
+        species:
+          type: string
+    Dog:
+      type: object
+      required: [species]
+      properties:
+        species:
+          type: string
+    Plain:
+      oneOf:
+        - $ref: '#/components/schemas/Fish'
+        - $ref: '#/components/schemas/Bird'
+    Fish:
+      type: object
+      properties:
+        fins:
+          type: integer
+    Bird:
+      type: object
+      properties:
+        wings:
+          type: integer

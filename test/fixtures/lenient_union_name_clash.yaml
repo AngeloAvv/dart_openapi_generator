@@ -1,0 +1,41 @@
+# Feature: the Unknown<Name> variant of a lenient union yields to the classes
+# generated outside the models. `Api` is a discriminated union and the tag
+# `unknown` produces the service `UnknownApi`.
+openapi: "3.0.3"
+info:
+  title: "Lenient Union Name Clash Fixture"
+  version: "1.0.0"
+servers:
+  - url: https://api.example.com
+paths:
+  /things:
+    get:
+      operationId: getThing
+      tags: [unknown]
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Api'
+components:
+  schemas:
+    Api:
+      oneOf:
+        - $ref: '#/components/schemas/Foo'
+        - $ref: '#/components/schemas/Bar'
+      discriminator:
+        propertyName: kind
+    Foo:
+      type: object
+      required: [kind]
+      properties:
+        kind:
+          type: string
+    Bar:
+      type: object
+      required: [kind]
+      properties:
+        kind:
+          type: string
