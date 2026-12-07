@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-07
+
 ### Added
 
 - **A `oneOf` with a `discriminator` can decode a value it does not know instead of throwing.** `fromJson` raised `ArgumentError('Unknown X discriminator value: ...')` for a discriminator value outside `discriminator.mapping`, so a client released before the backend added a variant failed to decode the whole payload around it, and, now that lists and maps of unions are decoded element by element, a single unknown element failed the whole parent. Two new `build.yaml` options opt in: `unknown_discriminator` (`strict`, the default, or `lenient` for every `oneOf` with a discriminator) and `lenient_unions` (a list of schema names, to make only those unions lenient, even with `strict`). A lenient union gets an `Unknown<Name>` variant (`UnknownMarket` for `Market`) holding the raw payload in `json`, which `fromJson` returns for an unrecognised value and `toJson` hands back untouched. Its `==` and `hashCode` compare the payload deeply. A missing or `null` discriminator is still an `ArgumentError`: the fallback covers new variants, not malformed payloads. The name takes a counter when a component already has it (`UnknownMarket2`). A name in `lenient_unions` that is not a `oneOf` with a discriminator, or an invalid `unknown_discriminator`, fails the build with a message naming it. Nothing changes in the spec, and the default `strict` output is byte-identical.
