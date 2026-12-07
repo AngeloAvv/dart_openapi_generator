@@ -265,7 +265,9 @@ final class OperationParser {
     final visited = <String>{};
     final overrides = <String, String>{};
     while (map[r'$ref'] is String) {
-      final ref = map[r'$ref'] as String;
+      // Canonical, so an encoded and a plain spelling are one reference and
+      // errors point at the location the SourceMap knows.
+      final ref = RefResolver.canonical(map[r'$ref'] as String);
       if (!visited.add(ref)) {
         throw OpenApiParseException(
           'Circular \$ref chain while resolving $what: "$ref".',
@@ -304,7 +306,9 @@ final class OperationParser {
     final visited = <String>{};
     var (map, current) = layers.first;
     while (map[r'$ref'] is String) {
-      final ref = map[r'$ref'] as String;
+      // Canonical, so an encoded and a plain spelling are one reference and
+      // errors point at the location the SourceMap knows.
+      final ref = RefResolver.canonical(map[r'$ref'] as String);
       if (!visited.add(ref)) {
         throw OpenApiParseException(
           'Circular \$ref chain while resolving path item: "$ref".',

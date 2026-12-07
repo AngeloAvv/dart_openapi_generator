@@ -31,6 +31,27 @@ void main() {
       expect(result, isA<ObjectSchema>());
     });
 
+    test(
+      'a percent-encoded schema \$ref names and caches the decoded target',
+      () {
+        final doc = _makeDoc(
+          schemas: {
+            'Item': {'type': 'object', 'properties': {}},
+          },
+        );
+        final (_, resolver) = _makeParser(doc);
+        final encoded = resolver.resolve('#/components/schemas/%49tem', '#');
+        expect(encoded.name, 'Item');
+        expect(
+          identical(
+            encoded,
+            resolver.resolve('#/components/schemas/Item', '#'),
+          ),
+          isTrue,
+        );
+      },
+    );
+
     test('memoizes: resolving same ref twice returns identical object', () {
       final doc = _makeDoc(
         schemas: {
@@ -114,6 +135,15 @@ void main() {
           'operationId': 'getPet',
         });
       });
+
+      for (final ref in ['#/x-items/%FF', '#/x-items/%C3', '#/x-items/%zz']) {
+        test('a malformed escape in $ref fails as a parse error', () {
+          expect(
+            () => resolver().resolveObject(ref, '#'),
+            throwsA(isA<OpenApiParseException>()),
+          );
+        });
+      }
 
       test('a decimal index selects the element', () {
         expect(resolver().resolveObject('#/x-items/1', '#'), {'b': 2});

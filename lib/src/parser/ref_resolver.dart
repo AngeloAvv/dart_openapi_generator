@@ -27,6 +27,23 @@ final class RefResolver {
 
   RefResolver(this._document, this._sourceMap);
 
+  /// The canonical form of the same-document reference [ref]: its fragment
+  /// percent-decoded (RFC 6901 §6), with `~0`/`~1` escaping kept, so it is a
+  /// plain JSON Pointer like the ones in the [SourceMap]. Use it wherever a
+  /// reference serves as an identity or an error location. A fragment with a
+  /// malformed escape (`%zz`, or bytes that are not UTF-8) is returned as is;
+  /// it then fails to resolve with the usual parse error.
+  static String canonical(String ref) {
+    if (!ref.startsWith('#')) return ref;
+    try {
+      return '#${Uri.decodeComponent(ref.substring(1))}';
+    } on ArgumentError {
+      return ref;
+    } on FormatException {
+      return ref;
+    }
+  }
+
   /// Called by [SchemaParser] after construction to wire the mutual dependency.
   void bindParser(SchemaParser parser) {
     _schemaParser = parser;
@@ -42,7 +59,7 @@ final class RefResolver {
     _requireSameDocument(ref, callerPointer);
 
     // Convert '#/components/schemas/Foo' → '/components/schemas/Foo'
-    final pointer = ref.substring(1);
+    final pointer = canonical(ref).substring(1);
 
     // Memoization: already resolved → return cached result
     if (_resolved.containsKey(pointer)) {
@@ -82,7 +99,7 @@ final class RefResolver {
   /// [callerPointer], the location of the Reference Object.
   Map<String, dynamic> resolveObject(String ref, String callerPointer) {
     _requireSameDocument(ref, callerPointer);
-    return _navigateTo(ref.substring(1), callerPointer);
+    return _navigateTo(canonical(ref).substring(1), callerPointer);
   }
 
   void _requireSameDocument(String ref, String callerPointer) {
@@ -100,16 +117,9 @@ final class RefResolver {
   ///
   /// Throws [OpenApiParseException] if any segment along the path is missing.
   Map<String, dynamic> _navigateTo(String pointer, String callerPointer) {
-    // A `$ref` fragment is URI-encoded: percent-decode it before reading it as
-    // a JSON Pointer (RFC 6901 §6). A malformed escape is kept literally.
-    var decoded = pointer;
-    try {
-      decoded = Uri.decodeComponent(pointer);
-    } on ArgumentError {
-      // keep the raw pointer
-    }
+    // [pointer] is already canonical (see [canonical]).
     // pointer starts with '/', split skips the empty leading segment
-    final segments = decoded.split('/').skip(1).toList();
+    final segments = pointer.split('/').skip(1).toList();
     dynamic current = _document;
     var currentPointer = '#';
 

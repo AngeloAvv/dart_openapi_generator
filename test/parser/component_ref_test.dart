@@ -407,6 +407,24 @@ void main() {
       expect(doc.operations.single.operationId, 'getHealth');
     });
 
+    test('a percent-encoded \$ref is reported at its decoded pointer', () {
+      expect(
+        () => _parse(
+          components: {
+            'pathItems': {'A': _ref('#/components/pathItems/%41')},
+          },
+          paths: {'/a': _ref('#/components/pathItems/A')},
+        ),
+        throwsA(
+          isA<OpenApiParseException>().having(
+            (e) => e.jsonPointer,
+            'jsonPointer',
+            '#/components/pathItems/A',
+          ),
+        ),
+      );
+    });
+
     test('a circular chain fails', () {
       expect(
         () => _parse(
