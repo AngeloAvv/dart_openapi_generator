@@ -11,12 +11,14 @@ import 'package:test/test.dart';
 
 SpecDocument _makeDoc({
   String baseUrl = 'https://api.example.com',
+  List<ServerObject> servers = const [],
   List<OperationItem> operations = const [],
   Map<String, SecurityScheme> securitySchemes = const {},
 }) => SpecDocument(
   specVersion: '3.0.3',
   title: 'Test',
   baseUrl: baseUrl,
+  servers: servers,
   schemas: const {},
   operations: operations,
   securitySchemes: securitySchemes,
@@ -177,6 +179,80 @@ void main() {
     test('empty baseUrl produces empty string constant', () {
       final source = _generate(_makeDoc(baseUrl: ''));
       expect(source, contains("static const String _defaultBaseUrl = ''"));
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // servers
+  // -------------------------------------------------------------------------
+  group('servers', () {
+    const regional = ServerObject(
+      url: 'https://{region}.example.com/{basePath}',
+      description: 'Regional.',
+      variables: {
+        'region': ServerVariable(defaultValue: 'eu', enumValues: ['eu', 'us']),
+        'basePath': ServerVariable(defaultValue: 'v1'),
+      },
+    );
+    const sandbox = ServerObject(url: 'https://sandbox.example.com');
+
+    test('servers lists every server with its variable defaults', () {
+      final source = _generate(_makeDoc(servers: [regional, sandbox]));
+      expect(
+        source,
+        matches(
+          RegExp(
+            r"static const List<String> servers = \[\s*"
+            r"'https://eu\.example\.com/v1',\s*"
+            r"'https://sandbox\.example\.com',?\s*\];",
+          ),
+        ),
+      );
+    });
+
+    test('a server with variables gets a typed builder method', () {
+      final source = _generate(_makeDoc(servers: [regional, sandbox]));
+      expect(source, contains('static String server0({'));
+      expect(source, contains('ApiClientServer0Region region ='));
+      expect(source, contains('ApiClientServer0Region.eu'));
+      expect(source, contains("String basePath = 'v1'"));
+      expect(
+        source,
+        contains(r"'https://${region.value}.example.com/${basePath}'"),
+      );
+      expect(source, isNot(contains('server1(')));
+    });
+
+    test('an enum variable becomes an enum of its values', () {
+      final source = _generate(_makeDoc(servers: [regional]));
+      expect(source, contains('enum ApiClientServer0Region {'));
+      expect(source, contains("eu('eu'),"));
+      expect(source, contains("us('us');"));
+    });
+
+    test('values that are not identifiers get valid enum names', () {
+      final source = _generate(
+        _makeDoc(
+          servers: [
+            const ServerObject(
+              url: 'https://x.example.com:{port}',
+              variables: {
+                'port': ServerVariable(
+                  defaultValue: '443',
+                  enumValues: ['443', '8443'],
+                ),
+              },
+            ),
+          ],
+        ),
+      );
+      expect(source, contains("v443('443')"));
+      expect(source, contains('ApiClientServer0Port.v443'));
+    });
+
+    test('servers without variables need no builder method', () {
+      final source = _generate(_makeDoc(servers: [sandbox]));
+      expect(source, isNot(contains('server0(')));
     });
   });
 

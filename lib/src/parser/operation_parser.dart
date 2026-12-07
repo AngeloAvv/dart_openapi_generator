@@ -5,6 +5,7 @@ import '../model/spec_document.dart';
 import 'operation_naming.dart';
 import 'ref_resolver.dart';
 import 'schema_parser.dart';
+import 'server_parser.dart';
 import 'source_map.dart';
 
 /// Standard HTTP methods defined in OpenAPI 3.0/3.1/3.2 PathItem.
@@ -110,6 +111,7 @@ final class OperationParser {
             pathLevelParams,
             additionalMethods,
             additionalMethodSecurity,
+            parseServers(pathItem['servers']),
             documentSecurity,
           ),
         );
@@ -127,6 +129,7 @@ final class OperationParser {
     List<ParameterObject> pathLevelParams,
     List<String> additionalMethods,
     Map<String, List<SecurityRequirement>> additionalMethodSecurity,
+    List<ServerObject> pathServers,
     List<SecurityRequirement> documentSecurity,
   ) {
     final operationId = op['operationId'] as String?;
@@ -136,6 +139,7 @@ final class OperationParser {
     // `security: []` on the operation is an explicit "no credentials"; only a
     // missing key falls back to the document.
     final security = parseSecurity(op['security']) ?? documentSecurity;
+    final opServers = parseServers(op['servers']);
 
     // Operation-level params override path-level params with same name+location
     final opParams = _parseParameters(op['parameters'] as List? ?? [], pointer);
@@ -189,6 +193,7 @@ final class OperationParser {
       security: security,
       additionalMethods: additionalMethods,
       additionalMethodSecurity: additionalMethodSecurity,
+      servers: opServers.isNotEmpty ? opServers : pathServers,
     );
   }
 

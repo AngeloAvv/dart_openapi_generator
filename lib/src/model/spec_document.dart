@@ -10,7 +10,9 @@ import 'schema_object.dart';
 ///
 /// [specVersion] is the raw `openapi:` string from the spec (e.g., `"3.0.3"`).
 /// [title] is `info.title`.
-/// [baseUrl] is `servers[0].url`; empty string when no servers block is present.
+/// [baseUrl] is `servers[0].url` with the defaults of its variables
+///   substituted; empty string when no servers block is present.
+/// [servers] is every top-level `servers` entry.
 /// [schemas] maps component name → resolved [SchemaObject] (from `components/schemas`).
 /// [operations] is all parsed path+method combinations.
 /// [securitySchemes] maps scheme name → [SecurityScheme] (from `components/securitySchemes`).
@@ -19,6 +21,7 @@ final class SpecDocument {
   final String specVersion;
   final String title;
   final String baseUrl;
+  final List<ServerObject> servers;
   final Map<String, SchemaObject> schemas;
   final List<OperationItem> operations;
   final Map<String, SecurityScheme> securitySchemes;
@@ -27,9 +30,48 @@ final class SpecDocument {
     required this.specVersion,
     required this.title,
     required this.baseUrl,
+    this.servers = const [],
     required this.schemas,
     required this.operations,
     required this.securitySchemes,
+  });
+}
+
+/// An OpenAPI Server Object.
+///
+/// [url] is the URL template; `{name}` placeholders stand for [variables].
+@immutable
+final class ServerObject {
+  final String url;
+  final String? description;
+  final Map<String, ServerVariable> variables;
+
+  const ServerObject({
+    required this.url,
+    this.description,
+    this.variables = const {},
+  });
+
+  /// [url] with every declared variable replaced by its default value.
+  String get defaultUrl => url.replaceAllMapped(
+    RegExp(r'\{([^{}]+)\}'),
+    (m) => variables[m[1]]?.defaultValue ?? m[0]!,
+  );
+}
+
+/// An OpenAPI Server Variable Object.
+///
+/// [enumValues] is empty when the variable accepts any string.
+@immutable
+final class ServerVariable {
+  final String defaultValue;
+  final List<String> enumValues;
+  final String? description;
+
+  const ServerVariable({
+    required this.defaultValue,
+    this.enumValues = const [],
+    this.description,
   });
 }
 
@@ -48,6 +90,8 @@ final class SpecDocument {
 ///   when it declares one, the document-level one otherwise. The requirements
 ///   are alternatives; empty means no credentials are needed. An alternative
 ///   with no schemes (`{}`) makes the security optional.
+/// [servers] is the `servers` that apply to this operation alone: its own,
+///   else its path item's; empty when the top-level servers apply.
 /// [additionalMethods] captures 3.2 `additionalOperations` extra verb strings for
 ///   this path item (stored as-is; empty for 3.0/3.1 specs).
 /// [additionalMethodSecurity] maps each of [additionalMethods] to the effective
@@ -66,6 +110,7 @@ final class OperationItem {
   final List<SecurityRequirement> security;
   final List<String> additionalMethods;
   final Map<String, List<SecurityRequirement>> additionalMethodSecurity;
+  final List<ServerObject> servers;
 
   const OperationItem({
     required this.path,
@@ -80,6 +125,7 @@ final class OperationItem {
     required this.security,
     required this.additionalMethods,
     this.additionalMethodSecurity = const {},
+    this.servers = const [],
   });
 }
 

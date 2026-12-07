@@ -635,12 +635,50 @@ one warning listing those operations.
 The aggregator is named via `clientName` (default: `'ApiClient'`). It holds one `late final`
 service field per tag and static auth factories generated from `securitySchemes`.
 
+### Servers
+
+Every top-level `servers` entry is exposed, with the default value of its `variables`
+substituted, in `ApiClient.servers`. A server that declares `variables` also gets a static
+builder that takes them as named parameters, defaulting to the spec's defaults; a variable that
+declares `enum` is typed with a generated enum.
+
+```yaml
+servers:
+  - url: https://{region}.api.example.com/v1
+    variables:
+      region: {default: eu, enum: [eu, us]}
+  - url: https://sandbox.example.com/v1
+```
+
+```dart
+enum ApiClientServer0Region { eu('eu'), us('us'); /* ... */ }
+
+class ApiClient {
+  static const List<String> servers = [
+    'https://eu.api.example.com/v1',
+    'https://sandbox.example.com/v1',
+  ];
+
+  static String server0({
+    ApiClientServer0Region region = ApiClientServer0Region.eu,
+  }) => 'https://${region.value}.api.example.com/v1';
+}
+
+final client = ApiClient(
+  baseUrl: ApiClient.server0(region: ApiClientServer0Region.us),
+);
+```
+
+`servers` declared on a path item or an operation (the operation's wins) are not part of the
+client: the generated method sends its request to the first of them, with variable defaults
+substituted, whatever `baseUrl` is. Further servers of such an entry are ignored.
+
 Constructor parameters:
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | `dio` | `Dio?` | Inject a pre-configured `Dio` instance. If `null`, a new instance is created. |
-| `baseUrl` | `String?` | Override the base URL. Defaults to `servers[0].url` from the spec. |
+| `baseUrl` | `String?` | Override the base URL. Defaults to `servers[0].url` from the spec, with the default value of each server variable substituted. |
 | `interceptors` | `List<Interceptor>?` | Dio interceptors added to the internal `Dio` instance. |
 | `connectTimeout` | `Duration` | Default: `Duration(seconds: 30)`. |
 | `receiveTimeout` | `Duration` | Default: `Duration(seconds: 30)`. |

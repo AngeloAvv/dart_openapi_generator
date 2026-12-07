@@ -4,6 +4,7 @@ import 'operation_naming.dart';
 import 'operation_parser.dart';
 import 'ref_resolver.dart';
 import 'schema_parser.dart';
+import 'server_parser.dart';
 import 'source_map.dart';
 import 'version_validator.dart';
 
@@ -35,12 +36,9 @@ final class OpenApiParser {
     final info = rawMap['info'] as Map? ?? {};
     final title = info['title'] as String? ?? '';
 
-    // servers[0].url → baseUrl (empty when no servers block)
-    final serversRaw = rawMap['servers'] as List?;
-    final baseUrl =
-        serversRaw != null && serversRaw.isNotEmpty
-            ? ((serversRaw.first as Map?)?['url'] as String? ?? '')
-            : '';
+    // servers[0].url, variables substituted → baseUrl (empty without servers)
+    final servers = parseServers(rawMap['servers']);
+    final baseUrl = servers.isEmpty ? '' : servers.first.defaultUrl;
 
     // --- (2) Build parser stack ---
     final refResolver = RefResolver(rawMap, sourceMap);
@@ -148,6 +146,7 @@ final class OpenApiParser {
       specVersion: specVersion,
       title: title,
       baseUrl: baseUrl,
+      servers: servers,
       schemas: resolvedSchemas,
       operations: operations,
       securitySchemes: securitySchemesMap,

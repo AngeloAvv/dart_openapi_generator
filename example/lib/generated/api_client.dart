@@ -33,6 +33,9 @@ class ExampleApiClient {
 
   static const String _defaultBaseUrl = 'https://api.example.com/v1';
 
+  /// Every server of the spec, with the default value of its variables.
+  static const List<String> servers = ['https://api.example.com/v1'];
+
   late final AuthApi auth = AuthApi(_dio);
 
   late final CategoriesApi categories = CategoriesApi(_dio);

@@ -1,0 +1,42 @@
+openapi: 3.0.3
+info:
+  title: Servers
+  version: "1"
+servers:
+  - url: https://{region}.api.example.com:{port}/v1
+    description: Regional production.
+    variables:
+      region:
+        default: eu
+        enum: [eu, us]
+      port:
+        default: "443"
+  - url: https://sandbox.example.com/v1
+paths:
+  /ping:
+    get:
+      operationId: ping
+      responses:
+        "204":
+          description: ok
+  /files:
+    servers:
+      - url: https://files.example.com
+    get:
+      operationId: listFiles
+      responses:
+        "204":
+          description: ok
+  /reports:
+    servers:
+      - url: https://files.example.com
+    get:
+      operationId: listReports
+      servers:
+        - url: https://{tenant}.reports.example.com/
+          variables:
+            tenant:
+              default: acme
+      responses:
+        "204":
+          description: ok

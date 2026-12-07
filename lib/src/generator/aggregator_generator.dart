@@ -59,6 +59,7 @@ final class AggregatorGenerator {
           Directive.import('services/${tagToSnake(tag)}_api.dart'),
         );
       }
+      lib.body.addAll(_buildServerEnums(doc, config));
       lib.body.add(_buildClass(doc, sortedTags, config));
     });
   }
@@ -84,10 +85,12 @@ final class AggregatorGenerator {
       c.name = escaped;
       c.fields.add(_buildDioField());
       c.fields.add(_buildBaseUrlField(doc));
+      c.fields.add(_buildServersField(doc));
       for (final tag in sortedTags) {
         c.fields.add(_buildServiceField(tag));
       }
       c.constructors.add(_buildMainConstructor());
+      c.methods.addAll(_buildServerMethods(doc, config));
       c.methods.addAll(_buildAuthMethods(doc));
     });
   }
@@ -110,6 +113,20 @@ final class AggregatorGenerator {
     f.assignment = literalString(doc.baseUrl).code;
   });
 
+  Field _buildServersField(SpecDocument doc) => Field((f) {
+    f.docs.add(
+      '/// Every server of the spec, with the default value of its variables.',
+    );
+    f.name = 'servers';
+    f.type = refer('List<String>');
+    f.static = true;
+    f.modifier = FieldModifier.constant;
+    f.assignment =
+        literalList([
+          for (final server in doc.servers) literalString(server.defaultUrl),
+        ]).code;
+  });
+
   Field _buildServiceField(String tag) {
     final className = tagToServiceClassName(tag);
     final fieldName = escapeKeyword(toLowerCamelCase(tag));
@@ -120,6 +137,159 @@ final class AggregatorGenerator {
       f.modifier = FieldModifier.final$;
       f.assignment = refer(className).call([refer('_dio')]).code;
     });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Servers with variables
+  // ---------------------------------------------------------------------------
+
+  /// The Dart identifiers of the variables of [server], by variable name.
+  Map<String, String> _variableNames(ServerObject server) {
+    final used = <String>{};
+    return {
+      for (final name in server.variables.keys)
+        name: _unique(escapeKeyword(toLowerCamelCase(name)), used, 'value'),
+    };
+  }
+
+  /// [candidate], or a numbered variant of it when [used] has it already.
+  /// Not a valid identifier (empty, leading digit) → prefixed with [prefix].
+  String _unique(String candidate, Set<String> used, String prefix) {
+    var name = candidate.replaceAll(RegExp(r'[^A-Za-z0-9_$]'), '');
+    if (name.isEmpty || RegExp(r'^[0-9]').hasMatch(name)) {
+      name =
+          '$prefix${name.isEmpty ? '' : name[0].toUpperCase() + name.substring(1)}';
+    }
+    var unique = name;
+    for (var i = 2; !used.add(unique); i++) {
+      unique = '$name$i';
+    }
+    return unique;
+  }
+
+  String _enumName(
+    SpecDocument doc,
+    GeneratorConfig config,
+    int index,
+    String variable,
+  ) =>
+      '${toPascalCase(escapeKeyword(config.clientName))}Server$index'
+      '${toPascalCase(variable)}';
+
+  /// One enum per server variable that declares `enum`.
+  List<Spec> _buildServerEnums(SpecDocument doc, GeneratorConfig config) {
+    final enums = <Spec>[];
+    for (var i = 0; i < doc.servers.length; i++) {
+      final server = doc.servers[i];
+      server.variables.forEach((name, variable) {
+        if (variable.enumValues.isEmpty) return;
+        final used = <String>{};
+        enums.add(
+          Enum((e) {
+            e.name = _enumName(doc, config, i, name);
+            e.docs.add('/// Values of the `$name` variable of `servers[$i]`.');
+            e.fields.add(
+              Field((f) {
+                f.name = 'value';
+                f.type = refer('String');
+                f.modifier = FieldModifier.final$;
+              }),
+            );
+            e.constructors.add(
+              Constructor((c) {
+                c.constant = true;
+                c.requiredParameters.add(
+                  Parameter((p) {
+                    p.name = 'value';
+                    p.toThis = true;
+                  }),
+                );
+              }),
+            );
+            for (final value in variable.enumValues) {
+              e.values.add(
+                EnumValue((v) {
+                  v.name = _unique(
+                    escapeKeyword(toLowerCamelCase(value)),
+                    used,
+                    'v',
+                  );
+                  v.arguments.add(literalString(value));
+                }),
+              );
+            }
+          }),
+        );
+      });
+    }
+    return enums;
+  }
+
+  /// `serverN()` for every server that declares variables: its URL with each
+  /// variable replaceable (typed by an enum when it declares `enum`).
+  List<Method> _buildServerMethods(SpecDocument doc, GeneratorConfig config) {
+    final methods = <Method>[];
+    for (var i = 0; i < doc.servers.length; i++) {
+      final server = doc.servers[i];
+      if (server.variables.isEmpty) continue;
+      final names = _variableNames(server);
+      var url = server.url
+          .replaceAll(r'\', r'\\')
+          .replaceAll("'", r"\'")
+          .replaceAll(r'$', r'\$');
+      final parameters = <Parameter>[];
+      server.variables.forEach((name, variable) {
+        final dartName = names[name]!;
+        final isEnum = variable.enumValues.isNotEmpty;
+        final enumName = _enumName(doc, config, i, name);
+        final defaultValue =
+            isEnum
+                ? '$enumName.${_enumDefault(variable)}'
+                : literalString(
+                  variable.defaultValue,
+                ).accept(DartEmitter()).toString();
+        parameters.add(
+          Parameter((p) {
+            p.name = dartName;
+            p.named = true;
+            p.type = refer(isEnum ? enumName : 'String');
+            p.defaultTo = Code(defaultValue);
+          }),
+        );
+        url = url.replaceAll(
+          '{$name}',
+          isEnum ? '\${$dartName.value}' : '\${$dartName}',
+        );
+      });
+      methods.add(
+        Method((m) {
+          m.docs.add('/// `servers[$i]`: `${server.url}`');
+          if (server.description != null) {
+            m.docs.add('///');
+            for (final line in server.description!.trim().split('\n')) {
+              m.docs.add('/// $line'.trimRight());
+            }
+          }
+          m.static = true;
+          m.name = 'server$i';
+          m.returns = refer('String');
+          m.optionalParameters.addAll(parameters);
+          m.lambda = true;
+          m.body = Code("'$url'");
+        }),
+      );
+    }
+    return methods;
+  }
+
+  /// Name of the enum value that carries the default of [variable].
+  String _enumDefault(ServerVariable variable) {
+    final used = <String>{};
+    for (final value in variable.enumValues) {
+      final name = _unique(escapeKeyword(toLowerCamelCase(value)), used, 'v');
+      if (value == variable.defaultValue) return name;
+    }
+    return _unique('value', used, 'v');
   }
 
   // ---------------------------------------------------------------------------
