@@ -27,7 +27,12 @@ class CategoriesApi {
       data: body.toJson(),
       options: Options(
         headers: headers,
-        extra: extra,
+        extra: {
+          'security': const <Map<String, List<String>>>[
+            {'apiKeyHeader': <String>[]}
+          ],
+          ...?extra
+        },
         validateStatus: validateStatus,
       ),
       cancelToken: cancelToken,
@@ -58,7 +63,12 @@ class CategoriesApi {
       '/categories/${Uri.encodeComponent(id)}',
       options: Options(
         headers: headers,
-        extra: extra,
+        extra: {
+          'security': const <Map<String, List<String>>>[
+            {'bearerAuth': <String>[]}
+          ],
+          ...?extra
+        },
         validateStatus: validateStatus,
       ),
       cancelToken: cancelToken,
@@ -91,7 +101,12 @@ class CategoriesApi {
       queryParameters: queryParameters,
       options: Options(
         headers: headers,
-        extra: extra,
+        extra: {
+          'security': const <Map<String, List<String>>>[
+            {'bearerAuth': <String>[]}
+          ],
+          ...?extra
+        },
         validateStatus: validateStatus,
       ),
       cancelToken: cancelToken,

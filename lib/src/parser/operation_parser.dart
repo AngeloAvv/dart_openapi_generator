@@ -58,8 +58,9 @@ final class OperationParser {
   /// [specVersion] controls version-specific behaviour (e.g., 3.2 features).
   List<OperationItem> parseOperations(
     Map<String, dynamic> paths,
-    String specVersion,
-  ) {
+    String specVersion, {
+    List<SecurityRequirement> documentSecurity = const [],
+  }) {
     final operations = <OperationItem>[];
 
     paths.forEach((pathKey, pathItemRaw) {
@@ -103,6 +104,7 @@ final class OperationParser {
             opPointer,
             pathLevelParams,
             additionalMethods,
+            documentSecurity,
           ),
         );
       }
@@ -118,12 +120,15 @@ final class OperationParser {
     String pointer,
     List<ParameterObject> pathLevelParams,
     List<String> additionalMethods,
+    List<SecurityRequirement> documentSecurity,
   ) {
     final operationId = op['operationId'] as String?;
     final summary = op['summary'] as String?;
     final description = op['description'] as String?;
     final tags = (op['tags'] as List? ?? []).cast<String>();
-    final security = _parseSecurity(op['security'] as List?);
+    // `security: []` on the operation is an explicit "no credentials"; only a
+    // missing key falls back to the document.
+    final security = parseSecurity(op['security']) ?? documentSecurity;
 
     // Operation-level params override path-level params with same name+location
     final opParams = _parseParameters(op['parameters'] as List? ?? [], pointer);
@@ -454,18 +459,22 @@ final class OperationParser {
     };
   }
 
-  List<String> _parseSecurity(List? securityList) {
-    if (securityList == null) return const [];
-    final names = <String>[];
-    for (final item in securityList) {
-      if (item is Map) {
-        names.addAll(item.keys.cast<String>());
-      }
-    }
-    return names;
-  }
-
   /// Encodes a path segment for use in a JSON Pointer per RFC 6901.
   String _encodePointerSegment(String segment) =>
       segment.replaceAll('~', '~0').replaceAll('/', '~1');
+}
+
+/// Parses a `security` value: null when [raw] is not a list (the key is
+/// missing), otherwise one [SecurityRequirement] per entry. An empty list is a
+/// valid value, and so is an empty entry (`{}`, optional security).
+List<SecurityRequirement>? parseSecurity(Object? raw) {
+  if (raw is! List) return null;
+  return [
+    for (final item in raw)
+      if (item is Map)
+        SecurityRequirement({
+          for (final MapEntry(:key, :value) in item.entries)
+            key.toString(): [if (value is List) ...value.map((e) => '$e')],
+        }),
+  ];
 }

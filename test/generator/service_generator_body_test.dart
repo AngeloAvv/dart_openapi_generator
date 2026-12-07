@@ -875,4 +875,47 @@ void main() {
       );
     });
   });
+
+  group('ServiceGenerator — security requirements', () {
+    OperationItem op(List<SecurityRequirement> security) => OperationItem(
+      path: '/things',
+      method: 'get',
+      operationId: 'getThing',
+      tags: const ['things'],
+      parameters: const [],
+      responses: const {
+        '204': ResponseObject(statusCode: '204', mediaType: null),
+      },
+      security: security,
+      additionalMethods: const [],
+    );
+
+    String method(List<SecurityRequirement> security) =>
+        methodSource(_source(_doc([op(security)])), 'getThing');
+
+    test('the requirements travel in the extra of the request', () {
+      final source = method(const [
+        SecurityRequirement({'bearer': []}),
+        SecurityRequirement({
+          'oauth': ['read', 'write'],
+          'apiKey': [],
+        }),
+      ]);
+      expect(
+        source.replaceAll(RegExp(r'\s+'), ''),
+        contains(
+          "extra:{'security':const<Map<String,List<String>>>["
+          "{'bearer':<String>[]},"
+          "{'oauth':<String>['read','write'],'apiKey':<String>[]}],"
+          '...?extra}',
+        ),
+      );
+    });
+
+    test('an operation with no requirement leaves the extra untouched', () {
+      final source = method(const []);
+      expect(source, contains('extra: extra'));
+      expect(source, isNot(contains('security')));
+    });
+  });
 }

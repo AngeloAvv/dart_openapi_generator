@@ -30,7 +30,12 @@ class UsersApi {
       '/users/${Uri.encodeComponent(id)}',
       options: Options(
         headers: headers,
-        extra: extra,
+        extra: {
+          'security': const <Map<String, List<String>>>[
+            {'apiKeyQuery': <String>[]}
+          ],
+          ...?extra
+        },
         validateStatus: validateStatus,
       ),
       cancelToken: cancelToken,
@@ -54,7 +59,12 @@ class UsersApi {
       data: body.toJson(),
       options: Options(
         headers: headers,
-        extra: extra,
+        extra: {
+          'security': const <Map<String, List<String>>>[
+            {'bearerAuth': <String>[]}
+          ],
+          ...?extra
+        },
         validateStatus: validateStatus,
       ),
       cancelToken: cancelToken,
@@ -82,7 +92,12 @@ class UsersApi {
       '/users/${Uri.encodeComponent(id)}',
       options: Options(
         headers: headers,
-        extra: extra,
+        extra: {
+          'security': const <Map<String, List<String>>>[
+            {'bearerAuth': <String>[]}
+          ],
+          ...?extra
+        },
         validateStatus: validateStatus,
       ),
       cancelToken: cancelToken,
@@ -106,7 +121,12 @@ class UsersApi {
       '/users/${Uri.encodeComponent(id)}',
       options: Options(
         headers: headers,
-        extra: extra,
+        extra: {
+          'security': const <Map<String, List<String>>>[
+            {'bearerAuth': <String>[]}
+          ],
+          ...?extra
+        },
         validateStatus: validateStatus,
       ),
       cancelToken: cancelToken,
@@ -134,7 +154,12 @@ class UsersApi {
       '/users/${Uri.encodeComponent(id)}/metadata',
       options: Options(
         headers: headers,
-        extra: extra,
+        extra: {
+          'security': const <Map<String, List<String>>>[
+            {'bearerAuth': <String>[]}
+          ],
+          ...?extra
+        },
         validateStatus: validateStatus,
       ),
       cancelToken: cancelToken,
@@ -162,7 +187,12 @@ class UsersApi {
       '/users/${Uri.encodeComponent(id)}/notifications',
       options: Options(
         headers: headers,
-        extra: extra,
+        extra: {
+          'security': const <Map<String, List<String>>>[
+            {'bearerAuth': <String>[]}
+          ],
+          ...?extra
+        },
         validateStatus: validateStatus,
       ),
       cancelToken: cancelToken,
@@ -192,7 +222,12 @@ class UsersApi {
       '/users/${Uri.encodeComponent(id)}/profile',
       options: Options(
         headers: headers,
-        extra: extra,
+        extra: {
+          'security': const <Map<String, List<String>>>[
+            {'bearerAuth': <String>[]}
+          ],
+          ...?extra
+        },
         validateStatus: validateStatus,
       ),
       cancelToken: cancelToken,
@@ -225,7 +260,12 @@ class UsersApi {
       queryParameters: queryParameters,
       options: Options(
         headers: headers,
-        extra: extra,
+        extra: {
+          'security': const <Map<String, List<String>>>[
+            {'bearerAuth': <String>[]}
+          ],
+          ...?extra
+        },
         validateStatus: validateStatus,
       ),
       cancelToken: cancelToken,
@@ -287,7 +327,12 @@ class UsersApi {
       data: body.toJson(),
       options: Options(
         headers: specHeaders,
-        extra: extra,
+        extra: {
+          'security': const <Map<String, List<String>>>[
+            {'bearerAuth': <String>[]}
+          ],
+          ...?extra
+        },
         validateStatus: validateStatus,
       ),
       cancelToken: cancelToken,
@@ -319,7 +364,12 @@ class UsersApi {
       data: body.toJson(),
       options: Options(
         headers: headers,
-        extra: extra,
+        extra: {
+          'security': const <Map<String, List<String>>>[
+            {'bearerAuth': <String>[]}
+          ],
+          ...?extra
+        },
         validateStatus: validateStatus,
       ),
       cancelToken: cancelToken,
@@ -364,7 +414,12 @@ class UsersApi {
       data: formData,
       options: Options(
         headers: headers,
-        extra: extra,
+        extra: {
+          'security': const <Map<String, List<String>>>[
+            {'bearerAuth': <String>[]}
+          ],
+          ...?extra
+        },
         validateStatus: validateStatus,
       ),
       cancelToken: cancelToken,

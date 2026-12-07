@@ -44,8 +44,10 @@ final class SpecDocument {
 /// [parameters] is the resolved parameter list (path + query + header + cookie).
 /// [requestBody] is null for operations without a request body.
 /// [responses] maps HTTP status code string (e.g., `"200"`, `"default"`) → [ResponseObject].
-/// [security] is the list of security scheme names on this operation; empty means
-///   the global security applies.
+/// [security] is the effective security of the operation: its own `security`
+///   when it declares one, the document-level one otherwise. The requirements
+///   are alternatives; empty means no credentials are needed. An alternative
+///   with no schemes (`{}`) makes the security optional.
 /// [additionalMethods] captures 3.2 `additionalOperations` extra verb strings for
 ///   this path item (stored as-is; empty for 3.0/3.1 specs).
 @immutable
@@ -59,7 +61,7 @@ final class OperationItem {
   final List<ParameterObject> parameters;
   final RequestBodyObject? requestBody;
   final Map<String, ResponseObject> responses;
-  final List<String> security;
+  final List<SecurityRequirement> security;
   final List<String> additionalMethods;
 
   const OperationItem({
@@ -185,6 +187,18 @@ final class ResponseObject {
 
   /// How [mediaType] is decoded; null when the response has no content.
   MediaTypeKind? get kind => _kind(mediaType, schema);
+}
+
+/// An OpenAPI Security Requirement Object: the schemes that must all be
+/// satisfied together, each with the scopes it needs.
+///
+/// [schemes] maps a scheme name (a key of `components/securitySchemes`) to its
+/// scopes (empty for schemes that do not use them).
+@immutable
+final class SecurityRequirement {
+  final Map<String, List<String>> schemes;
+
+  const SecurityRequirement(this.schemes);
 }
 
 /// An OpenAPI Security Scheme Object (from `components/securitySchemes`).
