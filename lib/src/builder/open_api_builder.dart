@@ -119,8 +119,8 @@ final class OpenApiBuilder implements Builder {
   /// Spec names of the unions whose `fromJson` returns an `Unknown<Name>`
   /// variant for an unrecognised discriminator value.
   ///
-  /// With `unknown_discriminator: lenient` that is every `oneOf` with a
-  /// `discriminator`; otherwise only the ones `lenient_unions` lists. A listed
+  /// With `unknown_discriminator: lenient` that is every `oneOf` (or `anyOf`)
+  /// with a `discriminator`; otherwise only the ones `lenient_unions` lists. A listed
   /// name that is not such a union fails the build, whatever the global mode:
   /// ignoring it would leave the client strict while its owner believes it is
   /// not.

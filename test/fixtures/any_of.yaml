@@ -7,6 +7,7 @@
 #     body, array items of a response, and a named component
 #   - anyOf: [{type: integer}, {type: number}] → num (int | float)
 #   - a property referencing a named union with a non-object branch
+#   - anyOf with a discriminator, listed in lenient_unions → UnknownAnimal
 openapi: "3.1.0"
 info:
   title: "anyOf Fixture"
@@ -125,6 +126,31 @@ components:
         source:
           $ref: "#/components/schemas/IntOrDevice"
       required: [value, samples, typeArray, score, source]
+    Cat:
+      type: object
+      properties:
+        kind:
+          type: string
+        lives:
+          type: integer
+      required: [kind, lives]
+    Dog:
+      type: object
+      properties:
+        kind:
+          type: string
+        good:
+          type: boolean
+      required: [kind, good]
+    Animal:
+      anyOf:
+        - $ref: "#/components/schemas/Cat"
+        - $ref: "#/components/schemas/Dog"
+      discriminator:
+        propertyName: kind
+        mapping:
+          cat: "#/components/schemas/Cat"
+          dog: "#/components/schemas/Dog"
     Rooms:
       type: object
       properties:

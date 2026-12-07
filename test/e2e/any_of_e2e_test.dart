@@ -15,7 +15,10 @@ void main() {
     final dir = await Directory.systemTemp.createTemp('any_of_e2e');
     addTearDown(() => dir.delete(recursive: true));
 
-    final generated = await generateFixture('any_of.yaml');
+    final generated = await generateFixture(
+      'any_of.yaml',
+      lenientUnions: const ['Animal'],
+    );
     for (final MapEntry(:key, :value) in generated.files.entries) {
       File(p.join(dir.path, 'any_of', key))
         ..createSync(recursive: true)
@@ -149,4 +152,8 @@ void main() {
       expect((results['measurementNulls'] as Map)['source'], 'null');
     },
   );
+
+  test('a lenient anyOf with a discriminator decodes an unknown value', () {
+    expect(results['animals'], ['cat:9', 'dog:true', 'unknown:fish']);
+  });
 }
