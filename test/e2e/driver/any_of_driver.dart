@@ -1,12 +1,51 @@
 // Driver of test/e2e/any_of_e2e_test.dart. Not analyzed in place: the test
 // copies it next to the code generated from `any_of.yaml`, then runs it in its
-// own isolate. It decodes canned payloads with the generated models and sends
-// back what each one decoded to.
+// own isolate. It decodes canned payloads with the generated models, and calls
+// the generated client through a Dio that answers with canned bodies, then
+// sends back what each one decoded to.
+import 'dart:convert';
 import 'dart:isolate';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
 
 import 'any_of/generated.dart';
 
-void main(List<String> args, SendPort port) {
+/// Answers each request with the canned JSON body of its path.
+class _CannedAdapter implements HttpClientAdapter {
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async => ResponseBody.fromString(
+    jsonEncode(_answers[options.uri.path]),
+    200,
+    headers: {
+      Headers.contentTypeHeader: [Headers.jsonContentType],
+    },
+  );
+
+  @override
+  void close({bool force = false}) {}
+}
+
+const _answers = <String, Object?>{
+  '/readings/1': {'id': 1, 'kind': null, 'device': null, 'note': null},
+  '/readings/2': null,
+  '/devices': [
+    {'serial': 'a'},
+    null,
+  ],
+  '/devices/primary': null,
+};
+
+Future<void> main(List<String> args, SendPort port) async {
+  final api = DefaultApi(
+    Dio(BaseOptions(baseUrl: 'https://api.test'))
+      ..httpClientAdapter = _CannedAdapter(),
+  );
+
   String describe(ListReadingsResponse response) => switch (response) {
     ListReadingsResponseReadingList(:final value) => 'readings:${value.length}',
     ListReadingsResponseReadingSummaryList(:final value) =>
@@ -26,7 +65,36 @@ void main(List<String> args, SendPort port) {
     'note': 'after breakfast',
   });
 
+  final pairing = Pairing.fromJson({
+    'slots': [
+      {'serial': 'x'},
+      null,
+    ],
+    'labels': ['kitchen', null],
+    'backup': null,
+  });
+  final rooms = Rooms.fromJson({
+    'additionalProperties': {
+      'hall': {'serial': 'h'},
+      'attic': null,
+    },
+  });
+  final Reading? found = await api.getReading(1);
+  final Reading? deleted = await api.getReading(2);
+  final List<Device?> devices = await api.listDevices();
+  final Device? primary = await api.getPrimaryDevice();
+
   port.send({
+    'slots': pairing.slots.map((d) => d?.serial).toList(),
+    'labels': pairing.labels,
+    'backup': pairing.backup?.serial,
+    'pairingToJson': pairing.toJson(),
+    'rooms': rooms.additionalProperties.map((k, v) => MapEntry(k, v?.serial)),
+    'roomsToJson': rooms.toJson(),
+    'found': found?.id,
+    'deleted': deleted == null,
+    'devices': devices.map((d) => d?.serial).toList(),
+    'primary': primary == null,
     'nullDevice': withNulls.device == null,
     'nullNote': withNulls.note == null,
     'nullKind': withNulls.kind == null,

@@ -3,6 +3,8 @@
 #   - anyOf: [{type: T}, {type: null}] → nullable primitive
 #   - anyOf: [A, B, {type: null}]      → nullable sealed union
 #   - anyOf: [list<A>, list<B>]        → union response body
+#   - anyOf: [{$ref}, {type: null}] as array items, a map value, a response
+#     body, array items of a response, and a named component
 openapi: "3.1.0"
 info:
   title: "anyOf Fixture"
@@ -24,8 +26,81 @@ paths:
                   - type: array
                     items:
                       $ref: "#/components/schemas/ReadingSummary"
+  /readings/{id}:
+    get:
+      operationId: getReading
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: The reading, or null when it was deleted
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: "#/components/schemas/Reading"
+                  - type: "null"
+  /devices:
+    get:
+      operationId: listDevices
+      responses:
+        "200":
+          description: Devices, null for a slot with none paired
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  anyOf:
+                    - $ref: "#/components/schemas/Device"
+                    - type: "null"
+  /devices/primary:
+    get:
+      operationId: getPrimaryDevice
+      responses:
+        "200":
+          description: The primary device, or null
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MaybeDevice"
 components:
   schemas:
+    MaybeDevice:
+      anyOf:
+        - $ref: "#/components/schemas/Device"
+        - type: "null"
+    Pairing:
+      type: object
+      properties:
+        slots:
+          type: array
+          items:
+            anyOf:
+              - $ref: "#/components/schemas/Device"
+              - type: "null"
+        labels:
+          type: array
+          items:
+            anyOf:
+              - type: string
+              - type: "null"
+        backup:
+          $ref: "#/components/schemas/MaybeDevice"
+      required: [slots, labels, backup]
+    Rooms:
+      type: object
+      properties:
+        home:
+          type: string
+      additionalProperties:
+        anyOf:
+          - $ref: "#/components/schemas/Device"
+          - type: "null"
     Kind:
       type: string
       enum: [blood_pressure, weight]
