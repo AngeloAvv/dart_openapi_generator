@@ -103,9 +103,14 @@ final class OpenApiParser {
 
     for (final op in operations) {
       final base = operationBaseName(op.operationId, op.method, op.path);
-      final requestSchema = op.requestBody?.schema;
-      if (requestSchema != null && _isNameableInlineSchema(requestSchema)) {
-        registerInlineBodySchema('${base}Request', requestSchema);
+      for (final variant in op.requestVariants) {
+        final requestSchema = variant.requestBody?.schema;
+        if (requestSchema != null && _isNameableInlineSchema(requestSchema)) {
+          registerInlineBodySchema(
+            '$base${variant.requestBody!.suffix}Request',
+            requestSchema,
+          );
+        }
       }
       for (final response in op.responses.values) {
         final responseSchema = response.schema;

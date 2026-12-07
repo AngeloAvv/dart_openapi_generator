@@ -360,32 +360,55 @@ final class OperationParser {
     String pointer,
     String owner,
   ) {
-    final required = raw['required'] as bool? ?? false;
-    final description = raw['description'] as String?;
     final content = raw['content'] as Map? ?? const {};
+    final mediaTypes = content.keys.map((k) => k.toString()).toList();
+    final primary = selectMediaType(mediaTypes);
+    final suffixes = requestMediaTypeSuffixes(mediaTypes, primary);
 
-    final mediaType = selectMediaType(content.keys.map((k) => k.toString()));
-    final mediaTypeObject = content[mediaType] as Map?;
-    // Only the kinds the generator types need a schema; the schema of any
-    // other media type (XML, binary, ...) never reaches the generated code.
-    final typed = switch (mediaType == null
-        ? null
-        : classifyMediaType(mediaType)) {
-      MediaTypeKind.json ||
-      MediaTypeKind.formUrlEncoded ||
-      MediaTypeKind.multipart => true,
-      _ => false,
-    };
+    RequestBodyObject parseOne(String? mediaType, String suffix) {
+      final mediaTypeObject = content[mediaType] as Map?;
+      // Only the kinds the generator types need a schema; the schema of any
+      // other media type (XML, binary, ...) never reaches the generated code.
+      final typed = switch (mediaType == null
+          ? null
+          : classifyMediaType(mediaType)) {
+        MediaTypeKind.json ||
+        MediaTypeKind.formUrlEncoded ||
+        MediaTypeKind.multipart => true,
+        _ => false,
+      };
+      return RequestBodyObject(
+        description: raw['description'] as String?,
+        required: raw['required'] as bool? ?? false,
+        mediaType: mediaType,
+        schema:
+            typed
+                ? _parseContentSchema(
+                  mediaTypeObject,
+                  mediaType!,
+                  pointer,
+                  // `<Base>Request` → `<Base><Suffix>Request`.
+                  '${owner.substring(0, owner.length - 'Request'.length)}'
+                  '${suffix}Request',
+                )
+                : null,
+        encoding: _parseEncoding(mediaTypeObject?['encoding']),
+        suffix: suffix,
+      );
+    }
 
+    final body = parseOne(primary, '');
+    if (suffixes.isEmpty) return body;
     return RequestBodyObject(
-      description: description,
-      required: required,
-      mediaType: mediaType,
-      schema:
-          typed
-              ? _parseContentSchema(mediaTypeObject, mediaType!, pointer, owner)
-              : null,
-      encoding: _parseEncoding(mediaTypeObject?['encoding']),
+      description: body.description,
+      required: body.required,
+      mediaType: body.mediaType,
+      schema: body.schema,
+      encoding: body.encoding,
+      alternatives: [
+        for (final MapEntry(:key, :value) in suffixes.entries)
+          parseOne(key, value),
+      ],
     );
   }
 
