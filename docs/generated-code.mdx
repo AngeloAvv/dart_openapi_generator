@@ -343,6 +343,65 @@ unions — the request and the response of one endpoint, typically:
 final class Customer implements RegisterRequest, RegisterResponse { ... }
 ```
 
+### Unknown variants
+
+By default a discriminator value the union has no variant for is an error. A client that is
+released and then outlives its backend's next release meets exactly that: the backend adds a
+variant, and every payload that holds one fails to decode — with a list of unions, one new element
+fails the whole list, and the response around it.
+
+Setting [`unknown_discriminator: lenient`](/options-reference#unknown_discriminator-1) (or
+listing the union in [`lenient_unions`](/options-reference#lenient_unions-1)) adds one more
+variant to the union, `Unknown<Name>`, and makes it the `_` arm of the switch:
+
+```dart title="lib/generated/models/market.dart"
+sealed class Market {
+  const Market();
+
+  factory Market.fromJson(Map<String, dynamic> json) {
+    final discriminator = json['kind'];
+    if (discriminator == null) {
+      throw ArgumentError('Missing or null discriminator "kind" in JSON');
+    }
+    return switch (discriminator.toString()) {
+      'football' => Football.fromJson(json),
+      'tennis' => Tennis.fromJson(json),
+      _ => UnknownMarket(json),
+    };
+  }
+
+  Map<String, dynamic> toJson();
+}
+
+final class UnknownMarket implements Market {
+  const UnknownMarket(this.json);
+
+  /// The payload as received, kept by reference: do not mutate it.
+  final Map<String, dynamic> json;
+
+  @override
+  Map<String, dynamic> toJson() => json;
+
+  // == and hashCode compare `json` deeply
+}
+```
+
+`json` is there for logging and diagnostics, and `toJson` returns it untouched, so a value read
+from the backend can be sent back as it came. The variant takes part in the exhaustive `switch`,
+so your code has to decide what an unknown market means:
+
+```dart
+final label = switch (market) {
+  Football() => 'Football',
+  Tennis() => 'Tennis',
+  UnknownMarket(:final json) => 'Unsupported (${json['kind']})',
+};
+```
+
+The name is `Unknown` followed by the union's name, with a counter when a component already
+has it (`UnknownMarket2`). A missing or `null` discriminator is still an `ArgumentError`.
+The generated `model_class_modifier` applies to it like to any other model.
+
 ### Without a discriminator
 
 `fromJson` tries the variants and returns the first that decodes:
