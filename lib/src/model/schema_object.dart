@@ -3,7 +3,7 @@ import 'package:meta/meta.dart';
 /// Base sealed class for all OpenAPI schema representations.
 ///
 /// Public subtypes: [ObjectSchema], [EnumSchema], [PrimitiveSchema],
-/// [ArraySchema], [AllOfSchema], [OneOfSchema], [NullSchema].
+/// [ArraySchema], [AllOfSchema], [OneOfSchema], [NullSchema], [AnySchema].
 ///
 /// Private sentinel: [_CyclicRefSchema] — emitted by [RefResolver]
 /// when a `$ref` cycle is detected. Generators must check for this with
@@ -162,6 +162,14 @@ final class OneOfSchema extends SchemaObject {
 @immutable
 final class NullSchema extends SchemaObject {
   const NullSchema({super.name, super.description});
+}
+
+/// A schema that does not constrain the type of its value: `{}`, or one with
+/// only annotations (`title`, `description`) or `not`. It accepts any JSON
+/// value and is generated as `Object?`, passed through unchanged.
+@immutable
+final class AnySchema extends SchemaObject {
+  const AnySchema({super.name, super.description});
 }
 
 /// Sentinel subtype emitted by [RefResolver] when a `$ref` cycle is detected.

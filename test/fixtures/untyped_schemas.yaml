@@ -1,0 +1,46 @@
+openapi: 3.1.0
+info: {title: Untyped, version: "1"}
+servers:
+  - url: https://api.example.com
+paths:
+  /settings:
+    get:
+      operationId: getSetting
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Setting'}
+  /anything:
+    post:
+      operationId: echoAnything
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {}
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {title: Anything}
+components:
+  schemas:
+    Anything: {}
+    Setting:
+      type: object
+      required: [value]
+      properties:
+        value: {}
+        meta: {title: Meta}
+        negated: {not: {type: string}}
+        described: {description: Any JSON value}
+        ref: {$ref: '#/components/schemas/Anything'}
+        list:
+          type: array
+          items: {}
+        attributes:
+          type: object
+          additionalProperties: {}

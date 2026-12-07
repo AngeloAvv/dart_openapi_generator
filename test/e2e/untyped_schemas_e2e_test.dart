@@ -1,0 +1,100 @@
+import 'dart:io';
+import 'dart:isolate';
+
+import 'package:path/path.dart' as p;
+import 'package:test/test.dart';
+
+import '../support/fixtures.dart';
+
+/// Compiles and runs the code generated from `untyped_schemas.yaml` (see
+/// `driver/untyped_driver.dart`): schemas that do not constrain the type
+/// accept any JSON value.
+void main() {
+  late Map<String, Object?> results;
+  late Map<String, String> files;
+
+  setUpAll(() async {
+    final dir = await Directory.systemTemp.createTemp('untyped_e2e');
+    addTearDown(() => dir.delete(recursive: true));
+
+    final generated = await generateFixture('untyped_schemas.yaml');
+    files = generated.files;
+    for (final MapEntry(:key, :value) in generated.files.entries) {
+      File(p.join(dir.path, 'generated', key))
+        ..createSync(recursive: true)
+        ..writeAsStringSync(value);
+    }
+    final driver = p.join(p.dirname(await fixturePath('')), 'e2e', 'driver');
+    final main = File(
+      p.join(driver, 'untyped_driver.dart'),
+    ).copySync(p.join(dir.path, 'main.dart'));
+
+    final port = ReceivePort();
+    final errors = ReceivePort();
+    await Isolate.spawnUri(
+      main.uri,
+      const [],
+      port.sendPort,
+      packageConfig: await Isolate.packageConfig,
+      onError: errors.sendPort,
+    );
+    final message = await Future.any([
+      port.first,
+      errors.first.then((error) => throw StateError('Driver failed: $error')),
+    ]);
+    port.close();
+    errors.close();
+    results = Map<String, Object?>.from(message as Map);
+  });
+
+  test('an untyped property takes any JSON value and writes it back', () {
+    expect(results['value int'], 3);
+    expect(results['value string'], 'on');
+    expect(results['value list'], [1, 'a']);
+    expect(results['value map'], {'a': 1});
+    expect(results['roundtrip int'], 3);
+    expect(results['roundtrip map'], {'a': 1});
+  });
+
+  test('a required untyped property accepts null', () {
+    expect(results['null value'], isNull);
+  });
+
+  test('title-only, not-only, described and \$ref properties pass through', () {
+    expect(results['meta'], 7);
+    expect(results['negated'], true);
+    expect(results['described'], 'x');
+    expect(results['ref'], [1]);
+    expect(results['json meta'], 7);
+  });
+
+  test('untyped items and map values pass through', () {
+    expect(results['list'], [1, 'a', null]);
+    expect(results['attributes'], {'k': 1, 'j': 'v'});
+    expect(results['json list'], [1, 'a', null]);
+    expect(results['json attributes'], {'k': 1, 'j': 'v'});
+  });
+
+  test('an absent optional untyped property is omitted from toJson', () {
+    expect(results['absent'], isNull);
+    expect(results['absent json has meta'], isFalse);
+  });
+
+  test('equality and copyWith keep working', () {
+    expect(results['equal'], isTrue);
+    expect(results['copyWith'], 'x');
+  });
+
+  test('an untyped body and response are Object?', () {
+    final service =
+        files.entries.firstWhere((e) => e.value.contains('echoAnything')).value;
+    expect(service, contains('Future<Object?> echoAnything('));
+    expect(service, contains('    Object body, {'));
+    expect(service, contains('data: body,'));
+    expect(service, contains('return response.data;'));
+  });
+
+  test('no model class is generated for an untyped schema', () {
+    expect(files.keys.where((k) => k.endsWith('meta.dart')), isEmpty);
+  });
+}
