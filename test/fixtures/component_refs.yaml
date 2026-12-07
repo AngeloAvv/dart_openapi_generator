@@ -1,0 +1,61 @@
+openapi: 3.1.0
+info:
+  title: Component references
+  version: 1.0.0
+servers:
+  - url: https://api.example.com
+paths:
+  /items:
+    post:
+      operationId: createItem
+      tags: [Items]
+      requestBody:
+        $ref: '#/components/requestBodies/ItemBody'
+      responses:
+        '201':
+          $ref: '#/components/responses/ItemResponse'
+  /items/latest:
+    post:
+      operationId: createLatestItem
+      tags: [Items]
+      requestBody:
+        $ref: '#/components/requestBodies/LatestBody'
+      responses:
+        '201':
+          $ref: '#/components/responses/LatestResponse'
+  /health:
+    $ref: '#/components/pathItems/Health'
+components:
+  pathItems:
+    Health:
+      get:
+        operationId: getHealth
+        tags: [Health]
+        responses:
+          '204':
+            description: Healthy
+  requestBodies:
+    ItemBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Item'
+    LatestBody:
+      $ref: '#/components/requestBodies/ItemBody'
+  responses:
+    ItemResponse:
+      description: Created
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Item'
+    LatestResponse:
+      $ref: '#/components/responses/ItemResponse'
+  schemas:
+    Item:
+      type: object
+      required: [id]
+      properties:
+        id:
+          type: string

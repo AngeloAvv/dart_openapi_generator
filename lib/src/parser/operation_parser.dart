@@ -64,9 +64,13 @@ final class OperationParser {
 
     paths.forEach((pathKey, pathItemRaw) {
       if (pathItemRaw is! Map) return;
-      final pathItem = Map<String, dynamic>.from(pathItemRaw);
-      final pathPointer =
-          '#/paths/${_encodePointerSegment(pathKey.toString())}';
+      // A path item may be a Reference Object (`components/pathItems`, or
+      // any local pointer): its operations are those of the item it points at.
+      final (pathItem, pathPointer) = _followRefs(
+        Map<String, dynamic>.from(pathItemRaw),
+        '#/paths/${_encodePointerSegment(pathKey.toString())}',
+        'path item',
+      );
 
       // Path-level parameters (merged into each operation, overridden by op-level)
       final pathLevelParams = _parseParameters(
@@ -132,9 +136,14 @@ final class OperationParser {
     RequestBodyObject? requestBody;
     final requestBodyRaw = op['requestBody'];
     if (requestBodyRaw is Map) {
-      requestBody = _parseRequestBody(
+      final (body, bodyPointer) = _followRefs(
         Map<String, dynamic>.from(requestBodyRaw),
         '$pointer/requestBody',
+        'request body',
+      );
+      requestBody = _parseRequestBody(
+        body,
+        bodyPointer,
         '${operationBaseName(operationId, method, path)}Request',
       );
     }
@@ -144,9 +153,13 @@ final class OperationParser {
     final responses = <String, ResponseObject>{};
     responsesRaw.forEach((statusCode, responseRaw) {
       if (responseRaw is! Map) return;
-      final responsePointer = '$pointer/responses/$statusCode';
-      responses[statusCode.toString()] = _parseResponse(
+      final (response, responsePointer) = _followRefs(
         Map<String, dynamic>.from(responseRaw),
+        '$pointer/responses/$statusCode',
+        'response',
+      );
+      responses[statusCode.toString()] = _parseResponse(
+        response,
         statusCode.toString(),
         responsePointer,
         '${operationBaseName(operationId, method, path)}'
@@ -177,26 +190,11 @@ final class OperationParser {
     for (var i = 0; i < rawList.length; i++) {
       final raw = rawList[i];
       if (raw is! Map) continue;
-      var paramMap = Map<String, dynamic>.from(raw);
-      var paramPointer = '$pointer/parameters/$i';
-
-      // A Reference Object (`$ref: '#/components/parameters/X'`) stands for the
-      // Parameter Object it points at. Follow the chain (a component may itself
-      // be a reference), so everything below reads the real parameter and
-      // reports errors at its true location.
-      final visited = <String>{};
-      while (paramMap[r'$ref'] is String) {
-        final ref = paramMap[r'$ref'] as String;
-        if (!visited.add(ref)) {
-          throw OpenApiParseException(
-            'Circular \$ref chain while resolving parameter: "$ref".',
-            jsonPointer: paramPointer,
-            sourceSpan: _sourceMap.spanAt(paramPointer),
-          );
-        }
-        paramMap = _refResolver.resolveObject(ref, paramPointer);
-        paramPointer = ref;
-      }
+      final (paramMap, paramPointer) = _followRefs(
+        Map<String, dynamic>.from(raw),
+        '$pointer/parameters/$i',
+        'parameter',
+      );
 
       final name = paramMap['name'] as String?;
       if (name == null) {
@@ -248,6 +246,35 @@ final class OperationParser {
       );
     }
     return params;
+  }
+
+  /// Follows the Reference Object [raw] (`$ref: '#/components/X/Y'`), if it is
+  /// one, to the object it stands for, and returns that object with its
+  /// pointer. A component may itself be a reference, so the whole chain is
+  /// followed: everything the caller reads then comes from the real object, and
+  /// errors are reported at its true location. [what] names the object in the
+  /// circular-chain error.
+  (Map<String, dynamic>, String) _followRefs(
+    Map<String, dynamic> raw,
+    String pointer,
+    String what,
+  ) {
+    var map = raw;
+    var current = pointer;
+    final visited = <String>{};
+    while (map[r'$ref'] is String) {
+      final ref = map[r'$ref'] as String;
+      if (!visited.add(ref)) {
+        throw OpenApiParseException(
+          'Circular \$ref chain while resolving $what: "$ref".',
+          jsonPointer: current,
+          sourceSpan: _sourceMap.spanAt(current),
+        );
+      }
+      map = _refResolver.resolveObject(ref, current);
+      current = ref;
+    }
+    return (map, current);
   }
 
   /// Merges path-level and operation-level parameters.
