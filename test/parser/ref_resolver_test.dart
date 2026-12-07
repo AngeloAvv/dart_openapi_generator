@@ -31,6 +31,27 @@ void main() {
       expect(result, isA<ObjectSchema>());
     });
 
+    test(
+      'a percent-encoded schema \$ref names and caches the decoded target',
+      () {
+        final doc = _makeDoc(
+          schemas: {
+            'Item': {'type': 'object', 'properties': {}},
+          },
+        );
+        final (_, resolver) = _makeParser(doc);
+        final encoded = resolver.resolve('#/components/schemas/%49tem', '#');
+        expect(encoded.name, 'Item');
+        expect(
+          identical(
+            encoded,
+            resolver.resolve('#/components/schemas/Item', '#'),
+          ),
+          isTrue,
+        );
+      },
+    );
+
     test('memoizes: resolving same ref twice returns identical object', () {
       final doc = _makeDoc(
         schemas: {
@@ -84,6 +105,68 @@ void main() {
         () => resolver.resolve('#/components/schemas/NonExistent', '#'),
         throwsA(isA<OpenApiParseException>()),
       );
+    });
+
+    group('resolveObject array segments (RFC 6901)', () {
+      RefResolver resolver() => RefResolver({
+        'openapi': '3.1.0',
+        'x-items': [
+          {'a': 1},
+          {'b': 2},
+          'text',
+          {
+            'nested': [
+              {'c': 3},
+            ],
+          },
+        ],
+      }, const SourceMap.empty());
+
+      test('a percent-encoded fragment is decoded first (RFC 6901 §6)', () {
+        final r = RefResolver({
+          'openapi': '3.1.0',
+          'paths': {
+            '/pets/{id}': {
+              'get': {'operationId': 'getPet'},
+            },
+          },
+        }, const SourceMap.empty());
+        expect(r.resolveObject('#/paths/~1pets~1%7Bid%7D/get', '#'), {
+          'operationId': 'getPet',
+        });
+      });
+
+      for (final ref in ['#/x-items/%FF', '#/x-items/%C3', '#/x-items/%zz']) {
+        test('a malformed escape in $ref fails as a parse error', () {
+          expect(
+            () => resolver().resolveObject(ref, '#'),
+            throwsA(isA<OpenApiParseException>()),
+          );
+        });
+      }
+
+      test('a decimal index selects the element', () {
+        expect(resolver().resolveObject('#/x-items/1', '#'), {'b': 2});
+        expect(resolver().resolveObject('#/x-items/3/nested/0', '#'), {'c': 3});
+      });
+
+      for (final ref in [
+        '#/x-items/01',
+        '#/x-items/-1',
+        '#/x-items/+1',
+        '#/x-items/4',
+        '#/x-items/-',
+        '#/x-items/one',
+        '#/x-items/99999999999999999999999999',
+        '#/x-items/2',
+      ]) {
+        test('$ref fails', () {
+          expect(
+            () => resolver().resolveObject(ref, '#'),
+            throwsA(isA<OpenApiParseException>()),
+          );
+        });
+      }
     });
   });
 }

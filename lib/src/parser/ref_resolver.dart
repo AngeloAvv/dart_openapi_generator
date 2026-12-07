@@ -27,6 +27,23 @@ final class RefResolver {
 
   RefResolver(this._document, this._sourceMap);
 
+  /// The canonical form of the same-document reference [ref]: its fragment
+  /// percent-decoded (RFC 6901 §6), with `~0`/`~1` escaping kept, so it is a
+  /// plain JSON Pointer like the ones in the [SourceMap]. Use it wherever a
+  /// reference serves as an identity or an error location. A fragment with a
+  /// malformed escape (`%zz`, or bytes that are not UTF-8) is returned as is;
+  /// it then fails to resolve with the usual parse error.
+  static String canonical(String ref) {
+    if (!ref.startsWith('#')) return ref;
+    try {
+      return '#${Uri.decodeComponent(ref.substring(1))}';
+    } on ArgumentError {
+      return ref;
+    } on FormatException {
+      return ref;
+    }
+  }
+
   /// Called by [SchemaParser] after construction to wire the mutual dependency.
   void bindParser(SchemaParser parser) {
     _schemaParser = parser;
@@ -42,7 +59,7 @@ final class RefResolver {
     _requireSameDocument(ref, callerPointer);
 
     // Convert '#/components/schemas/Foo' → '/components/schemas/Foo'
-    final pointer = ref.substring(1);
+    final pointer = canonical(ref).substring(1);
 
     // Memoization: already resolved → return cached result
     if (_resolved.containsKey(pointer)) {
@@ -82,7 +99,7 @@ final class RefResolver {
   /// [callerPointer], the location of the Reference Object.
   Map<String, dynamic> resolveObject(String ref, String callerPointer) {
     _requireSameDocument(ref, callerPointer);
-    return _navigateTo(ref.substring(1), callerPointer);
+    return _navigateTo(canonical(ref).substring(1), callerPointer);
   }
 
   void _requireSameDocument(String ref, String callerPointer) {
@@ -100,6 +117,7 @@ final class RefResolver {
   ///
   /// Throws [OpenApiParseException] if any segment along the path is missing.
   Map<String, dynamic> _navigateTo(String pointer, String callerPointer) {
+    // [pointer] is already canonical (see [canonical]).
     // pointer starts with '/', split skips the empty leading segment
     final segments = pointer.split('/').skip(1).toList();
     dynamic current = _document;
@@ -110,10 +128,30 @@ final class RefResolver {
       final unescaped = segment.replaceAll('~1', '/').replaceAll('~0', '~');
       currentPointer = '$currentPointer/$segment';
 
+      if (current is List) {
+        // RFC 6901: an array segment is a decimal index without leading zeros.
+        // tryParse: an index too large for an int is out of range too.
+        final index =
+            RegExp(r'^(0|[1-9][0-9]*)$').hasMatch(unescaped)
+                ? int.tryParse(unescaped)
+                : null;
+        if (index == null || index >= current.length) {
+          throw OpenApiParseException(
+            '\$ref target not found: "#$pointer". '
+            '"$currentPointer" is not a valid index of the array '
+            '(${current.length} items).',
+            jsonPointer: callerPointer,
+            sourceSpan: _sourceMap.spanAt(callerPointer),
+          );
+        }
+        current = current[index];
+        continue;
+      }
       if (current is! Map) {
         throw OpenApiParseException(
           'Cannot navigate to "#$pointer": '
-          '"$currentPointer" is not a map (found ${current.runtimeType}).',
+          '"$currentPointer" is not a map or an array '
+          '(found ${current.runtimeType}).',
           jsonPointer: callerPointer,
           sourceSpan: _sourceMap.spanAt(callerPointer),
         );
