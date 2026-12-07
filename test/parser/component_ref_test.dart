@@ -407,6 +407,26 @@ void main() {
       expect(doc.operations.single.operationId, 'getHealth');
     });
 
+    test('an encoded percent sign is decoded only once', () {
+      final ops =
+          _parse(
+            components: {
+              'pathItems': {
+                'P%41': {
+                  'get': {
+                    'operationId': 'literalPercent',
+                    'responses': {
+                      '200': {'description': 'ok'},
+                    },
+                  },
+                },
+              },
+            },
+            paths: {'/a': _ref('#/components/pathItems/P%2541')},
+          ).operations;
+      expect(ops.single.operationId, 'literalPercent');
+    });
+
     test('a percent-encoded \$ref is reported at its decoded pointer', () {
       expect(
         () => _parse(

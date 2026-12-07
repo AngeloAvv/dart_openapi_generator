@@ -267,7 +267,8 @@ final class OperationParser {
     while (map[r'$ref'] is String) {
       // Canonical, so an encoded and a plain spelling are one reference and
       // errors point at the location the SourceMap knows.
-      final ref = RefResolver.canonical(map[r'$ref'] as String);
+      final rawRef = map[r'$ref'] as String;
+      final ref = RefResolver.canonical(rawRef);
       if (!visited.add(ref)) {
         throw OpenApiParseException(
           'Circular \$ref chain while resolving $what: "$ref".',
@@ -279,7 +280,9 @@ final class OperationParser {
         final value = map[key];
         if (value is String) overrides.putIfAbsent(key, () => value);
       }
-      map = _refResolver.resolveObject(ref, current);
+      // The resolver decodes the raw reference itself: decoding twice would
+      // turn an encoded `%25` into a percent escape.
+      map = _refResolver.resolveObject(rawRef, current);
       current = ref;
     }
     if (overrides.isNotEmpty) map = {...map, ...overrides};
@@ -308,7 +311,8 @@ final class OperationParser {
     while (map[r'$ref'] is String) {
       // Canonical, so an encoded and a plain spelling are one reference and
       // errors point at the location the SourceMap knows.
-      final ref = RefResolver.canonical(map[r'$ref'] as String);
+      final rawRef = map[r'$ref'] as String;
+      final ref = RefResolver.canonical(rawRef);
       if (!visited.add(ref)) {
         throw OpenApiParseException(
           'Circular \$ref chain while resolving path item: "$ref".',
@@ -316,7 +320,9 @@ final class OperationParser {
           sourceSpan: _sourceMap.spanAt(current),
         );
       }
-      map = _refResolver.resolveObject(ref, current);
+      // The resolver decodes the raw reference itself: decoding twice would
+      // turn an encoded `%25` into a percent escape.
+      map = _refResolver.resolveObject(rawRef, current);
       current = ref;
       layers.add((map, current));
     }
