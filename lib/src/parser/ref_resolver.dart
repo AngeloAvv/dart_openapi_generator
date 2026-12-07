@@ -112,9 +112,10 @@ final class RefResolver {
 
       if (current is List) {
         // RFC 6901: an array segment is a decimal index without leading zeros.
+        // tryParse: an index too large for an int is out of range too.
         final index =
             RegExp(r'^(0|[1-9][0-9]*)$').hasMatch(unescaped)
-                ? int.parse(unescaped)
+                ? int.tryParse(unescaped)
                 : null;
         if (index == null || index >= current.length) {
           throw OpenApiParseException(

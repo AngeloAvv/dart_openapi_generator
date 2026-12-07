@@ -113,6 +113,7 @@ void main() {
         '#/x-items/4',
         '#/x-items/-',
         '#/x-items/one',
+        '#/x-items/99999999999999999999999999',
         '#/x-items/2',
       ]) {
         test('$ref fails', () {
