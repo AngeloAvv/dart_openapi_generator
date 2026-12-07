@@ -251,6 +251,10 @@ final class OperationParser {
   /// followed: everything the caller reads then comes from the real object, and
   /// errors are reported at its true location. [what] names the object in the
   /// circular-chain error.
+  ///
+  /// A Reference Object may carry its own `summary` and `description`; they
+  /// override the target's (OpenAPI 3.1). Along a chain, the one closest to
+  /// the use site wins.
   (Map<String, dynamic>, String) _followRefs(
     Map<String, dynamic> raw,
     String pointer,
@@ -259,6 +263,7 @@ final class OperationParser {
     var map = raw;
     var current = pointer;
     final visited = <String>{};
+    final overrides = <String, String>{};
     while (map[r'$ref'] is String) {
       final ref = map[r'$ref'] as String;
       if (!visited.add(ref)) {
@@ -268,9 +273,14 @@ final class OperationParser {
           sourceSpan: _sourceMap.spanAt(current),
         );
       }
+      for (final key in const ['summary', 'description']) {
+        final value = map[key];
+        if (value is String) overrides.putIfAbsent(key, () => value);
+      }
       map = _refResolver.resolveObject(ref, current);
       current = ref;
     }
+    if (overrides.isNotEmpty) map = {...map, ...overrides};
     return (map, current);
   }
 

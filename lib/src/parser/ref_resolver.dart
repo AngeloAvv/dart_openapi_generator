@@ -100,8 +100,16 @@ final class RefResolver {
   ///
   /// Throws [OpenApiParseException] if any segment along the path is missing.
   Map<String, dynamic> _navigateTo(String pointer, String callerPointer) {
+    // A `$ref` fragment is URI-encoded: percent-decode it before reading it as
+    // a JSON Pointer (RFC 6901 §6). A malformed escape is kept literally.
+    var decoded = pointer;
+    try {
+      decoded = Uri.decodeComponent(pointer);
+    } on ArgumentError {
+      // keep the raw pointer
+    }
     // pointer starts with '/', split skips the empty leading segment
-    final segments = pointer.split('/').skip(1).toList();
+    final segments = decoded.split('/').skip(1).toList();
     dynamic current = _document;
     var currentPointer = '#';
 

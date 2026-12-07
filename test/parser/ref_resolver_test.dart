@@ -101,6 +101,20 @@ void main() {
         ],
       }, const SourceMap.empty());
 
+      test('a percent-encoded fragment is decoded first (RFC 6901 §6)', () {
+        final r = RefResolver({
+          'openapi': '3.1.0',
+          'paths': {
+            '/pets/{id}': {
+              'get': {'operationId': 'getPet'},
+            },
+          },
+        }, const SourceMap.empty());
+        expect(r.resolveObject('#/paths/~1pets~1%7Bid%7D/get', '#'), {
+          'operationId': 'getPet',
+        });
+      });
+
       test('a decimal index selects the element', () {
         expect(resolver().resolveObject('#/x-items/1', '#'), {'b': 2});
         expect(resolver().resolveObject('#/x-items/3/nested/0', '#'), {'c': 3});

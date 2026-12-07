@@ -132,6 +132,28 @@ void main() {
       expect(response.schema?.name, 'Item');
     });
 
+    test('a description next to the \$ref wins over the target one', () {
+      final response =
+          _parse(
+            components: components,
+            paths: {
+              '/items': {
+                'post': {
+                  'operationId': 'createItem',
+                  'responses': {
+                    '201': {
+                      r'$ref': '#/components/responses/Alias',
+                      'description': 'The created item.',
+                    },
+                  },
+                },
+              },
+            },
+          ).operations.single.responses['201']!;
+      expect(response.description, 'The created item.');
+      expect(response.schema?.name, 'Item');
+    });
+
     test('follows a chain of references', () {
       final response = create('#/components/responses/Alias').responses['201']!;
       expect(response.schema?.name, 'Item');
