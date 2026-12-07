@@ -1,0 +1,51 @@
+# Feature: oneOf unions that list the same $ref branches.
+#   Pet and Plain share Cat and Dog, so each branch implements both unions.
+#   Pet has a discriminator (an exact lookup); Plain has none (try each branch).
+#   Zoo shares the branches with Pet and has a discriminator as well.
+#   Fish shares only one branch (Cat) with Pet, and has a discriminator too.
+openapi: "3.1.0"
+info:
+  title: "Shared oneOf Branches Fixture"
+  version: "1.0.0"
+paths: {}
+components:
+  schemas:
+    Pet:
+      oneOf:
+        - $ref: '#/components/schemas/Cat'
+        - $ref: '#/components/schemas/Dog'
+      discriminator:
+        propertyName: species
+    Plain:
+      oneOf:
+        - $ref: '#/components/schemas/Cat'
+        - $ref: '#/components/schemas/Dog'
+    Zoo:
+      oneOf:
+        - $ref: '#/components/schemas/Cat'
+        - $ref: '#/components/schemas/Dog'
+      discriminator:
+        propertyName: species
+    Fish:
+      oneOf:
+        - $ref: '#/components/schemas/Cat'
+        - $ref: '#/components/schemas/Goldfish'
+      discriminator:
+        propertyName: species
+    Cat:
+      type: object
+      required: [species]
+      properties:
+        species: {type: string}
+        lives: {type: integer}
+    Dog:
+      type: object
+      required: [species]
+      properties:
+        species: {type: string}
+        barks: {type: boolean}
+    Goldfish:
+      type: object
+      required: [species]
+      properties:
+        species: {type: string}

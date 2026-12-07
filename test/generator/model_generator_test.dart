@@ -696,6 +696,38 @@ void main() {
       },
     );
 
+    test('a discriminated union sharing its branches types the switch', () {
+      // Regression: Circle and Square implement both unions, so the arms of the
+      // switch have no single common supertype and Dart infers `Object`.
+      const polygon = OneOfSchema(
+        name: 'Polygon',
+        variants: [_circle, _square],
+      );
+      final doc = _makeDoc(
+        schemas: {
+          'Circle': _circle,
+          'Polygon': polygon,
+          'Shape': _shape,
+          'Square': _square,
+        },
+      );
+      final src = _source(doc, 'models/polygon.dart');
+
+      expect(src, contains('final class Circle implements Polygon, Shape'));
+      expect(src, contains('return switch (discriminator.toString()) {'));
+      expect(src, contains('} as Shape;'));
+    });
+
+    test('a discriminated union that owns its branches keeps its switch', () {
+      final doc = _makeDoc(
+        schemas: {'Circle': _circle, 'Shape': _shape, 'Square': _square},
+      );
+      final src = _source(doc, 'models/shape.dart');
+
+      expect(src, contains('return switch (discriminator.toString()) {'));
+      expect(src, isNot(contains(' as Shape;')));
+    });
+
     test('oneOf without discriminator decodes by trying the variants', () {
       final files = _makeGen(_reproDoc).generate(_reproDoc);
       final src = files['models/register_request.dart']!;
