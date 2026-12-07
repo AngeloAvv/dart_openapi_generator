@@ -2299,6 +2299,7 @@ final class ServiceGenerator {
       PrimitiveSchema(primitiveType: 'string') => 'String',
       PrimitiveSchema(primitiveType: 'integer') => 'int',
       PrimitiveSchema(primitiveType: 'number') => 'double',
+      PrimitiveSchema(primitiveType: numericPrimitiveType) => 'num',
       PrimitiveSchema(primitiveType: 'boolean') => 'bool',
       ArraySchema() =>
         'List<${_paramBaseType(schema.items)}'

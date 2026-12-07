@@ -278,6 +278,7 @@ String _typeSuffix(SchemaObject schema, int index) {
       },
       'integer' => 'Int',
       'number' => 'Double',
+      numericPrimitiveType => 'Num',
       'boolean' => 'Bool',
       _ => 'Variant$index',
     },

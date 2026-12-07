@@ -1779,6 +1779,7 @@ final class ModelGenerator {
       'string' => 'String',
       'integer' => 'int',
       'number' => 'double',
+      numericPrimitiveType => 'num',
       'boolean' => 'bool',
       _ => 'dynamic',
     };
@@ -1892,6 +1893,7 @@ final class ModelGenerator {
       'string' => '$jsonAccess as String',
       'integer' => '$jsonAccess as int',
       'number' => '($jsonAccess as num).toDouble()',
+      numericPrimitiveType => '$jsonAccess as num',
       'boolean' => '$jsonAccess as bool',
       _ => '$jsonAccess as dynamic',
     };
@@ -1990,6 +1992,7 @@ final class ModelGenerator {
       'string' => '$varName as String',
       'integer' => '$varName as int',
       'number' => '($varName as num).toDouble()',
+      numericPrimitiveType => '$varName as num',
       'boolean' => '$varName as bool',
       _ => varName,
     };
