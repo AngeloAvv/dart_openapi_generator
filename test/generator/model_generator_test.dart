@@ -1587,6 +1587,46 @@ void main() {
       );
     });
 
+    test('the Unknown variant yields to a generated service name', () async {
+      final strict = await generateFixture('lenient_union_name_clash.yaml');
+      final lenientResult = await generateFixture(
+        'lenient_union_name_clash.yaml',
+        unknownDiscriminator: lenient,
+      );
+
+      // Strict is untouched: the union has no Unknown variant at all.
+      expect(strict.files['models/api.dart'], isNot(contains('UnknownApi')));
+      // The tag `unknown` already generates the service UnknownApi.
+      expect(
+        lenientResult.files['services/unknown_api.dart'],
+        contains('class UnknownApi'),
+      );
+      expect(
+        lenientResult.files['models/api.dart'],
+        allOf(
+          contains('_ => UnknownApi2(json),'),
+          contains('final class UnknownApi2 implements Api'),
+        ),
+      );
+      // Every public name is declared once, or the barrel is ambiguous.
+      _declarationOwners(lenientResult.files);
+    });
+
+    test('the Unknown variant yields to the client name', () async {
+      final r = await generateFixture(
+        'lenient_union_name_clash.yaml',
+        clientName: 'UnknownApi2',
+        unknownDiscriminator: lenient,
+      );
+
+      // UnknownApi is the service, UnknownApi2 the client: the next is free.
+      expect(
+        r.files['models/api.dart'],
+        contains('final class UnknownApi3 implements Api'),
+      );
+      _declarationOwners(r.files);
+    });
+
     test('a name that is not a schema fails the build, naming it', () {
       expect(
         generateFixture('lenient_union.yaml', lenientUnions: ['Marekt']),

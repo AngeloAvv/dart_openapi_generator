@@ -111,7 +111,7 @@ final class AggregatorGenerator {
   });
 
   Field _buildServiceField(String tag) {
-    final className = '${toPascalCase(tag)}Api';
+    final className = tagToServiceClassName(tag);
     final fieldName = escapeKeyword(toLowerCamelCase(tag));
     return Field((f) {
       f.name = fieldName;

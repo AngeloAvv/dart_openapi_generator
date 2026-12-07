@@ -101,9 +101,15 @@ final class OneOfPlan {
   /// was already generated. A name that is not a `oneOf` with a
   /// `discriminator` is ignored: reporting it is the caller's job, it knows
   /// where the name came from.
+  ///
+  /// [reservedNames] are Dart class names generated outside the models (the
+  /// services and the client) that an `Unknown<Name>` variant must not take:
+  /// all of them are exported from the same barrel. They only constrain the
+  /// `Unknown<Name>` names, so no other synthesised name changes.
   factory OneOfPlan.build(
     SpecDocument document, {
     Set<String> lenientWrappers = const {},
+    Set<String> reservedNames = const {},
   }) {
     // Every Dart class name the user's own schemas already claim. Comparison
     // happens on the PascalCase form because that is what actually collides in
@@ -116,10 +122,11 @@ final class OneOfPlan {
     /// free. The synthesised name is ours, not the user's: it yields to a real
     /// component rather than failing the build over a name the user cannot
     /// find anywhere in their spec.
-    String claim(String base) {
+    String claim(String base, {Set<String> reserved = const {}}) {
       var candidate = base;
       var attempt = 1;
-      while (!claimed.add(toPascalCase(candidate))) {
+      while (reserved.contains(toPascalCase(candidate)) ||
+          !claimed.add(toPascalCase(candidate))) {
         attempt++;
         candidate = '$base$attempt';
       }
@@ -195,7 +202,10 @@ final class OneOfPlan {
           schema.discriminatorPropertyName == null) {
         continue;
       }
-      final specName = claim('Unknown${toPascalCase(wrapper)}');
+      final specName = claim(
+        'Unknown${toPascalCase(wrapper)}',
+        reserved: reservedNames,
+      );
       synthesizedSources[specName] =
           '#/components/schemas/$wrapper/discriminator';
       unknownVariants[wrapper] = specName;
