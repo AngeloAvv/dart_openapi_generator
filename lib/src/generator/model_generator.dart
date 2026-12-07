@@ -1905,8 +1905,29 @@ final class ModelGenerator {
           "  throw ArgumentError('Missing or null discriminator \"$discriminatorPropertyName\" in JSON');\n"
           "}",
         );
+        final switchBody =
+            "switch (discriminator.toString()) {\n${caseLines.join('\n')}\n}";
+        // Branches listed by several unions implement all of them. When every
+        // arm implements the same two or more unions, none of them is the
+        // common supertype of the arms: Dart infers `Object` for the switch
+        // and rejects the return. The generated library pins language version
+        // 3.0, which does not push the declared type into the arms, so the
+        // switch is cast to this union instead. Left out otherwise, to keep
+        // the output of a union that already compiles unchanged.
+        final unionsByVariant = [
+          for (final variant in wireToVariantSpec.values)
+            _layout.unionsImplementedBy(variant).toSet(),
+        ];
+        final sharesBranches =
+            unionsByVariant.isNotEmpty &&
+            unionsByVariant
+                    .reduce((common, unions) => common.intersection(unions))
+                    .length >
+                1;
         buffer.write(
-          "return switch (discriminator.toString()) {\n${caseLines.join('\n')}\n};",
+          sharesBranches
+              ? 'return $switchBody as $className;'
+              : 'return $switchBody;',
         );
         ctor.body = Code(buffer.toString());
         return;

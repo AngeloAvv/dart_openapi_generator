@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Two `oneOf` unions sharing two or more branches generate a `fromJson` that compiles.** A `$ref` branch listed by several unions implements all of them, so with a `discriminator` on one of them the arms of its `switch` (`Cat.fromJson(json)`, `Dog.fromJson(json)`) had no single common supertype: Dart inferred `Object` and the build output failed with `A value of type 'Object' can't be returned from the constructor 'Pet.fromJson'`. The `switch` of such a union is now cast to the union (`} as Pet;`). A union whose branches are not all shared with another union, and every other spec, generates byte-identical output. ([#27](https://github.com/AngeloAvv/dart_openapi_generator/issues/27))
+
 ## [0.7.0] - 2026-12-07
 
 ### Added
