@@ -36,3 +36,46 @@ const Set<String> kDartKeywords = {
 /// Returns [identifier] unchanged if it is not in [kDartKeywords].
 String escapeKeyword(String identifier) =>
     kDartKeywords.contains(identifier) ? '${identifier}_' : identifier;
+
+/// Members every generated model class has (or that `Object` has), which a
+/// property of the same name would clash with.
+const Set<String> kReservedMembers = {
+  'hashCode',
+  'toJson',
+  'copyWith',
+  'fromJson',
+  'runtimeType',
+  'toString',
+  'noSuchMethod',
+};
+
+/// Escapes [identifier] if it is a Dart keyword or one of [kReservedMembers]
+/// (`hashCode` → `hashCode_`).
+String escapeMember(String identifier) =>
+    kReservedMembers.contains(identifier)
+        ? '${identifier}_'
+        : escapeKeyword(identifier);
+
+/// Names the generated code refers to without a prefix and that a schema
+/// class must therefore not take: the exports of `package:dio` (which every
+/// service imports) and the Dart core types the generated code spells out.
+const Set<String> kReservedClassNames = {
+  // package:dio
+  'BaseOptions', 'CancelToken', 'Dio', 'DioError', 'DioErrorType',
+  'DioException', 'DioExceptionType', 'DioMediaType', 'DioMixin',
+  'ErrorInterceptorHandler', 'FileAccessMode', 'FormData', 'FusedTransformer',
+  'BackgroundTransformer', 'SyncTransformer', 'HeaderForEachCallback',
+  'Headers', 'HttpClientAdapter', 'ImplyContentTypeInterceptor',
+  'Interceptor', 'InterceptorHandler', 'Interceptors', 'InterceptorsWrapper',
+  'JsonDecodeCallback', 'JsonEncodeCallback', 'ListFormat', 'ListParam',
+  'LogInterceptor', 'MultipartFile', 'Options', 'OptionsMixin',
+  'ProgressCallback', 'QueuedInterceptor', 'QueuedInterceptorsWrapper',
+  'RedirectRecord', 'RequestEncoder', 'RequestInterceptorHandler',
+  'RequestOptions', 'Response', 'ResponseBody', 'ResponseDecoder',
+  'ResponseInterceptorHandler', 'ResponseType', 'Transformer', 'ValidateStatus',
+  // dart:core and dart:convert, as used by the generated code
+  'BigInt', 'Comparable', 'DateTime', 'Duration', 'Enum', 'Error',
+  'Exception', 'Future', 'Iterable', 'List', 'Map', 'Never', 'Null', 'Object',
+  'Set', 'Stream', 'String', 'Type', 'Uri', 'bool', 'double', 'dynamic', 'int',
+  'num', 'void',
+};

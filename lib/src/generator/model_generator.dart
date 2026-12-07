@@ -565,17 +565,17 @@ final class ModelGenerator {
           } else if (p.isNullable && !p.isRequiredOnDecode) {
             final decode = _fromJsonExpr(
               p,
-              "json['${p.specName}']",
+              "json[${dartStringLiteral(p.specName)}]",
               nullable: false,
             );
-            return "  ${p.fieldName}: json['${p.specName}'] == null ? null : $decode,";
+            return "  ${p.fieldName}: json[${dartStringLiteral(p.specName)}] == null ? null : $decode,";
           } else {
             final decode = _fromJsonExpr(
               p,
-              "json['${p.specName}']",
+              "json[${dartStringLiteral(p.specName)}]",
               nullable: false,
             );
-            return "  ${p.fieldName}: json['${p.specName}'] == null\n      ? (throw ArgumentError.notNull('$className.${p.specName}'))\n      : $decode,";
+            return "  ${p.fieldName}: json[${dartStringLiteral(p.specName)}] == null\n      ? (throw ArgumentError.notNull(${dartStringLiteral('$className.${p.specName}')}))\n      : $decode,";
           }
         })
         .join('\n');
@@ -614,10 +614,10 @@ final class ModelGenerator {
             }
           } else if (p.isNullable) {
             final encode = _toJsonExpr(p);
-            return "  if (${p.fieldName} != null) '${p.specName}': $encode,";
+            return "  if (${p.fieldName} != null) ${dartStringLiteral(p.specName)}: $encode,";
           } else {
             final encode = _toJsonExpr(p);
-            return "  '${p.specName}': $encode,";
+            return "  ${dartStringLiteral(p.specName)}: $encode,";
           }
         })
         .join('\n');
@@ -755,31 +755,40 @@ final class ModelGenerator {
   _SchemaSpecs _enumSpecs(String specName, EnumSchema schema) {
     final className = _registry.dartClassName(specName);
 
-    // Sanitize and sort enum values alphabetically by Dart identifier
+    // Sanitize every value; two wire values that sanitize to the same
+    // identifier (`in-progress`, `in_progress`) keep the first one's and give
+    // the later ones a numeric suffix, in spec order.
+    final taken = <String>{};
+    final sanitized = [
+      for (final wireValue in schema.values)
+        (
+          wire: wireValue.toString(),
+          dart: _sanitizeEnumIdentifier(wireValue.toString()),
+        ),
+    ];
+    for (final e in sanitized) {
+      taken.add(e.dart);
+    }
     final entries = <({String wire, String dart})>[];
-    for (final wireValue in schema.values) {
-      final wire = wireValue.toString();
-      final dart = _sanitizeEnumIdentifier(wire);
-      if (dart != wire) {
+    final claimed = <String>{};
+    for (final e in sanitized) {
+      var dart = e.dart;
+      if (!claimed.add(dart)) {
+        var n = 1;
+        do {
+          n++;
+          dart = '${e.dart}$n';
+        } while (taken.contains(dart) || !claimed.add(dart));
+      }
+      if (dart != e.wire) {
         onWarning?.call(
-          'Enum value sanitized: "$wire" \u2192 "$dart" in $specName',
+          'Enum value sanitized: "${e.wire}" \u2192 "$dart" in $specName',
         );
       }
-      entries.add((wire: wire, dart: dart));
+      entries.add((wire: e.wire, dart: dart));
     }
+    // Sorted alphabetically by Dart identifier.
     entries.sort((a, b) => a.dart.compareTo(b.dart));
-
-    // Detect duplicate Dart identifiers produced by sanitization.
-    final seen = <String>{};
-    for (final e in entries) {
-      if (!seen.add(e.dart)) {
-        throw OpenApiParseException(
-          'Enum "$specName": two wire values sanitize to the same Dart '
-          'identifier "${e.dart}". Rename one value in the spec.',
-          jsonPointer: '#/components/schemas/$specName/enum',
-        );
-      }
-    }
 
     // Determine fromJson/toJson parameter type
     final String jsonType;
@@ -1929,8 +1938,8 @@ final class ModelGenerator {
       s = 'enum$s';
     }
 
-    // Step 4: escape Dart keywords
-    s = escapeKeyword(s);
+    // Step 4: escape Dart keywords and the members an enum already has
+    s = (s == 'values' || s == 'index') ? '${s}_' : escapeMember(s);
 
     return s;
   }
@@ -2016,12 +2025,14 @@ final class ModelGenerator {
           final variantClass =
               classNameBySpec[entry.value] ??
               _mappingTargetClassName(specName, entry.key, entry.value);
-          caseLines.add("  '${entry.key}' => $variantClass.fromJson(json),");
+          caseLines.add(
+            '  ${dartStringLiteral(entry.key)} => $variantClass.fromJson(json),',
+          );
         }
         caseLines.add(
           unknownClassName != null
               ? '  _ => $unknownClassName(json),'
-              : "  final t => throw ArgumentError('Unknown $className discriminator value: \$t (key: $discriminatorPropertyName)'),",
+              : "  final t => throw ArgumentError('Unknown $className discriminator value: \$t (key: ${discriminatorPropertyName.replaceAll(r'$', r'\$')})'),",
         );
         final buffer = StringBuffer();
         if (isPolymorphic) {
@@ -2035,9 +2046,9 @@ final class ModelGenerator {
         // a null value would otherwise reach `json[key]!` and fail with a bare
         // TypeError instead of a diagnosable ArgumentError.
         buffer.writeln(
-          "final discriminator = json['$discriminatorPropertyName'];\n"
+          "final discriminator = json[${dartStringLiteral(discriminatorPropertyName)}];\n"
           "if (discriminator == null) {\n"
-          "  throw ArgumentError('Missing or null discriminator \"$discriminatorPropertyName\" in JSON');\n"
+          "  throw ArgumentError('Missing or null discriminator \"${discriminatorPropertyName.replaceAll(r'$', r'\$')}\" in JSON');\n"
           "}",
         );
         final switchBody =

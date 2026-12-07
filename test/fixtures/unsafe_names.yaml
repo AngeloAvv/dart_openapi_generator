@@ -1,0 +1,85 @@
+openapi: 3.0.3
+info: {title: Unsafe names, version: "1"}
+servers:
+  - url: https://api.example.com
+paths:
+  /names:
+    get:
+      tags: [Pet]
+      operationId: pets.list/all
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Names'}
+  /things:
+    get:
+      tags: [Pet]
+      operationId: 2getThings
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/com.example.Thing'}
+  /responses:
+    get:
+      tags: [Pet]
+      operationId: getResponse
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Response'}
+components:
+  schemas:
+    Names:
+      type: object
+      properties:
+        user_name: {type: string}
+        userName: {type: string}
+        hashCode: {type: integer}
+        toJson: {type: string}
+        copyWith: {type: string}
+        fromJson: {type: string}
+        runtimeType: {type: string}
+        toString: {type: string}
+        '@type': {type: string}
+        odata.type: {type: string}
+        '2fa': {type: string}
+        $ref: {type: string}
+        '==': {type: string}
+        status: {$ref: '#/components/schemas/Status'}
+    com.example.Thing:
+      type: object
+      properties:
+        a: {type: string}
+    2fa:
+      type: object
+      properties:
+        code: {type: string}
+    Response:
+      type: object
+      properties:
+        ok: {type: boolean}
+    Options:
+      type: object
+      properties:
+        verbose: {type: boolean}
+    FormData:
+      type: object
+      properties:
+        field: {type: string}
+    ApiClient:
+      type: object
+      properties:
+        name: {type: string}
+    PetApi:
+      type: object
+      properties:
+        name: {type: string}
+    Status:
+      type: string
+      enum: [in-progress, in_progress, values, index, toJson, '2xx', '']

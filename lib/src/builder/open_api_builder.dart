@@ -63,18 +63,22 @@ final class OpenApiBuilder implements Builder {
 
     // Classify every `oneOf` branch once; the registry, the layout and both
     // generators all read that single plan.
+    // Dart class names generated outside the models; every schema class must
+    // stay clear of them, as all are exported from the same barrel.
+    final reservedNames = {
+      config.clientName,
+      for (final tag in _serviceTags(parseResult.document))
+        tagToServiceClassName(tag),
+    };
     final oneOfPlan = OneOfPlan.build(
       parseResult.document,
       lenientWrappers: lenientUnionNames(parseResult.document, config),
-      reservedNames: {
-        config.clientName,
-        for (final tag in _serviceTags(parseResult.document))
-          tagToServiceClassName(tag),
-      },
+      reservedNames: reservedNames,
     );
     final registry = buildNameRegistry(
       parseResult.document,
       oneOfPlan: oneOfPlan,
+      reservedClassNames: reservedNames,
     );
     final layout = ModelLayout.build(
       parseResult.document,

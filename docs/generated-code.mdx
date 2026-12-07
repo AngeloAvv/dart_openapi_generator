@@ -238,8 +238,10 @@ enum UserRole {
 
 Enum values are sorted alphabetically by their sanitized Dart identifier. Wire values with
 special characters (spaces, hyphens, leading digits) are sanitized to valid camelCase Dart
-identifiers. If sanitization produces a duplicate identifier, generation fails with a clear
-error asking you to rename the conflicting values in the spec.
+identifiers. If sanitization produces a duplicate identifier (`in-progress` and `in_progress`),
+the later value in spec order gets a numeric suffix (`inProgress2`); each keeps its own wire
+value. A value named like a member every enum has (`values`, `index`, `toJson`, `fromJson`) gets
+a trailing underscore.
 
 ### Inline enums
 

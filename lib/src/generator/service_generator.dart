@@ -5,7 +5,6 @@ import '../layout/model_layout.dart';
 import '../model/media_type.dart';
 import '../model/schema_object.dart';
 import '../model/spec_document.dart';
-import '../name_registry/keyword_escaper.dart';
 import '../name_registry/name_converter.dart';
 import '../name_registry/name_registry.dart';
 import '../parser/operation_naming.dart';
@@ -375,7 +374,7 @@ final class ServiceGenerator {
         m.docs.add('///');
         m.docs.add('/// Parameters:');
         for (final p in paramsWithDesc) {
-          final dartParamName = escapeKeyword(toLowerCamelCase(p.name));
+          final dartParamName = toMemberIdentifier(p.name);
           m.docs.addAll(_docLines('- [$dartParamName] ${p.description}'));
         }
       }
@@ -406,7 +405,7 @@ final class ServiceGenerator {
 
       // Positional required params: path params first, then required body
       for (final p in orderedPathParams) {
-        final dartName = escapeKeyword(toLowerCamelCase(p.name));
+        final dartName = toMemberIdentifier(p.name);
         final type = _schemaParamType(p.schema, required: true);
         m.requiredParameters.add(
           Parameter((param) {
@@ -426,7 +425,7 @@ final class ServiceGenerator {
 
       // Named params: required query params first, then optional query params
       for (final p in queryParams) {
-        final dartName = escapeKeyword(toLowerCamelCase(p.name));
+        final dartName = toMemberIdentifier(p.name);
         final type = _schemaParamType(p.schema, required: p.required);
         m.optionalParameters.add(
           Parameter((param) {
@@ -439,7 +438,7 @@ final class ServiceGenerator {
       }
       // Header params
       for (final p in headerParams) {
-        final dartName = escapeKeyword(toLowerCamelCase(p.name));
+        final dartName = toMemberIdentifier(p.name);
         m.optionalParameters.add(
           Parameter((param) {
             param.name = dartName;
@@ -552,7 +551,7 @@ final class ServiceGenerator {
         );
 
         final suffix = _pathToMethodSuffix(op.path);
-        final methodName = escapeKeyword(toLowerCamelCase('$verb$suffix'));
+        final methodName = toMemberIdentifier('$verb$suffix');
         final pathExpr = _requestPath(
           op,
           op.parameters.where((p) => p.location == 'path').toList(),
@@ -717,7 +716,7 @@ final class ServiceGenerator {
             literalMap(
               {
                 for (final p in requiredH)
-                  p.name: refer(escapeKeyword(toLowerCamelCase(p.name))),
+                  p.name: refer(toMemberIdentifier(p.name)),
               },
               refer('String'),
               refer('dynamic'),
@@ -726,13 +725,11 @@ final class ServiceGenerator {
           .statement,
       for (final p in optionalH)
         ifStatement(
-          refer(
-            escapeKeyword(toLowerCamelCase(p.name)),
-          ).notEqualTo(literalNull),
+          refer(toMemberIdentifier(p.name)).notEqualTo(literalNull),
           then: Block.of([
             refer('specHeaders')
                 .index(literalString(p.name))
-                .assign(refer(escapeKeyword(toLowerCamelCase(p.name))))
+                .assign(refer(toMemberIdentifier(p.name)))
                 .statement,
           ]),
         ),
@@ -770,7 +767,7 @@ final class ServiceGenerator {
           else
             ifStatement(
               refer(
-                escapeKeyword(toLowerCamelCase(p.name)),
+                toMemberIdentifier(p.name),
               ).notEqualTo(literalNull),
               then: Block.of(_queryStatement(p, entry)),
             ),
@@ -808,7 +805,7 @@ final class ServiceGenerator {
       kind,
       onWarning: onWarning,
     );
-    final dart = refer(escapeKeyword(toLowerCamelCase(p.name)));
+    final dart = refer(toMemberIdentifier(p.name));
     switch (kind) {
       case ParameterValueKind.primitive:
         return (value: _qpValueExpr(p), spread: null);
@@ -1140,7 +1137,7 @@ final class ServiceGenerator {
   }
 
   Expression _qpValueExpr(ParameterObject p) {
-    final dart = escapeKeyword(toLowerCamelCase(p.name));
+    final dart = toMemberIdentifier(p.name);
     // Dio stringifies query values with toString(), which for a DateTime emits
     // "2026-08-18 10:00:00.000" instead of an ISO-8601 instant.
     if (_paramIsDateTime(p.schema)) {
@@ -1510,7 +1507,7 @@ final class ServiceGenerator {
     // caller has to name one.
     final defaultContentType = mediaType.contains('*') ? null : mediaType;
     final paramNames = {
-      for (final p in op.parameters) escapeKeyword(toLowerCamelCase(p.name)),
+      for (final p in op.parameters) toMemberIdentifier(p.name),
     };
     final contentTypeParam =
         paramNames.contains('contentType') ? 'bodyContentType' : 'contentType';
@@ -1683,7 +1680,7 @@ final class ServiceGenerator {
   String _interpolatePath(String path, List<ParameterObject> pathParams) {
     var result = path;
     for (final p in pathParams) {
-      final dartName = escapeKeyword(toLowerCamelCase(p.name));
+      final dartName = toMemberIdentifier(p.name);
       // Uri.encodeComponent takes a String, so every parameter that is not one
       // has to be converted first — otherwise the generated service does not
       // compile (an `int` path parameter used to emit
@@ -1850,7 +1847,7 @@ final class ServiceGenerator {
 
   /// Returns the lowerCamelCase, keyword-escaped Dart method name for [op].
   String _methodName(OperationItem op) =>
-      escapeKeyword(toLowerCamelCase(_methodBaseName(op)));
+      toMemberIdentifier(_methodBaseName(op));
 
   /// How build warnings name [op].
   String _opLabel(OperationItem op) =>

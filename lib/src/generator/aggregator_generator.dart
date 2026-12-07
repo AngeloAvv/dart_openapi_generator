@@ -149,7 +149,7 @@ final class AggregatorGenerator {
     };
     return {
       for (final tag in sortedTags)
-        tag: _unique(escapeKeyword(toLowerCamelCase(tag)), used, 'v'),
+        tag: _unique(toMemberIdentifier(tag), used, 'v'),
     };
   }
 

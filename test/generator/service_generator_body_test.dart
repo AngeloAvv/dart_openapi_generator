@@ -495,7 +495,7 @@ void main() {
 
     test('a wire name with \$ is escaped', () {
       final src = _formSource(multipart, _thing({r'$type': _str}));
-      expect(src, contains(r"MapEntry('\$type', body.$type)"));
+      expect(src, contains(r"MapEntry('\$type', body.type)"));
     });
   });
 

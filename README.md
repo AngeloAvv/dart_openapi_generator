@@ -276,6 +276,7 @@ final client = MyApiClient(
 | Spec formats | YAML and JSON |
 | Spec sources | Local file only — no remote/HTTPS spec URLs |
 | `$ref` | Same-file `$ref` only: schemas, parameters, request bodies, responses and path items (`components/pathItems`, or any local pointer), chains included |
+| Names | Any spec name becomes a valid, unique Dart identifier: non-identifier characters (`.`, `@`, `$`, ...) separate words, a leading digit is prefixed, collisions (with each other, with generated members, `package:dio` exports or generated classes) get a numeric suffix or a trailing `_`; wire names are kept |
 | Primitive types | `string`, `integer`, `number`, `boolean` |
 | Formats | `date-time` → `DateTime` (via `date_time_converter`); in a `multipart/form-data` body, `binary` (3.0) and `contentMediaType` (3.1) → `MultipartFile`; all other formats ignored |
 | `type: null` | Parsed as `NullSchema`; top-level null schemas produce no file |

@@ -466,22 +466,14 @@ void main() {
       });
     });
 
-    group('Digit-leading schema name (PARSE-10)', () {
-      test('name starting with digit → throws with rename suggestion', () {
-        expectLater(
-          () => _makeParser().parse(
-            {'type': 'object', 'properties': {}},
-            '#',
-            name: '2FactorAuth',
-          ),
-          throwsA(
-            isA<OpenApiParseException>().having(
-              (e) => e.message,
-              'message',
-              contains('digit'),
-            ),
-          ),
+    group('Digit-leading schema name', () {
+      test('is accepted: the name registry prefixes it', () {
+        final schema = _makeParser().parse(
+          {'type': 'object', 'properties': {}},
+          '#',
+          name: '2FactorAuth',
         );
+        expect(schema, isA<ObjectSchema>());
       });
     });
 

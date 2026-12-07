@@ -1,4 +1,3 @@
-import 'package:dart_openapi_generator/src/model/openapi_parse_exception.dart';
 import 'package:dart_openapi_generator/src/model/schema_object.dart';
 import 'package:dart_openapi_generator/src/model/spec_document.dart';
 import 'package:dart_openapi_generator/src/name_registry/name_registry.dart';
@@ -32,24 +31,153 @@ void main() {
       expect(() => registry.dartClassName('Unknown'), throwsStateError);
     });
 
-    test('duplicate generated names throw OpenApiParseException (NAME-05)', () {
-      // Component schema 'UserRequest' AND 'user_request' both → 'UserRequest'
+    test('names that convert alike get a deterministic numeric suffix', () {
       final doc = _makeDoc(
         schemas: {
           'UserRequest': const ObjectSchema(properties: [], required: []),
           'user_request': const ObjectSchema(properties: [], required: []),
+          'user-request': const ObjectSchema(properties: [], required: []),
         },
       );
-      expectLater(
-        () => buildNameRegistry(doc),
-        throwsA(
-          isA<OpenApiParseException>().having(
-            (e) => e.message,
-            'message',
-            contains('Duplicate'),
+      final registry = buildNameRegistry(doc);
+      expect(registry.dartClassName('UserRequest'), 'UserRequest');
+      expect(registry.dartClassName('user_request'), 'UserRequest2');
+      expect(registry.dartClassName('user-request'), 'UserRequest3');
+    });
+
+    test('a natural name wins over a suffix another name needs', () {
+      final doc = _makeDoc(
+        schemas: {
+          'user_request': const ObjectSchema(properties: [], required: []),
+          'UserRequest': const ObjectSchema(properties: [], required: []),
+          'UserRequest2': const ObjectSchema(properties: [], required: []),
+        },
+      );
+      final registry = buildNameRegistry(doc);
+      expect(registry.dartClassName('UserRequest2'), 'UserRequest2');
+      expect(registry.dartClassName('user_request'), 'UserRequest');
+      expect(registry.dartClassName('UserRequest'), 'UserRequest3');
+    });
+
+    test(
+      'schema names with dots and a leading digit are valid identifiers',
+      () {
+        final doc = _makeDoc(
+          schemas: {
+            'com.example.Thing': const ObjectSchema(
+              properties: [],
+              required: [],
+            ),
+            '2fa': const ObjectSchema(properties: [], required: []),
+            '@': const ObjectSchema(properties: [], required: []),
+          },
+        );
+        final registry = buildNameRegistry(doc);
+        expect(registry.dartClassName('com.example.Thing'), 'ComExampleThing');
+        expect(registry.dartClassName('2fa'), 'N2fa');
+        expect(registry.dartClassName('@'), 'Schema');
+      },
+    );
+
+    test(
+      'schemas named like package:dio exports or core types are renamed',
+      () {
+        final doc = _makeDoc(
+          schemas: {
+            for (final n in ['Response', 'Options', 'FormData', 'List', 'Uri'])
+              n: const ObjectSchema(properties: [], required: []),
+          },
+        );
+        final registry = buildNameRegistry(doc);
+        for (final n in ['Response', 'Options', 'FormData', 'List', 'Uri']) {
+          expect(registry.dartClassName(n), '${n}2');
+        }
+      },
+    );
+
+    test('schemas named like generated classes are renamed', () {
+      final doc = _makeDoc(
+        schemas: {
+          'ApiClient': const ObjectSchema(properties: [], required: []),
+          'PetApi': const ObjectSchema(properties: [], required: []),
+          'Pet': const ObjectSchema(properties: [], required: []),
+        },
+      );
+      final registry = buildNameRegistry(
+        doc,
+        reservedClassNames: {'ApiClient', 'PetApi'},
+      );
+      expect(registry.dartClassName('ApiClient'), 'ApiClient2');
+      expect(registry.dartClassName('PetApi'), 'PetApi2');
+      expect(registry.dartClassName('Pet'), 'Pet');
+    });
+  });
+
+  group('NameRegistry field identifiers (#47)', () {
+    ObjectSchema obj(List<String> props) => ObjectSchema(
+      properties: [
+        for (final p in props)
+          SchemaProperty(
+            specName: p,
+            schema: const PrimitiveSchema(primitiveType: 'string'),
+            isRequired: false,
           ),
+      ],
+      required: const [],
+    );
+
+    NameRegistry registryFor(List<String> props) =>
+        buildNameRegistry(_makeDoc(schemas: {'S': obj(props)}));
+
+    test('non-identifier characters separate words', () {
+      final r = registryFor(['@type', 'odata.type', r'$ref', '2fa', 'a/b:c']);
+      expect(r.dartFieldName('S', '@type'), 'type');
+      expect(r.dartFieldName('S', 'odata.type'), 'odataType');
+      expect(r.dartFieldName('S', r'$ref'), 'ref');
+      expect(r.dartFieldName('S', '2fa'), 'n2fa');
+      expect(r.dartFieldName('S', 'a/b:c'), 'aBC');
+    });
+
+    test('a name with nothing identifier-like left falls back to value', () {
+      final r = registryFor(['==', '@']);
+      expect(r.dartFieldName('S', '=='), 'value');
+      expect(r.dartFieldName('S', '@'), 'value2');
+    });
+
+    test('case and separator collisions get a numeric suffix', () {
+      final r = registryFor(['user_name', 'userName', 'user-name']);
+      expect(r.dartFieldName('S', 'user_name'), 'userName');
+      expect(r.dartFieldName('S', 'userName'), 'userName2');
+      expect(r.dartFieldName('S', 'user-name'), 'userName3');
+    });
+
+    test('names of generated members are escaped', () {
+      final names = [
+        'hashCode',
+        'toJson',
+        'copyWith',
+        'fromJson',
+        'runtimeType',
+        'toString',
+        'noSuchMethod',
+      ];
+      final r = registryFor(names);
+      for (final n in names) {
+        expect(r.dartFieldName('S', n), '${n}_');
+      }
+    });
+
+    test('the same property name is independent across schemas', () {
+      final r = buildNameRegistry(
+        _makeDoc(
+          schemas: {
+            'A': obj(['x']),
+            'B': obj(['x']),
+          },
         ),
       );
+      expect(r.dartFieldName('A', 'x'), 'x');
+      expect(r.dartFieldName('B', 'x'), 'x');
     });
   });
 
