@@ -107,7 +107,18 @@ Future<void> main(List<String> args, SendPort port) async {
   final List<Device?> devices = await api.listDevices();
   final Device? primary = await api.getPrimaryDevice();
 
+  String animal(Map<String, Object?> json) => switch (Animal.fromJson(json)) {
+    Cat(:final lives) => 'cat:$lives',
+    Dog(:final good) => 'dog:$good',
+    UnknownAnimal(:final json) => 'unknown:${json['kind']}',
+  };
+
   port.send({
+    'animals': [
+      animal({'kind': 'cat', 'lives': 9}),
+      animal({'kind': 'dog', 'good': true}),
+      animal({'kind': 'fish', 'fins': 2}),
+    ],
     'measurementInts': measurement({
       'value': 1,
       'samples': [2, 2.5],
