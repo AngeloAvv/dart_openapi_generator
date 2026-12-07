@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Documentation
+
+- **The JSON Schema keywords the generator does not enforce are documented.** The README and `docs/advanced.mdx` now list the validation keywords (`minimum`, `maximum`, `exclusive*`, `multipleOf`, `minLength`, `maxLength`, `pattern`, `minItems`, `maxItems`, `uniqueItems`, `minProperties`, `maxProperties`, `required` beyond nullability), the conditional and dependent keywords (`if`/`then`/`else`, `dependentRequired`, `dependentSchemas`, `not`) and `unevaluatedProperties`/`unevaluatedItems` as unsupported by design, with the reason, and warn that `int64` values above 2^53 lose precision on Flutter web. ([#68](https://github.com/AngeloAvv/dart_openapi_generator/issues/68))
+
 ### Fixed
 
 - **`$ref` to `components/requestBodies`, `components/responses` and path items is followed.** A request body or a response declared as a Reference Object was read as an empty object: the method had no `body` parameter and returned `Future<void>`, and a `$ref` path item (`components/pathItems` in 3.1, or any local pointer) dropped every operation under it. All three now resolve like the parameter `$ref` already did, chains of references included, and a circular chain fails the build with the pointer of the offending reference. A path item `$ref` next to local fields keeps them: the referenced item is the base, the local fields it does not define are added, and a local field wins over the referenced one on conflict. Local pointers may traverse array indices (`#/x-path-items/0`). ([#34](https://github.com/AngeloAvv/dart_openapi_generator/issues/34))

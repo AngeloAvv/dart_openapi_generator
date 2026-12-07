@@ -350,6 +350,26 @@ Every generated multipart method states this in its dartdoc.
 | `type: apiKey, in: query` | `apiKeyQueryAuth(String apiKey, {String paramName})` |
 | Any other type/scheme | No factory; a warning is logged |
 
+### Keywords that are not enforced
+
+The generator produces types and (de)serialization, not a validator. These JSON Schema keywords are accepted in a spec and silently ignored, on purpose: a field that violates them still decodes, and nothing rejects it on `toJson`. Validate on the server, or with a dedicated validation layer, not in the generated models.
+
+| Keywords | Why they are not enforced |
+|----------|---------------------------|
+| `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `multipleOf` | Numeric constraints do not change the Dart type, and enforcing them would make `fromJson` throw on payloads the server already accepted. |
+| `minLength`, `maxLength`, `pattern` | Same: they constrain values, not types. |
+| `minItems`, `maxItems`, `uniqueItems` | Same. Arrays are plain `List<T>`, not sets. |
+| `minProperties`, `maxProperties` | Same. |
+| `required` | Only decides nullability (a property that is not required becomes nullable). Nothing beyond the Dart type is checked. |
+| `if` / `then` / `else`, `dependentRequired`, `dependentSchemas`, `not` | Conditional and negated schemas cannot be expressed as a static Dart type. |
+| `unevaluatedProperties`, `unevaluatedItems` | They depend on annotation results across `allOf`/`oneOf`, which a static type cannot represent. |
+
+Constraints are not rendered as doc comments on the generated fields either; `description` is the only schema text carried over.
+
+<Warning>
+**`int64` on Flutter web.** `type: integer` (with or without `format: int64`) is a Dart `int`. On the web `int` is a JavaScript number, so integers above 2^53 lose precision when decoded. If your API returns such values (snowflake ids, large counters), declare them as `type: string` in the spec, or handle them outside the generated models.
+</Warning>
+
 ---
 
 ## Name Collision Handling
@@ -384,6 +404,7 @@ rename one schema or operation in the spec.
 ## Known Limitations
 
 - **No remote/HTTPS spec support.** `input_spec` must be a local file — the builder factory reads it synchronously, before any async I/O is possible.
+- **Validation keywords are not enforced.** `minimum`, `pattern`, `minItems`, `if`/`then`/`else`, `not`, `unevaluated*` and the others are ignored by design. See [Keywords that are not enforced](#keywords-that-are-not-enforced).
 - **No `anyOf` support.** Schemas using `anyOf` cause a parse error. Use `oneOf` with a discriminator as an alternative.
 - **Same-document `$ref` only.** External file or URL references are not resolved — they cause a parse error. Everything a `$ref` points at — schema, parameter, request body, response or path item — must be in the same spec file.
 - **`oneOf` without a discriminator decodes by trial.** `fromJson` tries the variants most-specific-first and returns the first that decodes. Two variants that accept the same payload are genuinely ambiguous — add a `discriminator.propertyName` to make the choice explicit.
