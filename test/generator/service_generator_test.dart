@@ -142,7 +142,7 @@ void main() {
         ],
       );
       final src = _source(doc, 'services/user_api.dart');
-      expect(src, contains('final Dio _dio'));
+      expect(src, contains('final dio_.Dio _dio'));
     });
 
     test(
@@ -1350,7 +1350,10 @@ void main() {
         ],
       );
       final src = _source(doc, 'services/user_api.dart');
-      expect(src, contains('/// Throws [DioException] on non-2xx response'));
+      expect(
+        src,
+        contains('/// Throws [dio_.DioException] on non-2xx response'),
+      );
     });
   });
 
@@ -2240,7 +2243,10 @@ void main() {
           explode: false,
         ),
       );
-      expect(src, contains(_compact('ListParam(ids,ListFormat.csv)')));
+      expect(
+        src,
+        contains(_compact('dio_.ListParam(ids,dio_.ListFormat.csv)')),
+      );
     });
 
     test('spaceDelimited and pipeDelimited use ssv and pipes', () {
@@ -2257,7 +2263,10 @@ void main() {
             style: style,
           ),
         );
-        expect(src, contains(_compact('ListParam(ids,ListFormat.$format)')));
+        expect(
+          src,
+          contains(_compact('dio_.ListParam(ids,dio_.ListFormat.$format)')),
+        );
       }
     });
 
@@ -2271,7 +2280,10 @@ void main() {
           explode: false,
         ),
       );
-      expect(src, contains(_compact("'ids': ListParam(ids,ListFormat.csv)")));
+      expect(
+        src,
+        contains(_compact("'ids': dio_.ListParam(ids,dio_.ListFormat.csv)")),
+      );
     });
     test(
       'an exploded array is a multi ListParam, whatever the Dio default',
@@ -2284,7 +2296,10 @@ void main() {
             schema: intArray,
           ),
         );
-        expect(src, contains(_compact('ListParam(ids,ListFormat.multi)')));
+        expect(
+          src,
+          contains(_compact('dio_.ListParam(ids,dio_.ListFormat.multi)')),
+        );
       },
     );
 

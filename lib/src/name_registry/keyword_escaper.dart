@@ -57,22 +57,10 @@ String escapeMember(String identifier) =>
         : escapeKeyword(identifier);
 
 /// Names the generated code refers to without a prefix and that a schema
-/// class must therefore not take: the exports of `package:dio` (which every
-/// service imports) and the Dart core types the generated code spells out.
+/// class must therefore not take: the Dart core types it spells out. The
+/// exports of `package:dio` are not among them: every generated file imports
+/// it with a prefix (see `dio_prefix.dart`).
 const Set<String> kReservedClassNames = {
-  // package:dio
-  'BaseOptions', 'CancelToken', 'Dio', 'DioError', 'DioErrorType',
-  'DioException', 'DioExceptionType', 'DioMediaType', 'DioMixin',
-  'ErrorInterceptorHandler', 'FileAccessMode', 'FormData', 'FusedTransformer',
-  'BackgroundTransformer', 'SyncTransformer', 'HeaderForEachCallback',
-  'Headers', 'HttpClientAdapter', 'ImplyContentTypeInterceptor',
-  'Interceptor', 'InterceptorHandler', 'Interceptors', 'InterceptorsWrapper',
-  'JsonDecodeCallback', 'JsonEncodeCallback', 'ListFormat', 'ListParam',
-  'LogInterceptor', 'MultipartFile', 'Options', 'OptionsMixin',
-  'ProgressCallback', 'QueuedInterceptor', 'QueuedInterceptorsWrapper',
-  'RedirectRecord', 'RequestEncoder', 'RequestInterceptorHandler',
-  'RequestOptions', 'Response', 'ResponseBody', 'ResponseDecoder',
-  'ResponseInterceptorHandler', 'ResponseType', 'Transformer', 'ValidateStatus',
   // dart:core and dart:convert, as used by the generated code
   'BigInt', 'Comparable', 'DateTime', 'Duration', 'Enum', 'Error',
   'Exception', 'Future', 'Iterable', 'List', 'Map', 'Never', 'Null', 'Object',

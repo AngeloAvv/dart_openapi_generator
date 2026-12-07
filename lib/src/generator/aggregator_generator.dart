@@ -5,6 +5,7 @@ import '../model/spec_document.dart';
 import '../name_registry/keyword_escaper.dart';
 import '../name_registry/name_converter.dart';
 import 'code_builder_emitter.dart';
+import 'dio_prefix.dart';
 
 /// Generates the [ApiClient] aggregator class from a [SpecDocument].
 ///
@@ -53,7 +54,7 @@ final class AggregatorGenerator {
     final needsConvert = _needsBasicAuth(doc);
     return Library((lib) {
       if (needsConvert) lib.directives.add(Directive.import('dart:convert'));
-      lib.directives.add(Directive.import('package:dio/dio.dart'));
+      lib.directives.add(dioImportDirective());
       for (final tag in sortedTags) {
         lib.directives.add(
           Directive.import('services/${tagToSnake(tag)}_api.dart'),
@@ -102,7 +103,7 @@ final class AggregatorGenerator {
 
   Field _buildDioField() => Field((f) {
     f.name = '_dio';
-    f.type = refer('Dio');
+    f.type = refer(dioRef('Dio'));
     f.late = true;
   });
 
@@ -393,7 +394,7 @@ final class AggregatorGenerator {
       c.optionalParameters.addAll([
         Parameter((p) {
           p.name = 'dio';
-          p.type = refer('Dio?');
+          p.type = refer('${dioRef('Dio')}?');
           p.named = true;
         }),
         Parameter((p) {
@@ -403,7 +404,7 @@ final class AggregatorGenerator {
         }),
         Parameter((p) {
           p.name = 'interceptors';
-          p.type = refer('List<Interceptor>?');
+          p.type = refer('List<${dioRef('Interceptor')}>?');
           p.named = true;
         }),
         Parameter((p) {
@@ -419,16 +420,18 @@ final class AggregatorGenerator {
           p.defaultTo = Code('const Duration(seconds: 30)');
         }),
       ]);
-      c.body = Code('''
+      c.body = Code(
+        dioTemplate('''
 _dio = dio ??
-    Dio(BaseOptions(
+    {dio.Dio}({dio.BaseOptions}(
       baseUrl: baseUrl ?? _defaultBaseUrl,
       connectTimeout: connectTimeout,
       receiveTimeout: receiveTimeout,
     ));
 if (interceptors != null) {
   _dio.interceptors.addAll(interceptors);
-}''');
+}'''),
+      );
     });
   }
 
@@ -499,7 +502,7 @@ if (interceptors != null) {
     m.requiredParameters.addAll([
       Parameter((p) {
         p.name = 'options';
-        p.type = refer('RequestOptions');
+        p.type = refer(dioRef('RequestOptions'));
       }),
       Parameter((p) {
         p.name = 'scheme';
@@ -515,13 +518,13 @@ if (interceptors != null) {
 
   Method _buildBearerMethod(String schemeName) => Method((m) {
     m.docs.add(
-      '/// Returns an [Interceptor] that adds a Bearer token to the requests of the\n'
+      '/// Returns an [${dioRef('Interceptor')}] that adds a Bearer token to the requests of the\n'
       '/// operations that require the security scheme [scheme].',
     );
     m.static = true;
     m.lambda = true;
     m.name = 'bearerAuth';
-    m.returns = refer('Interceptor');
+    m.returns = refer(dioRef('Interceptor'));
     m.requiredParameters.add(
       Parameter((p) {
         p.name = 'token';
@@ -529,14 +532,16 @@ if (interceptors != null) {
       }),
     );
     m.optionalParameters.add(_schemeParameter(schemeName));
-    m.body = Code(r"""InterceptorsWrapper(
-    onRequest: (RequestOptions options, RequestInterceptorHandler handler) {
+    m.body = Code(
+      dioTemplate(r"""{dio.InterceptorsWrapper}(
+    onRequest: ({dio.RequestOptions} options, {dio.RequestInterceptorHandler} handler) {
       if (_requires(options, scheme)) {
         options.headers['Authorization'] = 'Bearer $token';
       }
       handler.next(options);
     },
-  )""");
+  )"""),
+    );
   });
 
   Method _buildApiKeyHeaderMethod(
@@ -544,13 +549,13 @@ if (interceptors != null) {
     String defaultHeaderName,
   ) => Method((m) {
     m.docs.add(
-      '/// Returns an [Interceptor] that adds an API key header to the requests of\n'
+      '/// Returns an [${dioRef('Interceptor')}] that adds an API key header to the requests of\n'
       '/// the operations that require the security scheme [scheme].',
     );
     m.static = true;
     m.lambda = true;
     m.name = 'apiKeyAuth';
-    m.returns = refer('Interceptor');
+    m.returns = refer(dioRef('Interceptor'));
     m.requiredParameters.add(
       Parameter((p) {
         p.name = 'apiKey';
@@ -566,14 +571,16 @@ if (interceptors != null) {
       }),
     );
     m.optionalParameters.add(_schemeParameter(schemeName));
-    m.body = Code(r"""InterceptorsWrapper(
-    onRequest: (RequestOptions options, RequestInterceptorHandler handler) {
+    m.body = Code(
+      dioTemplate(r"""{dio.InterceptorsWrapper}(
+    onRequest: ({dio.RequestOptions} options, {dio.RequestInterceptorHandler} handler) {
       if (_requires(options, scheme)) {
         options.headers[headerName] = apiKey;
       }
       handler.next(options);
     },
-  )""");
+  )"""),
+    );
   });
 
   Method _buildApiKeyQueryMethod(
@@ -581,13 +588,13 @@ if (interceptors != null) {
     String defaultParamName,
   ) => Method((m) {
     m.docs.add(
-      '/// Returns an [Interceptor] that adds an API key query parameter to the\n'
+      '/// Returns an [${dioRef('Interceptor')}] that adds an API key query parameter to the\n'
       '/// requests of the operations that require the security scheme [scheme].',
     );
     m.static = true;
     m.lambda = true;
     m.name = 'apiKeyQueryAuth';
-    m.returns = refer('Interceptor');
+    m.returns = refer(dioRef('Interceptor'));
     m.requiredParameters.add(
       Parameter((p) {
         p.name = 'apiKey';
@@ -603,25 +610,27 @@ if (interceptors != null) {
       }),
     );
     m.optionalParameters.add(_schemeParameter(schemeName));
-    m.body = Code(r"""InterceptorsWrapper(
-    onRequest: (RequestOptions options, RequestInterceptorHandler handler) {
+    m.body = Code(
+      dioTemplate(r"""{dio.InterceptorsWrapper}(
+    onRequest: ({dio.RequestOptions} options, {dio.RequestInterceptorHandler} handler) {
       if (_requires(options, scheme)) {
         options.queryParameters[paramName] = apiKey;
       }
       handler.next(options);
     },
-  )""");
+  )"""),
+    );
   });
 
   Method _buildBasicAuthMethod(String schemeName) => Method((m) {
     m.docs.add(
-      '/// Returns an [Interceptor] that adds HTTP Basic auth to the requests of the\n'
+      '/// Returns an [${dioRef('Interceptor')}] that adds HTTP Basic auth to the requests of the\n'
       '/// operations that require the security scheme [scheme].',
     );
     m.static = true;
     m.lambda = true;
     m.name = 'basicAuth';
-    m.returns = refer('Interceptor');
+    m.returns = refer(dioRef('Interceptor'));
     m.requiredParameters.addAll([
       Parameter((p) {
         p.name = 'username';
@@ -633,15 +642,17 @@ if (interceptors != null) {
       }),
     ]);
     m.optionalParameters.add(_schemeParameter(schemeName));
-    m.body = Code(r"""InterceptorsWrapper(
-    onRequest: (RequestOptions options, RequestInterceptorHandler handler) {
+    m.body = Code(
+      dioTemplate(r"""{dio.InterceptorsWrapper}(
+    onRequest: ({dio.RequestOptions} options, {dio.RequestInterceptorHandler} handler) {
       if (_requires(options, scheme)) {
         final credentials = base64.encode(utf8.encode('$username:$password'));
         options.headers['Authorization'] = 'Basic $credentials';
       }
       handler.next(options);
     },
-  )""");
+  )"""),
+    );
   });
 
   /// The `scheme` parameter every helper takes: the name of the security

@@ -59,9 +59,9 @@ final client = ExampleApiClient(
 Generated factory:
 
 ```dart
-static Interceptor bearerAuth(String token, {String scheme = 'bearer'}) =>
-    InterceptorsWrapper(
-      onRequest: (RequestOptions options, RequestInterceptorHandler handler) {
+static dio_.Interceptor bearerAuth(String token, {String scheme = 'bearer'}) =>
+    dio_.InterceptorsWrapper(
+      onRequest: (dio_.RequestOptions options, dio_.RequestInterceptorHandler handler) {
         if (_requires(options, scheme)) {
           options.headers['Authorization'] = 'Bearer $token';
         }
@@ -91,10 +91,10 @@ ExampleApiClient(
 Generated factory:
 
 ```dart
-static Interceptor apiKeyAuth(String apiKey,
+static dio_.Interceptor apiKeyAuth(String apiKey,
         {String headerName = 'X-Api-Key', String scheme = 'apiKey'}) =>
-    InterceptorsWrapper(
-      onRequest: (RequestOptions options, RequestInterceptorHandler handler) {
+    dio_.InterceptorsWrapper(
+      onRequest: (dio_.RequestOptions options, dio_.RequestInterceptorHandler handler) {
         if (_requires(options, scheme)) {
           options.headers[headerName] = apiKey;
         }
@@ -195,7 +195,7 @@ try {
   method body:
   ```dart
   // NOTE: only 2xx responses are handled. Add error handling for: 404, 422
-  // Access error body via: (e as DioException).response?.data
+  // Access error body via: (e as dio_.DioException).response?.data
   ```
 
 ---
@@ -431,9 +431,10 @@ with a digit gets an `N` prefix (`2fa` → `N2fa`).
 
 When two spec names convert to the same Dart name (`user_request` and `UserRequest`), the first
 keeps it and the others get a numeric suffix in spec order (`UserRequest2`). A schema named like a
-generated class (the client, `<Tag>Api`), like an export of `package:dio` (`Response`, `Options`,
-`FormData`, `Headers`, `MultipartFile`, ...) or like a Dart core type (`List`, `Map`, `Uri`, ...)
-gets the same suffix: `Response` becomes `Response2`.
+generated class (the client, `<Tag>Api`) or like a Dart core type (`List`, `Map`, `Uri`, `Error`,
+...) gets the same suffix: `Map` becomes `Map2`. These are the only names a schema cannot take. The
+exports of `package:dio` (`Response`, `Options`, `FormData`, ...) are not among them: every generated
+file imports Dio with the prefix `dio_`, so schemas named `Response` or `Options` keep their name.
 
 **Field names:**
 

@@ -13,6 +13,7 @@ import '../name_registry/name_registry.dart';
 import '../parser/operation_naming.dart';
 import 'code_builder_emitter.dart';
 import 'code_builder_helpers.dart';
+import 'dio_prefix.dart';
 
 /// Converts a [SpecDocument]'s schemas into a map of filename → Dart source.
 ///
@@ -116,7 +117,9 @@ final class ModelGenerator {
                         : 1,
               );
           for (final imp in sorted) {
-            lib.directives.add(Directive.import(imp));
+            lib.directives.add(
+              imp == kDioImport ? dioImportDirective() : Directive.import(imp),
+            );
           }
           if (needsUndefined) {
             lib.body.add(_undefinedSentinelClass);
@@ -383,7 +386,7 @@ final class ModelGenerator {
       ],
       imports: {
         ..._collectImportsForProps(selfFile, allProps),
-        if (allProps.any((p) => p.isFile)) 'package:dio/dio.dart',
+        if (allProps.any((p) => p.isFile)) kDioImport,
       },
       needsUndefined: needsUndefined,
       needsListEquals: allProps.any((p) => p.isListType),
@@ -1487,8 +1490,8 @@ final class ModelGenerator {
       final dartType =
           isFile
               ? (prop.schema is ArraySchema
-                  ? 'List<MultipartFile>'
-                  : 'MultipartFile')
+                  ? 'List<${dioRef('MultipartFile')}>'
+                  : dioRef('MultipartFile'))
               : _dartType(specName, prop.schema);
       final isListType = dartType.startsWith('List<');
       final isMapType =
@@ -1619,8 +1622,8 @@ final class ModelGenerator {
     }
     if (p.isFile) {
       return p.isListType
-          ? '($jsonAccess as List<dynamic>).cast<MultipartFile>()'
-          : '$jsonAccess as MultipartFile';
+          ? '($jsonAccess as List<dynamic>).cast<${dioRef('MultipartFile')}>()'
+          : '$jsonAccess as ${dioRef('MultipartFile')}';
     }
 
     final schema = p.schema;

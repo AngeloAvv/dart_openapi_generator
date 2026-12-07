@@ -71,7 +71,7 @@ final class NameRegistry {
 /// Two spec names that convert to the same Dart name do not fail: the later
 /// one gets a numeric suffix (`user_name` and `userName` → `userName`,
 /// `userName2`). Names that would clash with generated members, Dart keywords,
-/// `package:dio`, the Dart core types or [reservedClassNames] are escaped or
+/// the Dart core types or [reservedClassNames] are escaped or
 /// suffixed the same way.
 ///
 /// [reservedClassNames] are Dart class names generated outside the models

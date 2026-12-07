@@ -37,9 +37,9 @@ Future<void> main(List<String> args, SendPort port) async {
 
   results['thing'] = ComExampleThing.fromJson({'a': 'x'}).a;
   results['digit class'] = N2fa.fromJson({'code': 'c'}).code;
-  results['response'] = Response2.fromJson({'ok': true}).ok;
-  results['options'] = Options2.fromJson({'verbose': true}).verbose;
-  results['form data'] = FormData2.fromJson({'field': 'f'}).field;
+  results['response'] = Response.fromJson({'ok': true}).ok;
+  results['options'] = Options.fromJson({'verbose': true}).verbose;
+  results['form data'] = FormData.fromJson({'field': 'f'}).field;
   results['api client'] = ApiClient2.fromJson({'name': 'n'}).name;
   results['pet api'] = PetApi2.fromJson({'name': 'n'}).name;
   results['client'] = ApiClient().runtimeType.toString();

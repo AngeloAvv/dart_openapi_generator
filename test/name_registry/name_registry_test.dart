@@ -79,21 +79,31 @@ void main() {
       },
     );
 
-    test(
-      'schemas named like package:dio exports or core types are renamed',
-      () {
-        final doc = _makeDoc(
-          schemas: {
-            for (final n in ['Response', 'Options', 'FormData', 'List', 'Uri'])
-              n: const ObjectSchema(properties: [], required: []),
-          },
-        );
-        final registry = buildNameRegistry(doc);
-        for (final n in ['Response', 'Options', 'FormData', 'List', 'Uri']) {
-          expect(registry.dartClassName(n), '${n}2');
-        }
-      },
-    );
+    test('schemas named like package:dio exports keep their name', () {
+      final doc = _makeDoc(
+        schemas: {
+          for (final n in ['Response', 'Options', 'FormData', 'Dio'])
+            n: const ObjectSchema(properties: [], required: []),
+        },
+      );
+      final registry = buildNameRegistry(doc);
+      for (final n in ['Response', 'Options', 'FormData', 'Dio']) {
+        expect(registry.dartClassName(n), n);
+      }
+    });
+
+    test('schemas named like Dart core types are renamed', () {
+      final doc = _makeDoc(
+        schemas: {
+          for (final n in ['List', 'Uri', 'Map', 'Object', 'Error', 'Type'])
+            n: const ObjectSchema(properties: [], required: []),
+        },
+      );
+      final registry = buildNameRegistry(doc);
+      for (final n in ['List', 'Uri', 'Map', 'Object', 'Error', 'Type']) {
+        expect(registry.dartClassName(n), '${n}2');
+      }
+    });
 
     test('schemas named like generated classes are renamed', () {
       final doc = _makeDoc(

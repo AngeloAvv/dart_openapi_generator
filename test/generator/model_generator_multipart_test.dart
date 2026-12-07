@@ -76,9 +76,9 @@ void main() {
   group('ModelGenerator — binary properties of a multipart body', () {
     test('a binary property is a MultipartFile, imported from Dio', () {
       final src = _uploadModel('multipart/form-data');
-      expect(src, contains("import 'package:dio/dio.dart';"));
-      expect(src, contains('final MultipartFile file;'));
-      expect(src, contains("json['file'] as MultipartFile"));
+      expect(src, contains("import 'package:dio/dio.dart' as dio_;"));
+      expect(src, contains('final dio_.MultipartFile file;'));
+      expect(src, contains("json['file'] as dio_.MultipartFile"));
       // toJson() hands the file over untouched.
       expect(src, contains("'file': file,"));
     });
@@ -140,15 +140,15 @@ void main() {
 
     test('DocumentUpload has required and optional files', () {
       final src = files['models/document_upload.dart']!;
-      expect(src, contains('final MultipartFile file;'));
-      expect(src, contains('final MultipartFile? thumbnail;'));
+      expect(src, contains('final dio_.MultipartFile file;'));
+      expect(src, contains('final dio_.MultipartFile? thumbnail;'));
       expect(src, contains('final String title;'));
     });
 
     test('an allOf body merges an array of files', () {
       final src = files['models/attachments_upload.dart']!;
-      expect(src, contains('final List<MultipartFile> files;'));
-      expect(src, contains('.cast<MultipartFile>()'));
+      expect(src, contains('final List<dio_.MultipartFile> files;'));
+      expect(src, contains('.cast<dio_.MultipartFile>()'));
       expect(src, contains('final String owner;'));
     });
 
@@ -165,8 +165,8 @@ void main() {
       () async {
         final files = (await generateFixture('multipart_files_31.yaml')).files;
         final src = files['models/upload_avatar_request.dart']!;
-        expect(src, contains('final MultipartFile image;'));
-        expect(src, contains('final List<MultipartFile>? previews;'));
+        expect(src, contains('final dio_.MultipartFile image;'));
+        expect(src, contains('final List<dio_.MultipartFile>? previews;'));
         expect(src, contains('final String? signature;'));
         expect(src, contains('final String? caption;'));
       },

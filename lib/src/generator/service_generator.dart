@@ -10,6 +10,7 @@ import '../name_registry/name_registry.dart';
 import '../parser/operation_naming.dart';
 import 'code_builder_emitter.dart';
 import 'code_builder_helpers.dart';
+import 'dio_prefix.dart';
 import 'form_body.dart';
 import 'parameter_serialization.dart';
 
@@ -136,7 +137,7 @@ final class ServiceGenerator {
         for (final imp in dartImports.toList()..sort()) {
           lib.directives.add(Directive.import(imp));
         }
-        lib.directives.add(Directive.import('package:dio/dio.dart'));
+        lib.directives.add(dioImportDirective());
         for (final imp in imports) {
           lib.directives.add(Directive.import(imp));
         }
@@ -147,7 +148,7 @@ final class ServiceGenerator {
             c.fields.add(
               Field((f) {
                 f.name = '_dio';
-                f.type = refer('Dio');
+                f.type = refer(dioRef('Dio'));
                 f.modifier = FieldModifier.final$;
               }),
             );
@@ -397,7 +398,7 @@ final class ServiceGenerator {
         }
       }
       m.docs.add('///');
-      m.docs.add('/// Throws [DioException] on non-2xx response.');
+      m.docs.add('/// Throws [${dioRef('DioException')}] on non-2xx response.');
 
       m.name = methodName;
       m.returns = refer(returnType);
@@ -477,7 +478,7 @@ final class ServiceGenerator {
       m.optionalParameters.add(
         Parameter((p) {
           p.name = 'cancelToken';
-          p.type = refer('CancelToken?');
+          p.type = refer('${dioRef('CancelToken')}?');
           p.named = true;
         }),
       );
@@ -498,7 +499,7 @@ final class ServiceGenerator {
       m.optionalParameters.add(
         Parameter((p) {
           p.name = 'validateStatus';
-          p.type = refer('ValidateStatus?');
+          p.type = refer('${dioRef('ValidateStatus')}?');
           p.named = true;
         }),
       );
@@ -506,7 +507,7 @@ final class ServiceGenerator {
         m.optionalParameters.add(
           Parameter((p) {
             p.name = 'onSendProgress';
-            p.type = refer('ProgressCallback?');
+            p.type = refer('${dioRef('ProgressCallback')}?');
             p.named = true;
           }),
         );
@@ -515,7 +516,7 @@ final class ServiceGenerator {
         m.optionalParameters.add(
           Parameter((p) {
             p.name = 'onReceiveProgress';
-            p.type = refer('ProgressCallback?');
+            p.type = refer('${dioRef('ProgressCallback')}?');
             p.named = true;
           }),
         );
@@ -564,14 +565,16 @@ final class ServiceGenerator {
               '/// ${verb.toUpperCase()} ${op.path} (OpenAPI 3.2 additional operation)',
             );
             m.docs.add('///');
-            m.docs.add('/// Throws [DioException] on non-2xx response.');
+            m.docs.add(
+              '/// Throws [${dioRef('DioException')}] on non-2xx response.',
+            );
             m.name = methodName;
             m.returns = refer('Future<void>');
             m.modifier = MethodModifier.async;
             m.optionalParameters.addAll([
               Parameter((p) {
                 p.name = 'cancelToken';
-                p.type = refer('CancelToken?');
+                p.type = refer('${dioRef('CancelToken')}?');
                 p.named = true;
               }),
               Parameter((p) {
@@ -586,17 +589,17 @@ final class ServiceGenerator {
               }),
               Parameter((p) {
                 p.name = 'validateStatus';
-                p.type = refer('ValidateStatus?');
+                p.type = refer('${dioRef('ValidateStatus')}?');
                 p.named = true;
               }),
               Parameter((p) {
                 p.name = 'onSendProgress';
-                p.type = refer('ProgressCallback?');
+                p.type = refer('${dioRef('ProgressCallback')}?');
                 p.named = true;
               }),
               Parameter((p) {
                 p.name = 'onReceiveProgress';
-                p.type = refer('ProgressCallback?');
+                p.type = refer('${dioRef('ProgressCallback')}?');
                 p.named = true;
               }),
             ]);
@@ -606,7 +609,7 @@ final class ServiceGenerator {
                   .call(
                     [CodeExpression(Code(pathExpr))],
                     {
-                      'options': refer('Options').call([], {
+                      'options': refer(dioRef('Options')).call([], {
                         'method': literalString(verb.toUpperCase()),
                         'headers': refer('headers'),
                         'extra': _buildExtraExpr(
@@ -702,7 +705,9 @@ final class ServiceGenerator {
         '// NOTE: only 2xx responses are handled. Add error handling for: '
         '${op.responses.keys.where((k) => !k.startsWith('2') && k != 'default').join(', ')}',
       ),
-      Code('// Access error body via: (e as DioException).response?.data'),
+      Code(
+        '// Access error body via: (e as ${dioRef('DioException')}).response?.data',
+      ),
     ];
   }
 
@@ -766,9 +771,7 @@ final class ServiceGenerator {
             ..._queryStatement(p, entry)
           else
             ifStatement(
-              refer(
-                toMemberIdentifier(p.name),
-              ).notEqualTo(literalNull),
+              refer(toMemberIdentifier(p.name)).notEqualTo(literalNull),
               then: Block.of(_queryStatement(p, entry)),
             ),
     ];
@@ -821,8 +824,8 @@ final class ServiceGenerator {
         };
         return (
           value: refer(
-            'ListParam',
-          ).newInstance([items, refer('ListFormat').property(format)]),
+            dioRef('ListParam'),
+          ).newInstance([items, refer(dioRef('ListFormat')).property(format)]),
           spread: null,
         );
       case ParameterValueKind.object:
@@ -843,14 +846,14 @@ final class ServiceGenerator {
         }
         if (serialization.explode) return (value: null, spread: present);
         return (
-          value: refer('ListParam').newInstance([
+          value: refer(dioRef('ListParam')).newInstance([
             CodeExpression(
               Code(
                 '[for (final e in ${_emit(entries)}) '
                 'if (e.value != null) ...[e.key, e.value]]',
               ),
             ),
-            refer('ListFormat').property('csv'),
+            refer(dioRef('ListFormat')).property('csv'),
           ]),
           spread: null,
         );
@@ -969,8 +972,8 @@ final class ServiceGenerator {
       contentType: isGetLike ? null : body.contentType,
       security: op.security,
       responseType: switch (responseKind) {
-        _ResponseKind.text => refer('ResponseType').property('plain'),
-        _ResponseKind.bytes => refer('ResponseType').property('bytes'),
+        _ResponseKind.text => refer(dioRef('ResponseType')).property('plain'),
+        _ResponseKind.bytes => refer(dioRef('ResponseType')).property('bytes'),
         _ => null,
       },
     );
@@ -1098,7 +1101,7 @@ final class ServiceGenerator {
     Expression? contentType,
     Expression? responseType,
     List<SecurityRequirement> security = const [],
-  }) => refer('Options').call([], {
+  }) => refer(dioRef('Options')).call([], {
     if (needsMethodOption) 'method': literalString(method.toUpperCase()),
     if (contentType != null) 'contentType': contentType,
     if (responseType != null) 'responseType': responseType,
@@ -1341,10 +1344,10 @@ final class ServiceGenerator {
     final docs = [
       isMultipart
           ? '[body] is sent as `multipart/form-data`, encoded into a new '
-              '[FormData] on every call. A [FormData] can be sent only once: '
+              '[${dioRef('FormData')}] on every call. A [${dioRef('FormData')}] can be sent only once: '
               'an interceptor that sends this request again (a token refresh, '
               'a retry) has to send a copy, '
-              '`(options.data as FormData).clone()`, instead of the same '
+              '`(options.data as ${dioRef('FormData')}).clone()`, instead of the same '
               'instance.'
           : '[body] is sent as `application/x-www-form-urlencoded`.',
     ];
@@ -1363,7 +1366,7 @@ final class ServiceGenerator {
       contentType:
           isMultipart
               ? null
-              : refer('Headers').property('formUrlEncodedContentType'),
+              : refer(dioRef('Headers')).property('formUrlEncodedContentType'),
       docs: docs,
       warnings: warnings,
       needsJsonEncode: needsJsonEncode,
@@ -1418,7 +1421,7 @@ final class ServiceGenerator {
       if (contentType != null && isBinarySchema(p.schema)) {
         docs.add(
           'The spec expects the `${p.wireName}` file as `$contentType`: set '
-          'it as the `contentType` of its [MultipartFile].',
+          'it as the `contentType` of its [${dioRef('MultipartFile')}].',
         );
       }
     }
@@ -1428,7 +1431,7 @@ final class ServiceGenerator {
       final adds = encoder.multipartStatements(properties);
       return plan(
         statements: [
-          'final formData = FormData();',
+          'final formData = ${dioRef('FormData')}();',
           if (required)
             ...adds
           else if (adds.isNotEmpty) ...[
@@ -1455,7 +1458,7 @@ final class ServiceGenerator {
       for (final MapEntry(:key, :value) in listFormats.entries) ...[
         'if (formFields[${dartStringLiteral(key)}] '
             'case final List<dynamic> value) {',
-        'formFields[${dartStringLiteral(key)}] = ListParam(value, $value);',
+        'formFields[${dartStringLiteral(key)}] = ${dioRef('ListParam')}(value, $value);',
         '}',
       ],
     ];
@@ -1488,8 +1491,8 @@ final class ServiceGenerator {
     return CodeExpression(
       Code(
         required
-            ? 'FormData.fromMap($map)'
-            : 'body == null ? null : FormData.fromMap($map)',
+            ? '${dioRef('FormData')}.fromMap($map)'
+            : 'body == null ? null : ${dioRef('FormData')}.fromMap($map)',
       ),
     );
   }
