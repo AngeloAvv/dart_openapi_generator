@@ -69,14 +69,24 @@ final class EnumSchema extends SchemaObject {
   });
 }
 
-/// An OpenAPI primitive schema: `string`, `integer`, `number`, or `boolean`.
+/// [PrimitiveSchema.primitiveType] of a value that is an integer or a number.
+///
+/// Not an OpenAPI type: the parser gives it to the union of `integer` and
+/// `number` (`anyOf: [{type: integer}, {type: number}]`, the same with
+/// `oneOf`, or `type: [integer, number]`), which is what Pydantic and FastAPI
+/// emit for `int | float`. Dart has that union built in: `num`.
+const numericPrimitiveType = 'integer|number';
+
+/// An OpenAPI primitive schema: `string`, `integer`, `number`, or `boolean`,
+/// or the union of `integer` and `number` ([numericPrimitiveType]).
 ///
 /// [format] captures `format: date-time`, `format: int64`, etc. May be null.
 /// [contentMediaType] and [contentEncoding] are the OpenAPI 3.1 keywords
 /// describing string content (`contentMediaType: image/png`).
 @immutable
 final class PrimitiveSchema extends SchemaObject {
-  final String primitiveType; // 'string' | 'integer' | 'number' | 'boolean'
+  /// 'string' | 'integer' | 'number' | 'boolean' | [numericPrimitiveType]
+  final String primitiveType;
   final String? format;
   final String? contentMediaType;
   final String? contentEncoding;

@@ -265,6 +265,7 @@ String _typeSuffix(SchemaObject schema, int index) {
       'string' => schema.format == 'date-time' ? 'DateTime' : 'String',
       'integer' => 'Int',
       'number' => 'Double',
+      numericPrimitiveType => 'Num',
       'boolean' => 'Bool',
       _ => 'Variant$index',
     },

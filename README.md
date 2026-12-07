@@ -158,7 +158,7 @@ final class User {
 | `enum` | Dart `enum` with `static Name fromJson(T v)` and `T toJson()` methods |
 | `allOf` | Flat-merged `final class` (properties from all `object` members combined, through any depth of inheritance) |
 | `oneOf` | `sealed class` parent; each `$ref` branch stays a standalone class that `implements` it, declared in the same file as the parent. With a `discriminator`, `fromJson` dispatches via switch expression; without one, it tries each variant in turn |
-| `anyOf` | Same as `oneOf`. `{type: 'null'}` branches make the result nullable, so `anyOf: [{$ref: Foo}, {type: 'null'}]` is a nullable `Foo` |
+| `anyOf` | Same as `oneOf`. `{type: 'null'}` branches make the result nullable, so `anyOf: [{$ref: Foo}, {type: 'null'}]` is a nullable `Foo`. A union of `integer` and `number` (`int \| float`) is a `num` |
 | `additionalProperties` | `Map<String, V>` field named `additionalProperties` |
 
 ## Generated service classes

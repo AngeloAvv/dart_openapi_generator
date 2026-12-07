@@ -339,7 +339,7 @@ Every generated multipart method states this in its dartdoc.
 | `oneOf` with `discriminator` | Supported; an unrecognised value throws, or becomes `Unknown<Name>` when [lenient](/generated-code#unknown-variants) |
 | `oneOf` without `discriminator` | Supported; `fromJson` tries each variant, most specific first |
 | `oneOf` branch that is a `$ref` | Reused as a standalone class implementing the wrapper (see [Generated Code](/generated-code)) |
-| `anyOf` | Supported; generated like `oneOf`. `{type: 'null'}` branches make the result nullable (`anyOf: [{$ref: Foo}, {type: 'null'}]` → `Foo?`) |
+| `anyOf` | Supported; generated like `oneOf`. `{type: 'null'}` branches make the result nullable (`anyOf: [{$ref: Foo}, {type: 'null'}]` → `Foo?`); `integer` and `number` together → `num` |
 | Same-document `$ref` (`#/components/schemas/…`) | Supported |
 | Same-document `$ref` to a parameter, request body, response or path item (`#/components/parameters/…`, `requestBodies`, `responses`, `pathItems`, or any local pointer, array indices included) | Supported, including chains of references. A path item `$ref` may sit next to local fields: the result is the referenced item plus the local fields it does not define, and on a conflicting field (an operation, `parameters`, …) the local one wins as a whole |
 | External `$ref` (URL or file path) | Not supported |

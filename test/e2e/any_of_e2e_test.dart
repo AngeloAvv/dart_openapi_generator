@@ -115,4 +115,38 @@ void main() {
   test('an array response of anyOf [\$ref, null] items keeps null items', () {
     expect(results['devices'], ['a', null]);
   });
+
+  test('int | float decodes to num, keeping ints and doubles apart', () {
+    final ints = results['measurementInts'] as Map;
+    expect(ints['value'], '1:int');
+    expect(ints['samples'], ['2:int', '2.5:double']);
+    expect(ints['typeArray'], '3');
+    expect(ints['score'], '4');
+    final doubles = results['measurementDoubles'] as Map;
+    expect(doubles['value'], '1.5:double');
+    expect(doubles['typeArray'], '3.5');
+    expect(doubles['score'], '4.5');
+    final nulls = results['measurementNulls'] as Map;
+    expect(nulls['value'], 'null:Null');
+    expect(nulls['score'], 'null');
+  });
+
+  test('int | float round-trips through toJson unchanged', () {
+    expect((results['measurementInts'] as Map)['toJson'], {
+      'value': 1,
+      'samples': [2, 2.5],
+      'typeArray': 3,
+      'score': 4,
+      'source': 5,
+    });
+  });
+
+  test(
+    'a property of a union with a non-object branch decodes every branch',
+    () {
+      expect((results['measurementInts'] as Map)['source'], 'int:5');
+      expect((results['measurementDoubles'] as Map)['source'], 'device:d');
+      expect((results['measurementNulls'] as Map)['source'], 'null');
+    },
+  );
 }

@@ -158,9 +158,12 @@ final class SchemaParser {
       return _parseObject(raw, jsonPointer, name, isNullable, owner);
     }
 
-    // 9. Primitive types
+    // 9. Primitive types (and `type: [integer, number]`, see
+    // _normalizeTypeArray)
     const primitives = {'string', 'integer', 'number', 'boolean'};
-    if (effectiveType != null && primitives.contains(effectiveType)) {
+    if (effectiveType != null &&
+        (primitives.contains(effectiveType) ||
+            (type is List && effectiveType == numericPrimitiveType))) {
       return PrimitiveSchema(
         name: name,
         description: raw['description'] as String?,
@@ -390,6 +393,18 @@ final class SchemaParser {
       );
     }
 
+    // `int | float`: a union of `integer` and `number` branches is a `num`,
+    // whichever keyword spells it. Dart has the union built in, so it needs no
+    // sealed wrapper (see [numericPrimitiveType]).
+    if (raw['discriminator'] == null && _isIntegerOrNumber(variants)) {
+      return PrimitiveSchema(
+        name: name,
+        description: raw['description'] as String?,
+        primitiveType: numericPrimitiveType,
+        isNullable: isNullable || variants.any((v) => v.isNullable),
+      );
+    }
+
     // Discriminator (optional)
     final discriminatorMap = raw['discriminator'] as Map?;
     String? discriminatorPropertyName;
@@ -457,6 +472,18 @@ final class SchemaParser {
         if (_constraintKeywords.contains(e.key) && e.value != null)
           e.key as String: e.value as Object,
     };
+  }
+
+  /// Whether [variants] are primitives that are each an `integer` or a
+  /// `number` (or both), with both present.
+  bool _isIntegerOrNumber(List<SchemaObject> variants) {
+    final types = <String>{};
+    for (final v in variants) {
+      if (v is! PrimitiveSchema) return false;
+      types.add(v.primitiveType);
+    }
+    return types.contains(numericPrimitiveType) ||
+        _numericTypeOf(types.toList()) != null;
   }
 
   /// The schema a single-branch union collapses to: [branch], carrying the
@@ -779,16 +806,28 @@ final class SchemaParser {
       );
     }
 
+    final nonNullTypes = typeArray.where((t) => t != 'null').toList();
+    final numeric = _numericTypeOf(nonNullTypes);
+    if (numeric != null) return (numeric, hasTypeNull);
+
     if (!hasTypeNull) {
       // Type array without null (unusual but valid) — use first type
       return (typeArray.isNotEmpty ? typeArray.first as String? : null, false);
     }
 
-    final nonNullTypes = typeArray.where((t) => t != 'null').toList();
     final effective =
         nonNullTypes.length == 1
             ? nonNullTypes.first as String?
             : (nonNullTypes.isEmpty ? null : 'object');
     return (effective, true);
+  }
+
+  /// [numericPrimitiveType] when [types] (a type array without `null`) is
+  /// `integer` and `number`, in either order; null otherwise.
+  String? _numericTypeOf(List<dynamic> types) {
+    final set = types.toSet();
+    return set.length == 2 && set.containsAll(['integer', 'number'])
+        ? numericPrimitiveType
+        : null;
   }
 }

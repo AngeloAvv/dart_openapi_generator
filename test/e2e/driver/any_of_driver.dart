@@ -79,12 +79,56 @@ Future<void> main(List<String> args, SendPort port) async {
       'attic': null,
     },
   });
+  Map<String, Object?> measurement(Map<String, Object?> json) {
+    final m = Measurement.fromJson(json);
+    // Typed locals: the test only compiles if these are the generated types.
+    final num? value = m.value;
+    final List<num> samples = m.samples;
+    final num? typeArray = m.typeArray;
+    final Score? score = m.score;
+    final IntOrDevice? source = m.source;
+    return {
+      'value': '$value:${value.runtimeType}',
+      'samples': samples.map((s) => '$s:${s.runtimeType}').toList(),
+      'typeArray': '$typeArray',
+      'score': '$score',
+      'source': switch (source) {
+        IntOrDeviceInt(:final value) => 'int:$value',
+        // A `$ref` branch is the component itself, implementing the union.
+        Device(:final serial) => 'device:$serial',
+        null => 'null',
+      },
+      'toJson': m.toJson(),
+    };
+  }
+
   final Reading? found = await api.getReading(1);
   final Reading? deleted = await api.getReading(2);
   final List<Device?> devices = await api.listDevices();
   final Device? primary = await api.getPrimaryDevice();
 
   port.send({
+    'measurementInts': measurement({
+      'value': 1,
+      'samples': [2, 2.5],
+      'typeArray': 3,
+      'score': 4,
+      'source': 5,
+    }),
+    'measurementDoubles': measurement({
+      'value': 1.5,
+      'samples': <Object>[],
+      'typeArray': 3.5,
+      'score': 4.5,
+      'source': {'serial': 'd'},
+    }),
+    'measurementNulls': measurement({
+      'value': null,
+      'samples': <Object>[],
+      'typeArray': null,
+      'score': null,
+      'source': null,
+    }),
     'slots': pairing.slots.map((d) => d?.serial).toList(),
     'labels': pairing.labels,
     'backup': pairing.backup?.serial,

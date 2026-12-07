@@ -5,6 +5,8 @@
 #   - anyOf: [list<A>, list<B>]        → union response body
 #   - anyOf: [{$ref}, {type: null}] as array items, a map value, a response
 #     body, array items of a response, and a named component
+#   - anyOf: [{type: integer}, {type: number}] → num (int | float)
+#   - a property referencing a named union with a non-object branch
 openapi: "3.1.0"
 info:
   title: "anyOf Fixture"
@@ -92,6 +94,37 @@ components:
         backup:
           $ref: "#/components/schemas/MaybeDevice"
       required: [slots, labels, backup]
+    Score:
+      anyOf:
+        - type: integer
+        - type: number
+        - type: "null"
+    IntOrDevice:
+      anyOf:
+        - type: integer
+        - $ref: "#/components/schemas/Device"
+        - type: "null"
+    Measurement:
+      type: object
+      properties:
+        value:
+          anyOf:
+            - type: integer
+            - type: number
+            - type: "null"
+        samples:
+          type: array
+          items:
+            anyOf:
+              - type: number
+              - type: integer
+        typeArray:
+          type: [integer, number, "null"]
+        score:
+          $ref: "#/components/schemas/Score"
+        source:
+          $ref: "#/components/schemas/IntOrDevice"
+      required: [value, samples, typeArray, score, source]
     Rooms:
       type: object
       properties:

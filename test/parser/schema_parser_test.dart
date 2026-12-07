@@ -658,6 +658,111 @@ void main() {
         expect(items.isNullable, isTrue);
       });
 
+      group('integer | number → num', () {
+        test('anyOf [integer, number, null] → nullable num', () {
+          final result = _makeParser().parse({
+            'anyOf': [
+              {'type': 'integer'},
+              {'type': 'number'},
+              {'type': 'null'},
+            ],
+            'description': 'int | float',
+          }, '#');
+          expect(result, isA<PrimitiveSchema>());
+          final s = result as PrimitiveSchema;
+          expect(s.primitiveType, numericPrimitiveType);
+          expect(s.isNullable, isTrue);
+          expect(s.description, 'int | float');
+        });
+
+        test('oneOf [integer, number] → num', () {
+          final result = _makeParser().parse({
+            'oneOf': [
+              {'type': 'integer'},
+              {'type': 'number'},
+            ],
+          }, '#');
+          expect(
+            (result as PrimitiveSchema).primitiveType,
+            numericPrimitiveType,
+          );
+        });
+
+        test('order does not matter and nullability is optional', () {
+          final result = _makeParser().parse({
+            'anyOf': [
+              {'type': 'number'},
+              {'type': 'integer'},
+            ],
+          }, '#');
+          expect(
+            (result as PrimitiveSchema).primitiveType,
+            numericPrimitiveType,
+          );
+          expect(result.isNullable, isFalse);
+        });
+
+        test('a named component is a named num', () {
+          final result = _makeParser().parse(
+            {
+              'anyOf': [
+                {'type': 'integer'},
+                {'type': 'number'},
+                {'type': 'null'},
+              ],
+            },
+            '#/components/schemas/Score',
+            name: 'Score',
+          );
+          expect(result, isA<PrimitiveSchema>());
+          expect(result.name, 'Score');
+          expect(result.isNullable, isTrue);
+        });
+
+        test('type: [integer, number, null] → nullable num', () {
+          final result = _makeParser().parse({
+            'type': ['integer', 'number', 'null'],
+          }, '#');
+          expect(
+            (result as PrimitiveSchema).primitiveType,
+            numericPrimitiveType,
+          );
+          expect(result.isNullable, isTrue);
+        });
+
+        test('type: [number, integer] → num', () {
+          final result = _makeParser().parse({
+            'type': ['number', 'integer'],
+          }, '#');
+          expect(
+            (result as PrimitiveSchema).primitiveType,
+            numericPrimitiveType,
+          );
+          expect(result.isNullable, isFalse);
+        });
+
+        test('another branch keeps the union', () {
+          final result = _makeParser().parse({
+            'anyOf': [
+              {'type': 'integer'},
+              {'type': 'number'},
+              {'type': 'string'},
+            ],
+          }, '#');
+          expect(result, isA<OneOfSchema>());
+        });
+
+        test('integer alone or number alone is not a num', () {
+          final result = _makeParser().parse({
+            'anyOf': [
+              {'type': 'integer'},
+              {'type': 'integer', 'format': 'int64'},
+            ],
+          }, '#');
+          expect(result, isA<OneOfSchema>());
+        });
+      });
+
       test('a oneOf is not marked as anyOf', () {
         final result = _makeParser().parse({
           'oneOf': [
