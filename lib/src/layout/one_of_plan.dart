@@ -255,14 +255,19 @@ bool _isClassShaped(SchemaObject schema) =>
     schema is ObjectSchema || schema is AllOfSchema || schema is OneOfSchema;
 
 /// Name fragment appended to the wrapper name for a value-held branch:
-/// `String`, `Int`, `Double`, `Bool`, `DateTime`, `<Item>List`, or the
+/// `String`, `Int`, `Double`, `Bool`, `DateTime`, `Date`, `Uri`, `<Item>List`, or the
 /// component's own name when the branch is a named `$ref`.
 String _typeSuffix(SchemaObject schema, int index) {
   if (schema.name != null) return schema.name!;
   return switch (schema) {
     ArraySchema() => '${_typeSuffix(schema.items, index)}List',
     PrimitiveSchema() => switch (schema.primitiveType) {
-      'string' => schema.format == 'date-time' ? 'DateTime' : 'String',
+      'string' => switch (schema.format) {
+        'date-time' => 'DateTime',
+        'date' => 'Date',
+        'uri' || 'uri-reference' => 'Uri',
+        _ => 'String',
+      },
       'integer' => 'Int',
       'number' => 'Double',
       'boolean' => 'Bool',

@@ -69,6 +69,7 @@ All parameters are set in the `options:` block of your `build.yaml` (see [Setup]
 | `output_dir` | `String` | required | Directory for generated files, relative to package root. The barrel file is named after this path's last segment — see [Generated output structure](#generated-output-structure). |
 | `client_name` | `String` | `'ApiClient'` | Name of the generated aggregator class |
 | `date_time_converter` | `String` | `'iso8601'` | `'iso8601'` → ISO 8601 strings; `'timestamp'` → milliseconds since epoch |
+| `date_type` | `String` | `'date_time'` | Dart type of `format: date`. `'date_time'` → a `DateTime` at UTC midnight, written as `yyyy-MM-dd`; `'string'` → a `String`. `date_time_converter` only applies to `date-time` |
 | `model_class_modifier` | `String` | `'final'` | Class modifier on generated models. `'none'` drops it so models can be mocked — see [Testing](https://docs.page/angeloavv/dart_openapi_generator/advanced#testing) |
 | `unknown_discriminator` | `String` | `'strict'` | What `fromJson` does with a discriminator value the `oneOf` has no variant for. `'strict'` throws an `ArgumentError`; `'lenient'` returns the union's generated `Unknown<Name>` variant, which keeps the raw payload — see [Unknown variants](https://docs.page/angeloavv/dart_openapi_generator/generated-code#unknown-variants) |
 | `lenient_unions` | `List<String>` | `[]` | Schema names of the `oneOf` unions that are lenient, even when `unknown_discriminator` is `'strict'`. A name that is not a `oneOf` with a `discriminator` fails the build |
@@ -274,7 +275,7 @@ final client = MyApiClient(
 | Spec sources | Local file only — no remote/HTTPS spec URLs |
 | `$ref` | Same-file `$ref` only: schemas, parameters, request bodies, responses and path items (`components/pathItems`, or any local pointer), chains included |
 | Primitive types | `string`, `integer`, `number`, `boolean` |
-| Formats | `date-time` → `DateTime` (via `date_time_converter`); in a `multipart/form-data` body, `binary` (3.0) and `contentMediaType` (3.1) → `MultipartFile`; all other formats ignored |
+| Formats | `date-time` → `DateTime` (via `date_time_converter`); `date` → `DateTime` at UTC midnight, or `String` with `date_type: string`; `uri` and `uri-reference` → `Uri`; in a `multipart/form-data` body, `binary` (3.0) and `contentMediaType` (3.1) → `MultipartFile`; all other formats ignored |
 | `type: null` | Parsed as `NullSchema`; top-level null schemas produce no file |
 | `nullable: true` (3.0) | Supported |
 | `type: [T, 'null']` (3.1) | Supported |

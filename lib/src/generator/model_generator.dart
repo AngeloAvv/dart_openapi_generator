@@ -1,6 +1,7 @@
 import 'package:code_builder/code_builder.dart';
 
 import '../date_time_converter.dart';
+import '../date_type.dart';
 import '../layout/model_layout.dart';
 import '../layout/one_of_plan.dart';
 import '../model/openapi_parse_exception.dart';
@@ -12,6 +13,7 @@ import '../name_registry/name_registry.dart';
 import '../parser/operation_naming.dart';
 import 'code_builder_emitter.dart';
 import 'code_builder_helpers.dart';
+import 'wire_format.dart';
 
 /// Converts a [SpecDocument]'s schemas into a map of filename → Dart source.
 ///
@@ -28,6 +30,7 @@ import 'code_builder_helpers.dart';
 final class ModelGenerator {
   final NameRegistry _registry;
   final DateTimeConverter _dateTimeConverter;
+  final DateType _dateType;
   final ModelClassModifier _modelClassModifier;
 
   /// Optional warning sink for enum value sanitization and other advisory
@@ -42,9 +45,11 @@ final class ModelGenerator {
     this._registry,
     this._layout,
     this._dateTimeConverter, {
+    DateType dateType = DateType.dateTime,
     ModelClassModifier modelClassModifier = ModelClassModifier.final$,
     this.onWarning,
-  }) : _modelClassModifier = modelClassModifier;
+  }) : _dateType = dateType,
+       _modelClassModifier = modelClassModifier;
 
   ClassModifier? get _classModifier => switch (_modelClassModifier) {
     ModelClassModifier.final$ => ClassModifier.final$,
@@ -499,8 +504,11 @@ final class ModelGenerator {
     final entryLines = props
         .map((p) {
           if (p.specName == r'$additionalProperties') {
+            final valueJson = _formatToJson(p.schema, 'v');
             if (p.schema != null && _isGeneratedType(p.schema!)) {
               return "  if (${p.fieldName}.isNotEmpty) 'additionalProperties': ${p.fieldName}.map((k, v) => MapEntry(k, v.toJson())),";
+            } else if (valueJson != null) {
+              return "  if (${p.fieldName}.isNotEmpty) 'additionalProperties': ${p.fieldName}.map((k, v) => MapEntry(k, $valueJson)),";
             } else {
               return "  if (${p.fieldName}.isNotEmpty) 'additionalProperties': ${p.fieldName},";
             }
@@ -1195,11 +1203,8 @@ final class ModelGenerator {
       cyclicTargetSpecName: null,
       isEnumType: schema is EnumSchema,
       isPrimitive: schema is PrimitiveSchema,
-      isDateTime: schema is PrimitiveSchema && schema.format == 'date-time',
-      dateTimeIsTimestamp:
-          schema is PrimitiveSchema &&
-          schema.format == 'date-time' &&
-          _dateTimeConverter == DateTimeConverter.timestamp,
+      isDateTime: _isDateTimeSchema(schema),
+      dateTimeIsTimestamp: _isDateTimeSchema(schema) && _isTimestamp(schema),
       isListOfGenerated:
           isListType && schema is ArraySchema && _isGeneratedType(schema.items),
       isMapOfGenerated: false,
@@ -1354,11 +1359,8 @@ final class ModelGenerator {
           dartType.startsWith('Map<') || dartType == 'Map<String, dynamic>';
       final isEnumType = prop.schema is EnumSchema;
       final isPrimitive = prop.schema is PrimitiveSchema;
-      final isDateTime =
-          prop.schema is PrimitiveSchema &&
-          (prop.schema as PrimitiveSchema).format == 'date-time';
-      final dateTimeIsTimestamp =
-          isDateTime && _dateTimeConverter == DateTimeConverter.timestamp;
+      final isDateTime = _isDateTimeSchema(prop.schema);
+      final dateTimeIsTimestamp = isDateTime && _isTimestamp(prop.schema);
       final isListOfGenerated =
           isListType &&
           prop.schema is ArraySchema &&
@@ -1437,7 +1439,8 @@ final class ModelGenerator {
   }
 
   String _primitiveType(String primitiveType, String? format) {
-    if (primitiveType == 'string' && format == 'date-time') return 'DateTime';
+    final wire = WireFormat.fromFormat(primitiveType, format, _dateType);
+    if (wire != null) return wire.dartType;
     return switch (primitiveType) {
       'string' => 'String',
       'integer' => 'int',
@@ -1544,13 +1547,31 @@ final class ModelGenerator {
           ? '($access as num).toDouble()'
           : '$access as ${_enumWireType(schema)}';
 
-  String _primitiveFromJson(PrimitiveSchema schema, String jsonAccess) {
-    if (schema.primitiveType == 'string' && schema.format == 'date-time') {
-      if (_dateTimeConverter == DateTimeConverter.timestamp) {
-        return 'DateTime.fromMillisecondsSinceEpoch($jsonAccess as int)';
-      }
-      return 'DateTime.parse($jsonAccess as String)';
+  /// Whether [schema] is a string whose Dart type is a `DateTime`.
+  bool _isDateTimeSchema(SchemaObject? schema) =>
+      WireFormat.of(schema, _dateType)?.dartType == 'DateTime';
+
+  /// Whether [schema] is a `date-time` written as epoch milliseconds (a `date`
+  /// is never: the `date_time_converter` only applies to `date-time`).
+  bool _isTimestamp(SchemaObject? schema) =>
+      WireFormat.of(schema, _dateType) == WireFormat.dateTime &&
+      _dateTimeConverter == DateTimeConverter.timestamp;
+
+  /// The expression decoding [access] when [schema] is a string with a format
+  /// that has its own Dart type, or null.
+  String? _formatFromJson(PrimitiveSchema schema, String access) {
+    final wire = WireFormat.of(schema, _dateType);
+    if (wire == WireFormat.dateTime) {
+      return _dateTimeConverter == DateTimeConverter.timestamp
+          ? 'DateTime.fromMillisecondsSinceEpoch($access as int)'
+          : 'DateTime.parse($access as String)';
     }
+    return wire?.decode(access);
+  }
+
+  String _primitiveFromJson(PrimitiveSchema schema, String jsonAccess) {
+    final wire = _formatFromJson(schema, jsonAccess);
+    if (wire != null) return wire;
     return switch (schema.primitiveType) {
       'string' => '$jsonAccess as String',
       'integer' => '$jsonAccess as int',
@@ -1616,12 +1637,8 @@ final class ModelGenerator {
   }
 
   String _primitiveFromJsonVar(PrimitiveSchema schema, String varName) {
-    if (schema.primitiveType == 'string' && schema.format == 'date-time') {
-      if (_dateTimeConverter == DateTimeConverter.timestamp) {
-        return 'DateTime.fromMillisecondsSinceEpoch($varName as int)';
-      }
-      return 'DateTime.parse($varName as String)';
-    }
+    final wire = _formatFromJson(schema, varName);
+    if (wire != null) return wire;
     return switch (schema.primitiveType) {
       'string' => '$varName as String',
       'integer' => '$varName as int',
@@ -1703,15 +1720,21 @@ final class ModelGenerator {
     String fieldName,
     bool isNullable,
   ) {
-    if (schema.primitiveType == 'string' && schema.format == 'date-time') {
-      final access = isNullable ? '$fieldName!' : fieldName;
-      if (_dateTimeConverter == DateTimeConverter.timestamp) {
-        return '$access.millisecondsSinceEpoch';
-      }
-      return '$access.toIso8601String()';
-    }
+    final wire = _formatToJson(schema, isNullable ? '$fieldName!' : fieldName);
     // Primitives serialize natively
-    return fieldName;
+    return wire ?? fieldName;
+  }
+
+  /// The expression encoding the non-null [access] when [schema] is a string
+  /// with a format that has its own Dart type, or null.
+  String? _formatToJson(SchemaObject? schema, String access) {
+    final wire = WireFormat.of(schema, _dateType);
+    if (wire == WireFormat.dateTime) {
+      return _dateTimeConverter == DateTimeConverter.timestamp
+          ? '$access.millisecondsSinceEpoch'
+          : '$access.toIso8601String()';
+    }
+    return wire?.encode(access);
   }
 
   String _arrayToJsonExpr(
@@ -1723,15 +1746,8 @@ final class ModelGenerator {
     if (_isGeneratedType(schema.items)) {
       return '$access.map((e) => e.toJson()).toList()';
     }
-    if (schema.items is PrimitiveSchema) {
-      final prim = schema.items as PrimitiveSchema;
-      if (prim.primitiveType == 'string' && prim.format == 'date-time') {
-        if (_dateTimeConverter == DateTimeConverter.timestamp) {
-          return '$access.map((e) => e.millisecondsSinceEpoch).toList()';
-        }
-        return '$access.map((e) => e.toIso8601String()).toList()';
-      }
-    }
+    final item = _formatToJson(schema.items, 'e');
+    if (item != null) return '$access.map((e) => $item).toList()';
     // Primitive arrays: JSON serializable natively
     return fieldName;
   }

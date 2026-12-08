@@ -1,6 +1,7 @@
 import 'package:build/build.dart';
 
 import 'date_time_converter.dart';
+import 'date_type.dart';
 import 'model_class_modifier.dart';
 import 'unknown_discriminator.dart';
 
@@ -13,6 +14,9 @@ final class GeneratorConfig {
   final String outputDir;
   final String clientName;
   final DateTimeConverter dateTimeConverter;
+
+  /// Dart type of `format: date`; `date-time` is [dateTimeConverter]'s.
+  final DateType dateType;
   final ModelClassModifier modelClassModifier;
 
   /// Applies to every `oneOf` with a `discriminator`; see [lenientUnions] to
@@ -30,6 +34,7 @@ final class GeneratorConfig {
     required this.outputDir,
     required this.clientName,
     required this.dateTimeConverter,
+    this.dateType = DateType.dateTime,
     required this.modelClassModifier,
     required this.debugLogging,
     this.unknownDiscriminator = UnknownDiscriminator.strict,
@@ -67,6 +72,7 @@ final class GeneratorConfig {
       outputDir: outputDir,
       clientName: (config['client_name'] as String?) ?? 'ApiClient',
       dateTimeConverter: _readDateTimeConverter(config['date_time_converter']),
+      dateType: _readDateType(config['date_type']),
       modelClassModifier: _readModelClassModifier(
         config['model_class_modifier'],
       ),
@@ -95,6 +101,30 @@ final class GeneratorConfig {
         'Expected one of: ${DateTimeConverter.values.map((v) => v.name).join(', ')}',
       );
     }
+  }
+
+  static const _dateTypeNames = <String, DateType>{
+    'date_time': DateType.dateTime,
+    'string': DateType.string,
+  };
+
+  static DateType _readDateType(Object? raw) {
+    if (raw == null) return DateType.dateTime;
+    final valid = _dateTypeNames.keys.join(', ');
+    if (raw is! String) {
+      throw ArgumentError(
+        'dart_openapi_generator: "date_type" must be a string '
+        '(one of $valid), got: $raw',
+      );
+    }
+    final value = _dateTypeNames[raw];
+    if (value == null) {
+      throw ArgumentError(
+        'dart_openapi_generator: unknown "date_type" value "$raw". '
+        'Expected one of: $valid',
+      );
+    }
+    return value;
   }
 
   static const _modelClassModifierNames = <String, ModelClassModifier>{

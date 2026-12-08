@@ -2,6 +2,7 @@ import 'dart:isolate';
 
 import 'package:dart_openapi_generator/src/builder/open_api_builder.dart';
 import 'package:dart_openapi_generator/src/date_time_converter.dart';
+import 'package:dart_openapi_generator/src/date_type.dart';
 import 'package:dart_openapi_generator/src/generator_config.dart';
 import 'package:dart_openapi_generator/src/model_class_modifier.dart';
 import 'package:dart_openapi_generator/src/unknown_discriminator.dart';
@@ -25,6 +26,7 @@ Future<({Map<String, String> files, List<String> warnings})> generateFixture(
   String name, {
   String clientName = 'ApiClient',
   DateTimeConverter dateTimeConverter = DateTimeConverter.iso8601,
+  DateType dateType = DateType.dateTime,
   ModelClassModifier modelClassModifier = ModelClassModifier.final$,
   UnknownDiscriminator unknownDiscriminator = UnknownDiscriminator.strict,
   List<String> lenientUnions = const [],
@@ -34,6 +36,7 @@ Future<({Map<String, String> files, List<String> warnings})> generateFixture(
     outputDir: 'lib/generated',
     clientName: clientName,
     dateTimeConverter: dateTimeConverter,
+    dateType: dateType,
     modelClassModifier: modelClassModifier,
     unknownDiscriminator: unknownDiscriminator,
     lenientUnions: lenientUnions,

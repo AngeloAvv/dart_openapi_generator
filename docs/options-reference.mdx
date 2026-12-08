@@ -45,6 +45,11 @@ targets:
   `'timestamp'`. See [DateTimeConverter](#date_time_converter-1) below.
 </Property>
 
+<Property name="date_type" type="String">
+  Dart type of `string` + `format: date` schema fields — `'date_time'` (default) or `'string'`. See
+  [date_type](#date_type-1) below.
+</Property>
+
 <Property name="model_class_modifier" type="String">
   Class modifier applied to generated model classes — `'final'` (default) or `'none'`. Set it to
   `'none'` if you need to create test doubles for generated models. See
@@ -86,6 +91,38 @@ targets:
           output_dir: "lib/generated"
           date_time_converter: "timestamp"
 ```
+
+## date_type
+
+Controls the Dart type of `string` fields with `format: date` (a calendar date, `2024-03-09`).
+`date_time_converter` does not apply to them: it is for `format: date-time` only.
+
+| Value | Dart type | `fromJson` | `toJson` |
+|-------|-----------|------------|----------|
+| `date_time` (default) | `DateTime`, at UTC midnight | `DateTime.parse(json['field'] as String + 'T00:00:00Z')` | `instance.field.toIso8601String().substring(0, 10)` (`yyyy-MM-dd`) |
+| `string` | `String` | `json['field'] as String` | the string as it is |
+
+Use `string` when a date must not travel through a time zone: a `DateTime` in a local time zone
+compares and formats differently from the date the server sent. With `date_time`, build the value
+with `DateTime.utc(2024, 3, 9)`; the date written is the one of the `DateTime` as it is, with no
+time-zone conversion.
+
+The setting applies to properties, array items, `additionalProperties` values, path and query
+parameters and `multipart/form-data` fields.
+
+```yaml title="build.yaml"
+targets:
+  $default:
+    builders:
+      dart_openapi_generator:
+        options:
+          input_spec: "openapi/api.yaml"
+          output_dir: "lib/generated"
+          date_type: "string"
+```
+
+`format: uri` and `format: uri-reference` are always a `Uri`, parsed with `Uri.parse` and written
+with `toString()`. There is no option for them.
 
 ## model_class_modifier
 
