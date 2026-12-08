@@ -1,4 +1,5 @@
 import '../layout/one_of_plan.dart';
+import '../model/all_of_flattening.dart';
 import '../model/openapi_parse_exception.dart';
 import '../model/schema_object.dart';
 import '../model/spec_document.dart';
@@ -163,19 +164,15 @@ NameRegistry buildNameRegistry(SpecDocument document, {OneOfPlan? oneOfPlan}) {
       // allOf: register all member ObjectSchema properties under the allOf schema name.
       // _emitAllOfClass creates a synthetic ObjectSchema with specName = schemaName,
       // so field lookups will be '$schemaName/$propName'.
-      for (final member in schema.schemas) {
-        if (member is ObjectSchema) {
-          for (final prop in member.properties) {
-            final key = '$schemaName/${prop.specName}';
-            fieldSpecNames.putIfAbsent(
-              key,
-              () => (
-                prop.specName,
-                '#/components/schemas/$schemaName/allOf/properties/${prop.specName}',
-              ),
-            );
-          }
-        }
+      for (final prop in flattenAllOf(schema).properties.values) {
+        final key = '$schemaName/${prop.specName}';
+        fieldSpecNames.putIfAbsent(
+          key,
+          () => (
+            prop.specName,
+            '#/components/schemas/$schemaName/allOf/properties/${prop.specName}',
+          ),
+        );
       }
     } else if (schema is OneOfSchema) {
       // Register field names for embedded variant ObjectSchemas so that

@@ -249,6 +249,12 @@ For an OpenAPI `allOf` schema, the generator merges all `object` members into a 
 the first occurrence (a warning is emitted when types conflict), and `required` lists are
 unioned. The resulting class has the same structure as a plain object class.
 
+A member that is itself an `allOf` (a `$ref` to a parent that extends another schema) is
+flattened recursively, so in a chain `Dog` → `Pet` → `Entity` the class `Dog` has the
+properties and `required` names of all three. A member's `additionalProperties` is kept
+(the first typed one wins). A member that cannot be merged into an object, such as a `oneOf`,
+array or primitive, is skipped with a build warning naming the schema. An `anyOf` member fails the build with a parse error instead.
+
 ## Model: oneOf
 
 For an OpenAPI `oneOf` schema the generator emits a `sealed class` parent, so that

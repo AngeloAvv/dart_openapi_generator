@@ -156,7 +156,7 @@ final class User {
 | `type: string/integer/number/boolean` (top-level) | `typedef Name = DartType;` |
 | `type: array` (top-level) | `typedef Name = List<ItemType>;` |
 | `enum` | Dart `enum` with `static Name fromJson(T v)` and `T toJson()` methods |
-| `allOf` | Flat-merged `final class` (properties from all `object` members combined) |
+| `allOf` | Flat-merged `final class` (properties from all `object` members combined, through any depth of inheritance) |
 | `oneOf` | `sealed class` parent; each `$ref` branch stays a standalone class that `implements` it, declared in the same file as the parent. With a `discriminator`, `fromJson` dispatches via switch expression; without one, it tries each variant in turn |
 | `additionalProperties` | `Map<String, V>` field named `additionalProperties` |
 
@@ -284,7 +284,7 @@ final client = MyApiClient(
 | `object` with `additionalProperties` | Supported (bool or typed schema) |
 | Implicit object (no `type`, no composition keyword) | Treated as `object` |
 | `array` with `items` | Supported |
-| `allOf` | Flat merge of all `object` members |
+| `allOf` | Flat merge of all `object` members, recursively through members that are `allOf` themselves; a member that is not an object (e.g. a `oneOf`) is reported as a warning |
 | `oneOf` with `discriminator` | Sealed class + switch expression dispatch; opt-in `Unknown<Name>` variant for values the client does not know |
 | `oneOf` without `discriminator` | Sealed class + `fromJson` that tries each variant, most specific first |
 | `anyOf` | Not supported; causes a build error |

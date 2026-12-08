@@ -1,4 +1,5 @@
 import '../date_time_converter.dart';
+import '../model/all_of_flattening.dart';
 import '../model/media_type.dart';
 import '../model/schema_object.dart';
 import '../model/spec_document.dart';
@@ -52,16 +53,9 @@ List<FormProperty>? formProperties(
       properties = schema.properties;
       required = schema.required.toSet();
     case AllOfSchema():
-      final merged = <String, SchemaProperty>{};
-      required = {};
-      for (final member in schema.schemas) {
-        if (member is! ObjectSchema) continue;
-        for (final prop in member.properties) {
-          merged.putIfAbsent(prop.specName, () => prop);
-        }
-        required.addAll(member.required);
-      }
-      properties = merged.values.toList();
+      final flat = flattenAllOf(schema);
+      required = flat.required;
+      properties = flat.properties.values.toList();
     default:
       return null;
   }

@@ -3,6 +3,7 @@ import 'package:code_builder/code_builder.dart';
 import '../date_time_converter.dart';
 import '../layout/model_layout.dart';
 import '../layout/one_of_plan.dart';
+import '../model/all_of_flattening.dart';
 import '../model/openapi_parse_exception.dart';
 import '../model/schema_object.dart';
 import '../model/spec_document.dart';
@@ -64,6 +65,13 @@ final class ModelGenerator {
   Map<String, String> generate(SpecDocument document) {
     final multipartBodies = multipartBodySchemaNames(document);
     _warnSharedMultipartModels(document, multipartBodies);
+    // Names of the `allOf` component schemas: the only compositions that get
+    // a model, and so a warning, of their own. A name alone is not enough: an
+    // inline wrapper around a `$ref` takes the name of its target.
+    final compositions = <String>{
+      for (final e in document.schemas.entries)
+        if (e.value is AllOfSchema) e.key,
+    };
     final result = <String, String>{};
     for (final file in _layout.files) {
       final body = <Spec>[];
@@ -83,6 +91,7 @@ final class ModelGenerator {
           file,
           _layout.unionsImplementedBy(specName),
           multipartBody: multipartBodies.contains(specName),
+          compositions: compositions,
         );
         body.addAll(specs.body);
         imports.addAll(specs.imports);
@@ -168,6 +177,7 @@ final class ModelGenerator {
     String selfFile,
     List<String> implementsClauses, {
     bool multipartBody = false,
+    Set<String>? compositions,
   }) {
     // _CyclicRefSchema is private to schema_object.dart; use isCyclicRef() to
     // detect it before entering the switch. A top-level cyclic-ref sentinel
@@ -197,6 +207,7 @@ final class ModelGenerator {
         selfFile,
         implementsClauses: implementsClauses,
         multipartBody: multipartBody,
+        compositions: compositions,
       ),
       OneOfSchema() => _oneOfSpecs(
         specName,
@@ -323,9 +334,17 @@ final class ModelGenerator {
           schema.additionalProperties is SchemaObject
               ? schema.additionalProperties as SchemaObject
               : null;
+      // A real property can resolve to the same Dart name (`additional_properties`
+      // → `additionalProperties`): the map then takes a counter, as inline
+      // enums do. Its wire key is untouched.
+      final taken = {for (final p in resolvedProps) p.fieldName};
+      var mapField = 'additionalProperties';
+      for (var counter = 2; taken.contains(mapField); counter++) {
+        mapField = 'additionalProperties$counter';
+      }
       additionalPropEntry = _ResolvedProp(
         specName: r'$additionalProperties',
-        fieldName: 'additionalProperties',
+        fieldName: mapField,
         dartType: apType,
         isNullable: false, // always present (defaults to empty map)
         isRequired: true,
@@ -501,6 +520,11 @@ final class ModelGenerator {
           if (p.specName == r'$additionalProperties') {
             if (p.schema != null && _isGeneratedType(p.schema!)) {
               return "  if (${p.fieldName}.isNotEmpty) 'additionalProperties': ${p.fieldName}.map((k, v) => MapEntry(k, v.toJson())),";
+            } else if (p.schema case final PrimitiveSchema prim
+                when prim.primitiveType == 'string' &&
+                    prim.format == 'date-time') {
+              final encode = _primitiveToJson(prim, 'v', false);
+              return "  if (${p.fieldName}.isNotEmpty) 'additionalProperties': ${p.fieldName}.map((k, v) => MapEntry(k, $encode)),";
             } else {
               return "  if (${p.fieldName}.isNotEmpty) 'additionalProperties': ${p.fieldName},";
             }
@@ -792,55 +816,58 @@ final class ModelGenerator {
     String selfFile, {
     List<String> implementsClauses = const [],
     bool multipartBody = false,
+    Set<String>? compositions,
   }) {
-    // Merge all ObjectSchema members
-    final mergedProperties =
-        <String, SchemaProperty>{}; // specName → first seen
-    final requiredSet = <String>{};
-
-    for (final member in schema.schemas) {
-      if (member is! ObjectSchema) continue;
-      for (final prop in member.properties) {
-        if (!mergedProperties.containsKey(prop.specName)) {
-          mergedProperties[prop.specName] = prop;
-        } else {
-          // Compare schemas structurally, not just by runtimeType.
-          // Two PrimitiveSchema instances with different primitiveType values
-          // share the same runtimeType but represent different Dart types.
-          final existing = mergedProperties[prop.specName]!;
-          final typeMismatch =
-              existing.schema.runtimeType != prop.schema.runtimeType ||
-              (existing.schema is PrimitiveSchema &&
-                  (existing.schema as PrimitiveSchema).primitiveType !=
-                      (prop.schema as PrimitiveSchema).primitiveType);
-          if (typeMismatch) {
-            onWarning?.call(
-              'allOf merge conflict: property "${prop.specName}" in "$specName" '
-              'has conflicting types across members. Using first occurrence.',
-            );
-          }
-        }
+    final flat = flattenAllOf(
+      schema,
+      hasOwnModel:
+          compositions == null ? null : (c) => compositions.contains(c.name),
+    );
+    for (final name in flat.conflicts) {
+      onWarning?.call(
+        'allOf merge conflict: property "$name" in "$specName" '
+        'has conflicting types across members. Using first occurrence.',
+      );
+    }
+    // A lone direct member that is a named enum or primitive alias is a
+    // wrapper, not a composition: its own model reports it. A named array
+    // alias generates no field here, so it is always reported. An inline
+    // member (no name) or a member of an inline nested composition has no
+    // model of its own to report it, so it is always reported here.
+    for (final entry in flat.reportable) {
+      final member = entry.member;
+      if (schema.schemas.length == 1 &&
+          entry.direct &&
+          member.name != null &&
+          member is! OneOfSchema &&
+          member is! ArraySchema) {
+        continue;
       }
-      requiredSet.addAll(member.required);
+      onWarning?.call(
+        'allOf member of "$specName" is ${_memberKind(member)}, which cannot '
+        'be merged into an object: its properties are not part of the '
+        'generated class.',
+      );
     }
 
-    // Build synthetic ObjectSchema for the merged class
     final mergedProps =
-        mergedProperties.values.map((p) {
-          final isRequired = requiredSet.contains(p.specName);
-          return SchemaProperty(
-            specName: p.specName,
-            schema: p.schema,
-            isRequired: isRequired,
-          );
-        }).toList();
+        flat.properties.values
+            .map(
+              (p) => SchemaProperty(
+                specName: p.specName,
+                schema: p.schema,
+                isRequired: flat.required.contains(p.specName),
+              ),
+            )
+            .toList();
 
     final syntheticSchema = ObjectSchema(
       name: schema.name,
       description: schema.description,
       isNullable: schema.isNullable,
       properties: mergedProps,
-      required: requiredSet.toList(),
+      required: flat.required.toList(),
+      additionalProperties: flat.additionalProperties,
     );
 
     return _objectSpecs(
@@ -851,6 +878,14 @@ final class ModelGenerator {
       multipartBody: multipartBody,
     );
   }
+
+  static String _memberKind(SchemaObject member) => switch (member) {
+    OneOfSchema() => 'a oneOf/anyOf',
+    ArraySchema() => 'an array',
+    EnumSchema() => 'an enum',
+    PrimitiveSchema() => 'a primitive',
+    _ => 'not an object',
+  };
 
   // ---------------------------------------------------------------------------
   // OneOfSchema emission (sealed class)

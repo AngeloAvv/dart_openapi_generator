@@ -202,6 +202,49 @@ final class SchemaParser {
         sourceSpan: _sourceMap.spanAt('$pointer/allOf'),
       );
     }
+    // `properties` and a typed `additionalProperties` declared beside the
+    // `allOf` of a component schema are one more object member. It goes first,
+    // so that on a name conflict its property is the one kept when the members
+    // are merged. A `required`-only sibling adds no fields but still makes
+    // inherited ones required. A boolean `additionalProperties` adds nothing
+    // by itself. When no member is an object (an alias of an enum, a primitive
+    // or an array) the siblings are ignored, so the alias keeps being typed as
+    // the schema it references. An inline wrapper (a property, an array item)
+    // ignores siblings altogether.
+    final siblingProperties = raw['properties'];
+    final siblingRequired = raw['required'];
+    final hasSiblings =
+        name != null &&
+        ((siblingProperties is Map && siblingProperties.isNotEmpty) ||
+            (siblingRequired is List && siblingRequired.isNotEmpty) ||
+            raw['additionalProperties'] is Map);
+    // The siblings are parsed before the members: they win a name conflict
+    // when merged, so their inline enums must claim the hoisted names first.
+    // Whether they apply depends on the members, so what they hoisted is taken
+    // back when it turns out they do not.
+    final hoistedBefore = _hoisted.keys.toSet();
+    final byKeyBefore = _hoistedByKey.keys.toSet();
+    final takenBefore = _takenClassNames.toSet();
+    final sibling =
+        hasSiblings
+            ? _parseObject(
+              {
+                for (final key in const [
+                  'properties',
+                  'required',
+                  'additionalProperties',
+                ])
+                  if (raw.containsKey(key)) key: raw[key],
+              },
+              pointer,
+              null,
+              false,
+              name,
+            )
+            : null;
+    final siblingHoisted = _hoisted.keys.toSet().difference(hoistedBefore);
+    final siblingByKey = _hoistedByKey.keys.toSet().difference(byKeyBefore);
+    final siblingTaken = _takenClassNames.difference(takenBefore);
     final schemas = <SchemaObject>[];
     for (var i = 0; i < allOfList.length; i++) {
       schemas.add(
@@ -212,6 +255,16 @@ final class SchemaParser {
           owner: name ?? owner,
         ),
       );
+    }
+    final composesObject = schemas.any(
+      (schema) => schema is ObjectSchema || schema is AllOfSchema,
+    );
+    if (sibling != null && composesObject) {
+      schemas.insert(0, sibling);
+    } else if (sibling != null) {
+      siblingHoisted.forEach(_hoisted.remove);
+      siblingByKey.forEach(_hoistedByKey.remove);
+      _takenClassNames.removeAll(siblingTaken);
     }
     // OpenAPI 3.0 nullable $ref wrapper: { type: object, allOf: [{$ref}], nullable: true }
     // When allOf has exactly one entry that resolved to a named schema, propagate
