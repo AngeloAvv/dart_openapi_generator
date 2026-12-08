@@ -300,6 +300,8 @@ Every generated multipart method states this in its dartdoc.
 | `array` (with `items`) | Supported |
 | `string`, `integer`, `number`, `boolean` primitives | Supported |
 | `string` + `format: date-time` | Supported (see `date_time_converter`) |
+| `string` + `format: uuid` | `UuidValue`, or `String` with [`uuid_type: string`](/options-reference#uuid_type-and-decimal_type) |
+| `string` / `number` + `format: decimal` | `Decimal`, or `String`/`double` with [`decimal_type: string`](/options-reference#uuid_type-and-decimal_type) |
 | `enum` (string, integer, number values) | Supported |
 | `allOf` (flat merge of object members) | Supported |
 | `oneOf` with `discriminator` | Supported; an unrecognised value throws, or becomes `Unknown<Name>` when [lenient](/generated-code#unknown-variants) |

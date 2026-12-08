@@ -1,8 +1,10 @@
 import 'package:build/build.dart';
 
+import '../dependency_check.dart';
 import '../generator/aggregator_generator.dart';
 import '../generator/model_generator.dart';
 import '../generator/service_generator.dart';
+import '../generator/strong_scalars.dart';
 import '../generator_config.dart';
 import '../model/schema_object.dart';
 import '../model/spec_document.dart';
@@ -59,6 +61,7 @@ final class OpenApiBuilder implements Builder {
       JsonSniffResult(:final sourceMap) => sourceMap,
     };
     validateVersion(sniffResult.map['openapi'] as String?, sniffSourceMap);
+    checkStrongTypeDependencies(config, sniffResult.map);
     final parseResult = parseSpec(sniffResult.map, sniffSourceMap);
 
     // Classify every `oneOf` branch once; the registry, the layout and both
@@ -81,11 +84,16 @@ final class OpenApiBuilder implements Builder {
       registry,
       oneOfPlan: oneOfPlan,
     );
+    final scalars = StrongScalars(
+      uuidType: config.uuidType,
+      decimalType: config.decimalType,
+    );
     final modelFiles = ModelGenerator(
       registry,
       layout,
       config.dateTimeConverter,
       modelClassModifier: config.modelClassModifier,
+      strongScalars: scalars,
       onWarning: onWarning,
     ).generate(parseResult.document);
     final serviceFiles = ServiceGenerator(
@@ -93,6 +101,7 @@ final class OpenApiBuilder implements Builder {
       layout,
       onWarning: onWarning,
       dateTimeConverter: config.dateTimeConverter,
+      strongScalars: scalars,
     ).generate(parseResult.document);
     final aggregatorFiles = AggregatorGenerator(
       onWarning: onWarning,

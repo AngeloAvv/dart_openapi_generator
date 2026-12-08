@@ -3,6 +3,7 @@ import '../model/media_type.dart';
 import '../model/schema_object.dart';
 import '../model/spec_document.dart';
 import '../name_registry/name_registry.dart';
+import 'strong_scalars.dart';
 import 'code_builder_helpers.dart';
 
 /// One property of a form body model (`application/x-www-form-urlencoded` or
@@ -86,13 +87,15 @@ List<FormProperty>? formProperties(
 /// null, are omitted from the body, exactly as `toJson()` omits them.
 final class FormBodyEncoder {
   final DateTimeConverter _dateTimeConverter;
+  final StrongScalars _scalars;
 
   /// Receives one message per spec construct that cannot be encoded as the
   /// spec describes it; the message is completed by the caller with the
   /// operation it belongs to.
   final void Function(String) _warn;
 
-  const FormBodyEncoder(this._dateTimeConverter, this._warn);
+  FormBodyEncoder(this._dateTimeConverter, this._warn, [StrongScalars? scalars])
+    : _scalars = scalars ?? StrongScalars();
 
   // ---------------------------------------------------------------------------
   // application/x-www-form-urlencoded
@@ -301,6 +304,9 @@ final class FormBodyEncoder {
   String? _textValue(SchemaObject schema, String value) {
     if (isCyclicRef(schema)) return null;
     return switch (schema) {
+      PrimitiveSchema(:final primitiveType, :final format)
+          when _scalars.isStrong(primitiveType, format) =>
+        _scalars.text(primitiveType, format, value),
       PrimitiveSchema(primitiveType: 'string', format: 'date-time') =>
         _dateTimeConverter == DateTimeConverter.timestamp
             ? '$value.millisecondsSinceEpoch.toString()'

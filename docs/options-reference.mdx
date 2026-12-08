@@ -45,6 +45,16 @@ targets:
   `'timestamp'`. See [DateTimeConverter](#date_time_converter-1) below.
 </Property>
 
+<Property name="uuid_type" type="String">
+  Dart type of `string` + `format: uuid` — `'uuid_value'` (default) or `'string'`. See
+  [uuid_type and decimal_type](#uuid_type-and-decimal_type) below.
+</Property>
+
+<Property name="decimal_type" type="String">
+  Dart type of `format: decimal` — `'decimal'` (default) or `'string'`. See
+  [uuid_type and decimal_type](#uuid_type-and-decimal_type) below.
+</Property>
+
 <Property name="model_class_modifier" type="String">
   Class modifier applied to generated model classes — `'final'` (default) or `'none'`. Set it to
   `'none'` if you need to create test doubles for generated models. See
@@ -86,6 +96,46 @@ targets:
           output_dir: "lib/generated"
           date_time_converter: "timestamp"
 ```
+
+## uuid_type and decimal_type
+
+`format: uuid` and `format: decimal` are generated with a strong type by default, instead of the
+`String` they used to be.
+
+| Option | Value | Dart type | Package |
+|--------|-------|-----------|---------|
+| `uuid_type` | `uuid_value` (default) | `UuidValue` | [`uuid`](https://pub.dev/packages/uuid) `^4` |
+| `uuid_type` | `string` | `String` | — |
+| `decimal_type` | `decimal` (default) | `Decimal` | [`decimal`](https://pub.dev/packages/decimal) `^3` |
+| `decimal_type` | `string` | `String`, or `double` for `type: number` | — |
+
+`decimal` applies to both `type: string` and `type: number` with `format: decimal`. On the wire a
+`UuidValue` is its string, a `Decimal` of `type: string` is its string (the digits are kept
+exactly), and a `Decimal` of `type: number` is a JSON number. Path and query parameters send the
+value as text.
+
+The generated code imports the package, so it has to be a dependency of your project. When the spec
+uses the format and the package is missing, the build fails before generating anything:
+
+```
+the spec uses "format: uuid", which is generated as a `uuid` type, but "uuid" is not a dependency
+of this project. Add `uuid: ^4` to your dependencies (then run `dart pub get`), or set
+`uuid_type: string` in the builder options of build.yaml.
+```
+
+```yaml title="build.yaml"
+targets:
+  $default:
+    builders:
+      dart_openapi_generator:
+        options:
+          input_spec: "openapi/api.yaml"
+          output_dir: "lib/generated"
+          uuid_type: "string"
+          decimal_type: "string"
+```
+
+Header parameters stay `String`.
 
 ## model_class_modifier
 

@@ -1,8 +1,10 @@
 import 'package:build/build.dart';
 
 import 'date_time_converter.dart';
+import 'decimal_type.dart';
 import 'model_class_modifier.dart';
 import 'unknown_discriminator.dart';
+import 'uuid_type.dart';
 
 /// Resolved builder configuration, sourced from the `options:` block of the
 /// consumer's `build.yaml` (via [BuilderOptions.config]) rather than a Dart
@@ -23,6 +25,14 @@ final class GeneratorConfig {
   /// unrecognised discriminator value into their `Unknown<Name>` variant, even
   /// when [unknownDiscriminator] is [UnknownDiscriminator.strict].
   final List<String> lenientUnions;
+
+  /// Dart type of `format: uuid`. Defaults to the strong type, which needs
+  /// `package:uuid` in the project's dependencies.
+  final UuidType uuidType;
+
+  /// Dart type of `format: decimal`. Defaults to the strong type, which needs
+  /// `package:decimal` in the project's dependencies.
+  final DecimalType decimalType;
   final bool debugLogging;
 
   const GeneratorConfig({
@@ -34,6 +44,8 @@ final class GeneratorConfig {
     required this.debugLogging,
     this.unknownDiscriminator = UnknownDiscriminator.strict,
     this.lenientUnions = const [],
+    this.uuidType = UuidType.uuidValue,
+    this.decimalType = DecimalType.decimal,
   });
 
   factory GeneratorConfig.fromBuilderOptions(BuilderOptions options) {
@@ -74,6 +86,8 @@ final class GeneratorConfig {
         config['unknown_discriminator'],
       ),
       lenientUnions: _readLenientUnions(config['lenient_unions']),
+      uuidType: _readUuidType(config['uuid_type']),
+      decimalType: _readDecimalType(config['decimal_type']),
       debugLogging: (config['debug_logging'] as bool?) ?? false,
     );
   }
@@ -139,6 +153,46 @@ final class GeneratorConfig {
     if (value == null) {
       throw ArgumentError(
         'dart_openapi_generator: unknown "unknown_discriminator" value "$raw". '
+        'Expected one of: $valid',
+      );
+    }
+    return value;
+  }
+
+  static const _uuidTypeNames = <String, UuidType>{
+    'uuid_value': UuidType.uuidValue,
+    'string': UuidType.string,
+  };
+
+  static UuidType _readUuidType(Object? raw) =>
+      _readChoice('uuid_type', raw, _uuidTypeNames, UuidType.uuidValue);
+
+  static const _decimalTypeNames = <String, DecimalType>{
+    'decimal': DecimalType.decimal,
+    'string': DecimalType.string,
+  };
+
+  static DecimalType _readDecimalType(Object? raw) =>
+      _readChoice('decimal_type', raw, _decimalTypeNames, DecimalType.decimal);
+
+  static T _readChoice<T>(
+    String option,
+    Object? raw,
+    Map<String, T> names,
+    T fallback,
+  ) {
+    if (raw == null) return fallback;
+    final valid = names.keys.join(', ');
+    if (raw is! String) {
+      throw ArgumentError(
+        'dart_openapi_generator: "$option" must be a string '
+        '(one of $valid), got: $raw',
+      );
+    }
+    final value = names[raw];
+    if (value == null) {
+      throw ArgumentError(
+        'dart_openapi_generator: unknown "$option" value "$raw". '
         'Expected one of: $valid',
       );
     }
