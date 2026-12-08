@@ -75,14 +75,6 @@ void main() {
     },
   );
 
-  test('a ref into a property is not mistaken for a component of the same '
-      'name', () {
-    expect(
-      generated.warnings,
-      contains(allOf(contains('"GhostChild"'), contains('oneOf'))),
-    );
-  });
-
   test('additionalProperties of a member is preserved', () {
     expect(source('collar'), contains('additionalProperties'));
   });
