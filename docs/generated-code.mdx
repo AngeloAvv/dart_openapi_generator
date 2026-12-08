@@ -195,6 +195,7 @@ final class User {
 
 - Fields `class_` and `default_` show reserved-word escaping. Dart reserved words get a `_` suffix. The JSON key `'class'` maps to the Dart field `class_`.
 - `createdAt` uses `DateTime.parse` because `date_time_converter` defaults to `iso8601`. Use `date_time_converter: "timestamp"` for millisecond epoch integers.
+- `format: date` is a `DateTime` at UTC midnight written as `yyyy-MM-dd`, or a `String` with `date_type: "string"`; `format: uri` and `uri-reference` are a `Uri`. See [date_type](/options-reference#date_type-1).
 - The `_Undefined` sentinel in `copyWith` allows passing `null` explicitly to clear a nullable field — without it, `null` would be indistinguishable from "leave unchanged".
 
 ## Model: Enum
@@ -537,6 +538,8 @@ Future<TokenResponse> createSession(
 | `string`, `integer`, `number` | The value as text |
 | `boolean` | `true` / `false` |
 | `format: date-time` | Its `toJson()` value — ISO 8601, or milliseconds with `date_time_converter: timestamp` |
+| `format: date` | `yyyy-MM-dd` (the value itself with `date_type: string`) |
+| `format: uri` | `Uri.toString()` |
 | `enum` | Its wire value |
 | `array` of scalars, `style: form` + `explode: true` (the default) | The field repeated: `tags=a&tags=b` |
 | `array`, `explode: false` / `spaceDelimited` / `pipeDelimited` | One field: `tags=a,b` / `a b` / `a\|b` (a Dio `ListParam`) |

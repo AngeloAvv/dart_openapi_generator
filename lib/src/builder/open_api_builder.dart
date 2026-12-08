@@ -85,6 +85,7 @@ final class OpenApiBuilder implements Builder {
       registry,
       layout,
       config.dateTimeConverter,
+      dateType: config.dateType,
       modelClassModifier: config.modelClassModifier,
       onWarning: onWarning,
     ).generate(parseResult.document);
@@ -93,6 +94,7 @@ final class OpenApiBuilder implements Builder {
       layout,
       onWarning: onWarning,
       dateTimeConverter: config.dateTimeConverter,
+      dateType: config.dateType,
     ).generate(parseResult.document);
     final aggregatorFiles = AggregatorGenerator(
       onWarning: onWarning,

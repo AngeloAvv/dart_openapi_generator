@@ -1,9 +1,11 @@
 import '../date_time_converter.dart';
+import '../date_type.dart';
 import '../model/media_type.dart';
 import '../model/schema_object.dart';
 import '../model/spec_document.dart';
 import '../name_registry/name_registry.dart';
 import 'code_builder_helpers.dart';
+import 'wire_format.dart';
 
 /// One property of a form body model (`application/x-www-form-urlencoded` or
 /// `multipart/form-data`), as the service method encodes it.
@@ -86,13 +88,14 @@ List<FormProperty>? formProperties(
 /// null, are omitted from the body, exactly as `toJson()` omits them.
 final class FormBodyEncoder {
   final DateTimeConverter _dateTimeConverter;
+  final DateType _dateType;
 
   /// Receives one message per spec construct that cannot be encoded as the
   /// spec describes it; the message is completed by the caller with the
   /// operation it belongs to.
   final void Function(String) _warn;
 
-  const FormBodyEncoder(this._dateTimeConverter, this._warn);
+  const FormBodyEncoder(this._dateTimeConverter, this._dateType, this._warn);
 
   // ---------------------------------------------------------------------------
   // application/x-www-form-urlencoded
@@ -301,10 +304,12 @@ final class FormBodyEncoder {
   String? _textValue(SchemaObject schema, String value) {
     if (isCyclicRef(schema)) return null;
     return switch (schema) {
-      PrimitiveSchema(primitiveType: 'string', format: 'date-time') =>
-        _dateTimeConverter == DateTimeConverter.timestamp
-            ? '$value.millisecondsSinceEpoch.toString()'
-            : '$value.toIso8601String()',
+      PrimitiveSchema() when WireFormat.of(schema, _dateType) != null =>
+        WireFormat.of(schema, _dateType) == WireFormat.dateTime
+            ? (_dateTimeConverter == DateTimeConverter.timestamp
+                ? '$value.millisecondsSinceEpoch.toString()'
+                : '$value.toIso8601String()')
+            : WireFormat.of(schema, _dateType)!.encode(value),
       PrimitiveSchema(primitiveType: 'string') => value,
       PrimitiveSchema() => '$value.toString()',
       EnumSchema(enumType: 'string') when schema.name != null =>

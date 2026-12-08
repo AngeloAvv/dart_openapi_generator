@@ -1,6 +1,7 @@
 import 'package:code_builder/code_builder.dart';
 
 import '../date_time_converter.dart';
+import '../date_type.dart';
 import '../layout/model_layout.dart';
 import '../model/media_type.dart';
 import '../model/schema_object.dart';
@@ -12,6 +13,7 @@ import '../parser/operation_naming.dart';
 import 'code_builder_emitter.dart';
 import 'code_builder_helpers.dart';
 import 'form_body.dart';
+import 'wire_format.dart';
 
 /// Converts [SpecDocument.operations] (grouped by tag) into a map of
 /// filename → Dart source for one [{Tag}Api] class per tag.
@@ -36,6 +38,9 @@ final class ServiceGenerator {
   /// matching the `toJson()` of the models.
   final DateTimeConverter _dateTimeConverter;
 
+  /// Dart type of the `format: date` parameters and body properties.
+  final DateType _dateType;
+
   static const _getLikeMethods = {'get', 'head', 'options'};
   static const _deleteLikeMethods = {'delete'};
   static const _namedDioMethods = {
@@ -56,7 +61,9 @@ final class ServiceGenerator {
     this._layout, {
     this.onWarning,
     DateTimeConverter dateTimeConverter = DateTimeConverter.iso8601,
-  }) : _dateTimeConverter = dateTimeConverter;
+    DateType dateType = DateType.dateTime,
+  }) : _dateTimeConverter = dateTimeConverter,
+       _dateType = dateType;
 
   /// Generates one Dart source file per tag in [document].
   ///
@@ -982,6 +989,10 @@ final class ServiceGenerator {
           ? refer(dart).property('toIso8601String').call([])
           : refer(dart).nullSafeProperty('toIso8601String').call([]);
     }
+    // A date or a uri: the call is only emitted for a non-null value (a
+    // required parameter, or the `!= null` branch of an optional one).
+    final format = _formatToWire(p.schema, dart);
+    if (format != null) return CodeExpression(Code(format));
     final needsJson = _paramNeedsToJson(p.schema);
     if (!needsJson) return refer(dart);
     return p.required
@@ -1260,7 +1271,11 @@ final class ServiceGenerator {
       }
     }
 
-    final encoder = FormBodyEncoder(_dateTimeConverter, warnings.add);
+    final encoder = FormBodyEncoder(
+      _dateTimeConverter,
+      _dateType,
+      warnings.add,
+    );
     if (isMultipart) {
       final adds = encoder.multipartStatements(properties);
       return plan(
@@ -1434,9 +1449,8 @@ final class ServiceGenerator {
     return switch (schema) {
       // Mirrors ModelGenerator's primitive mapping: string + date-time is a
       // DateTime, not a String.
-      PrimitiveSchema(primitiveType: 'string', format: 'date-time') =>
-        'DateTime',
-      PrimitiveSchema(primitiveType: 'string') => 'String',
+      PrimitiveSchema(primitiveType: 'string') =>
+        WireFormat.of(schema, _dateType)?.dartType ?? 'String',
       PrimitiveSchema(primitiveType: 'integer') => 'int',
       PrimitiveSchema(primitiveType: 'number') => 'double',
       PrimitiveSchema(primitiveType: 'boolean') => 'bool',
@@ -1512,6 +1526,8 @@ final class ServiceGenerator {
       } else if (_paramIsDateTime(p.schema)) {
         // Path params are always required, so no null-aware access is needed.
         valueExpr = _dateTimeToWire(dartName);
+      } else if (_formatToWire(p.schema, dartName) case final format?) {
+        valueExpr = format;
       } else {
         if (p.schema is ArraySchema) {
           onWarning?.call(
@@ -1550,16 +1566,21 @@ final class ServiceGenerator {
     final effective = _effectiveSchema(schema);
     return effective is PrimitiveSchema &&
         effective.primitiveType == 'string' &&
-        effective.format != 'date-time';
+        WireFormat.of(effective, _dateType) == null;
+  }
+
+  /// The expression writing the non-null `date` or `uri` held by [dartName],
+  /// or null when [schema] is neither.
+  String? _formatToWire(SchemaObject schema, String dartName) {
+    final wire = WireFormat.of(_effectiveSchema(schema), _dateType);
+    return wire == WireFormat.dateTime ? null : wire?.encode(dartName);
   }
 
   /// Whether [schema] produces a Dart `DateTime` and therefore has to be
   /// serialized explicitly before being written to a URL or a query string.
   bool _paramIsDateTime(SchemaObject schema) {
     final effective = _effectiveSchema(schema);
-    return effective is PrimitiveSchema &&
-        effective.primitiveType == 'string' &&
-        effective.format == 'date-time';
+    return WireFormat.of(effective, _dateType) == WireFormat.dateTime;
   }
 
   /// The expression serializing the `DateTime` held by [dartName].

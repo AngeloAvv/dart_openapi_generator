@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed (breaking)
+
+- **`format: date` is a `DateTime` and `format: uri` a `Uri`.** Only `date-time` had a Dart type: `date` and `uri` were generated as `String`. A property, array item, `additionalProperties` value, path or query parameter or `multipart/form-data` field with `format: date` is now a `DateTime` at UTC midnight, written as `yyyy-MM-dd` (`DateTime.utc(2024, 3, 9)` → `2024-03-09`); `format: uri` and `uri-reference` are a `Uri`, parsed with `Uri.parse` and written with `toString()`. A `oneOf` branch of these formats is wrapped as `<Union>Date` / `<Union>Uri`. The new `date_type` option (`date_time`, the default, or `string`) keeps `format: date` a `String` for apps that want to avoid time-zone pitfalls; `date_time_converter` only applies to `date-time`. **Breaking for existing code:** the type of these fields changes from `String`, so callers must pass and read a `DateTime` or a `Uri` (or set `date_type: string` for dates; there is no switch for `uri`). Header parameters stay `String`. ([#57](https://github.com/AngeloAvv/dart_openapi_generator/issues/57))
+
 ### Fixed
 
 - **`$ref` to `components/requestBodies`, `components/responses` and path items is followed.** A request body or a response declared as a Reference Object was read as an empty object: the method had no `body` parameter and returned `Future<void>`, and a `$ref` path item (`components/pathItems` in 3.1, or any local pointer) dropped every operation under it. All three now resolve like the parameter `$ref` already did, chains of references included, and a circular chain fails the build with the pointer of the offending reference. A path item `$ref` next to local fields keeps them: the referenced item is the base, the local fields it does not define are added, and a local field wins over the referenced one on conflict. Local pointers may traverse array indices (`#/x-path-items/0`). ([#34](https://github.com/AngeloAvv/dart_openapi_generator/issues/34))

@@ -1,5 +1,6 @@
 import 'package:build/build.dart';
 import 'package:dart_openapi_generator/src/date_time_converter.dart';
+import 'package:dart_openapi_generator/src/date_type.dart';
 import 'package:dart_openapi_generator/src/generator_config.dart';
 import 'package:dart_openapi_generator/src/model_class_modifier.dart';
 import 'package:dart_openapi_generator/src/unknown_discriminator.dart';
@@ -89,6 +90,39 @@ void main() {
         }),
         throwsA(isA<ArgumentError>()),
       );
+    });
+  });
+
+  group('date_type parsing', () {
+    Map<String, Object?> base([Object? dateType]) => {
+      'input_spec': 'openapi.yaml',
+      'output_dir': 'lib/generated',
+      if (dateType != null) 'date_type': dateType,
+    };
+
+    test('defaults to date_time', () {
+      expect(_fromConfig(base()).dateType, DateType.dateTime);
+    });
+
+    test('"string" resolves to DateType.string', () {
+      expect(_fromConfig(base('string')).dateType, DateType.string);
+    });
+
+    test('an unknown value throws ArgumentError naming the valid ones', () {
+      expect(
+        () => _fromConfig(base('local')),
+        throwsA(
+          isA<ArgumentError>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains('"date_type"'), contains('date_time, string')),
+          ),
+        ),
+      );
+    });
+
+    test('a non-string value throws ArgumentError', () {
+      expect(() => _fromConfig(base(1)), throwsA(isA<ArgumentError>()));
     });
   });
 
