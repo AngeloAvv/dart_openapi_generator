@@ -10,6 +10,11 @@
 #   - anyOf with a discriminator, listed in lenient_unions → UnknownAnimal
 #   - a union whose nullability comes from a branch, not a {type: null}
 #   - inline nullable response bodies: a union, an object and a list
+#   - scalar bodies: a nullable inline string, a num typedef response and
+#     request, a list of nullable strings
+#   - a nullable $ref / allOf wrapper around a union with a string branch,
+#     and an allOf wrapper around a num typedef
+#   - oneOf [integer, number, null] → num?
 openapi: "3.1.0"
 info:
   title: "anyOf Fixture"
@@ -116,6 +121,53 @@ paths:
                     items:
                       $ref: "#/components/schemas/Device"
                   - type: "null"
+  /notes/latest-text:
+    get:
+      operationId: getLatestNoteText
+      responses:
+        "200":
+          description: The latest note's text, or null
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: string
+                  - type: "null"
+  /scores/top:
+    get:
+      operationId: getTopScore
+      responses:
+        "200":
+          description: The top score
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Score"
+    post:
+      operationId: postScore
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Score"
+      responses:
+        "204":
+          description: Stored
+  /labels:
+    get:
+      operationId: listLabels
+      responses:
+        "200":
+          description: Labels, null for an unlabelled slot
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  anyOf:
+                    - type: string
+                    - type: "null"
 components:
   schemas:
     MaybeDevice:
@@ -177,7 +229,38 @@ components:
             - type: [string, "null"]
         holder:
           $ref: "#/components/schemas/Owner"
-      required: [value, samples, typeArray, score, source, owner, holder]
+        tag:
+          anyOf:
+            - $ref: "#/components/schemas/Tag"
+            - type: "null"
+        tagCopy:
+          allOf:
+            - $ref: "#/components/schemas/Tag"
+        tags:
+          type: array
+          items:
+            anyOf:
+              - $ref: "#/components/schemas/Tag"
+              - type: "null"
+        scoreCopy:
+          allOf:
+            - $ref: "#/components/schemas/Score"
+        scores:
+          type: array
+          items:
+            allOf:
+              - $ref: "#/components/schemas/Score"
+        oneOfNum:
+          oneOf:
+            - type: integer
+            - type: number
+            - type: "null"
+      required: [value, samples, typeArray, score, source, owner, holder, tag,
+        tagCopy, tags, scoreCopy, scores, oneOfNum]
+    Tag:
+      anyOf:
+        - type: string
+        - $ref: "#/components/schemas/Device"
     Owner:
       anyOf:
         - $ref: "#/components/schemas/Device"
