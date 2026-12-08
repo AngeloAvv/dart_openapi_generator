@@ -203,19 +203,37 @@ final class SchemaParser {
       );
     }
     final schemas = <SchemaObject>[];
-    // `properties` and `additionalProperties` declared beside the `allOf` of a
-    // component schema are one more object member. It goes first, so that on a
-    // name conflict its property is the one kept when the members are merged.
-    // A `required`-only sibling of a component adds no fields but still makes
-    // inherited ones required. An inline wrapper (a property, an array item)
-    // ignores siblings and keeps being typed as the schema it references.
+    for (var i = 0; i < allOfList.length; i++) {
+      schemas.add(
+        parseWithName(
+          Map<String, dynamic>.from(allOfList[i] as Map),
+          '$pointer/allOf/$i',
+          null,
+          owner: name ?? owner,
+        ),
+      );
+    }
+    // `properties` and a typed `additionalProperties` declared beside the
+    // `allOf` of a component schema are one more object member. It goes first,
+    // so that on a name conflict its property is the one kept when the members
+    // are merged. A `required`-only sibling adds no fields but still makes
+    // inherited ones required. A boolean `additionalProperties` adds nothing
+    // by itself. When no member is an object (an alias of an enum, a primitive
+    // or an array) the siblings are ignored, so the alias keeps being typed as
+    // the schema it references. An inline wrapper (a property, an array item)
+    // ignores siblings altogether.
     final siblingProperties = raw['properties'];
     final siblingRequired = raw['required'];
+    final composesObject = schemas.any(
+      (schema) => schema is ObjectSchema || schema is AllOfSchema,
+    );
     if (name != null &&
+        composesObject &&
         ((siblingProperties is Map && siblingProperties.isNotEmpty) ||
             (siblingRequired is List && siblingRequired.isNotEmpty) ||
-            raw.containsKey('additionalProperties'))) {
-      schemas.add(
+            raw['additionalProperties'] is Map)) {
+      schemas.insert(
+        0,
         _parseObject(
           {
             for (final key in const [
@@ -229,16 +247,6 @@ final class SchemaParser {
           null,
           false,
           name,
-        ),
-      );
-    }
-    for (var i = 0; i < allOfList.length; i++) {
-      schemas.add(
-        parseWithName(
-          Map<String, dynamic>.from(allOfList[i] as Map),
-          '$pointer/allOf/$i',
-          null,
-          owner: name ?? owner,
         ),
       );
     }

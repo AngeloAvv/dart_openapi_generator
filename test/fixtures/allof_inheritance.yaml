@@ -133,6 +133,17 @@ components:
       allOf:
         - $ref: '#/components/schemas/OptionalBase'
       required: [id]
+    Status:
+      type: string
+      enum: [ready, done]
+    StatusAlias:
+      allOf:
+        - $ref: '#/components/schemas/Status'
+      additionalProperties: false
+    StatusHolder:
+      type: object
+      properties:
+        status: {$ref: '#/components/schemas/StatusAlias'}
     Holder:
       type: object
       properties:

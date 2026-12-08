@@ -42,6 +42,15 @@ void main() {
     expect(child, contains('final String id;'));
   });
 
+  test(
+    'object-only siblings of an alias to an enum keep the enum decoding',
+    () {
+      final holder = source('status_holder');
+      expect(holder, contains('Status.fromJson'));
+      expect(holder, isNot(contains('StatusAlias.fromJson')));
+    },
+  );
+
   group('allOf member that cannot be merged', () {
     test('a oneOf member is reported, not dropped silently', () {
       expect(
