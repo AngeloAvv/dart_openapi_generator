@@ -197,6 +197,29 @@ final class User {
 - `createdAt` uses `DateTime.parse` because `date_time_converter` defaults to `iso8601`. Use `date_time_converter: "timestamp"` for millisecond epoch integers.
 - The `_Undefined` sentinel in `copyWith` allows passing `null` explicitly to clear a nullable field — without it, `null` would be indistinguishable from "leave unchanged".
 
+## Documentation comments
+
+A component schema's `description` (or its `title` when it has no description) becomes the `///` doc comment of the generated class, enum, typedef or `oneOf` union. A property's `description` becomes the doc comment of its field. Multi-line descriptions get the `///` prefix on every line, so a line break cannot produce invalid code.
+
+```yaml
+User:
+  type: object
+  description: A registered user.
+  properties:
+    email: {type: string, description: Primary email address.}
+```
+
+```dart
+/// A registered user.
+final class User {
+  /// Primary email address.
+  final String? email;
+  // ...
+}
+```
+
+A property declared as a `$ref` is not documented with the description of the referenced schema: that one documents the schema's own class.
+
 ## Model: Enum
 
 For an OpenAPI `enum` schema the generator emits a Dart `enum` with `fromJson`/`toJson`

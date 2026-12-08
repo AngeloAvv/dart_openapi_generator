@@ -200,10 +200,15 @@ final class SchemaProperty {
   final SchemaObject schema;
   final bool isRequired;
 
+  /// The `description` written on the property itself, next to its type or
+  /// `$ref`; never the description of a referenced component schema.
+  final String? description;
+
   const SchemaProperty({
     required this.specName,
     required this.schema,
     required this.isRequired,
+    this.description,
   });
 }
 

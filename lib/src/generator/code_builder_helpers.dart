@@ -89,3 +89,11 @@ String dartStringLiteral(String value) {
       .replaceAll('\n', r'\n');
   return "'$escaped'";
 }
+
+/// Turns free-form spec [text] into dartdoc lines: every line of [text] gets
+/// the `///` prefix, so a description with line breaks cannot leave bare text
+/// in the generated file. Blank lines become a bare `///`.
+List<String> docLines(String text) => [
+  for (final line in text.split(RegExp(r'\r\n|\r|\n')))
+    line.trimRight().isEmpty ? '///' : '/// ${line.trimRight()}',
+];

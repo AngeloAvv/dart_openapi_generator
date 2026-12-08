@@ -284,6 +284,7 @@ final client = MyApiClient(
 | `object` with `additionalProperties` | Supported (bool or typed schema) |
 | Implicit object (no `type`, no composition keyword) | Treated as `object` |
 | `array` with `items` | Supported |
+| `description` / `title` | Doc comments on classes, enums, typedefs, unions and fields |
 | `allOf` | Flat merge of all `object` members |
 | `oneOf` with `discriminator` | Sealed class + switch expression dispatch; opt-in `Unknown<Name>` variant for values the client does not know |
 | `oneOf` without `discriminator` | Sealed class + `fromJson` that tries each variant, most specific first |
