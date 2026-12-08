@@ -1680,10 +1680,98 @@ void main() {
       expect(src, contains('Expected JSON list response body'));
     });
 
+    test('a nullable inline primitive body is Future<T?>', () {
+      final src = sourceFor(
+        const PrimitiveSchema(primitiveType: 'string', isNullable: true),
+      );
+      expect(src, contains('Future<String?> getUser('));
+      expect(src, contains('_dio.get<dynamic>('));
+      expect(src, contains('return null;'));
+      expect(src, contains('return data as String;'));
+    });
+
+    test('a num typedef body is decoded as num, not with fromJson', () {
+      const score = PrimitiveSchema(
+        name: 'Score',
+        primitiveType: numericPrimitiveType,
+      );
+      final src = sourceFor(score);
+      expect(src, contains('Future<num> getUser('));
+      expect(src, contains('return data as num;'));
+      expect(src, isNot(contains('Score.fromJson')));
+    });
+
+    test('a list of nullable primitives is List<T?>', () {
+      final src = sourceFor(
+        const ArraySchema(
+          items: PrimitiveSchema(primitiveType: 'string', isNullable: true),
+        ),
+      );
+      expect(src, contains('Future<List<String?>> getUser('));
+      expect(src, contains('e == null ? null : e as String'));
+      expect(src, isNot(contains('.fromJson(')));
+    });
+
+    test('a list of inline objects is a list of JSON maps', () {
+      final src = sourceFor(
+        const ArraySchema(items: ObjectSchema(properties: [], required: [])),
+      );
+      expect(src, contains('Future<List<Map<String, dynamic>>> getUser('));
+      expect(src, contains('Map<String, dynamic>.from((e as Map))'));
+      expect(src, isNot(contains('Map<String, dynamic>.fromJson')));
+    });
+
     test('a non-nullable body still throws on null', () {
       final src = sourceFor(user);
       expect(src, contains('Future<User> getUser('));
       expect(src, contains('Expected JSON response body but received null.'));
+    });
+  });
+
+  group('ServiceGenerator — scalar request body', () {
+    String postSource(SchemaObject body, {bool required = true}) => _source(
+      _makeDocWithSchemas(
+        schemas: {if (body.name != null) body.name!: body},
+        operations: [
+          OperationItem(
+            path: '/score',
+            method: 'post',
+            operationId: 'postScore',
+            tags: const ['score'],
+            parameters: const [],
+            requestBody: RequestBodyObject(
+              required: required,
+              schema: body,
+              mediaType: 'application/json',
+            ),
+            responses: const {'204': ResponseObject(statusCode: '204')},
+            security: const [],
+            additionalMethods: const [],
+          ),
+        ],
+      ),
+      'services/score_api.dart',
+    );
+
+    test('a num typedef body is sent as is, without toJson', () {
+      final src = postSource(
+        const PrimitiveSchema(
+          name: 'Score',
+          primitiveType: numericPrimitiveType,
+        ),
+      );
+      expect(src, contains('num body'));
+      expect(src, contains('data: body,'));
+      expect(src, isNot(contains('toJson')));
+    });
+
+    test('a date-time body is sent as ISO-8601', () {
+      final src = postSource(
+        const PrimitiveSchema(primitiveType: 'string', format: 'date-time'),
+        required: false,
+      );
+      expect(src, contains('DateTime? body'));
+      expect(src, contains('data: body?.toIso8601String(),'));
     });
   });
 

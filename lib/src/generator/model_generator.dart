@@ -1534,12 +1534,26 @@ final class ModelGenerator {
     return result;
   }
 
+  /// Whether [schema] is a generated class, with `fromJson` and `toJson`.
+  ///
+  /// An `allOf` wrapping a single primitive is not: it names a `typedef` of
+  /// the primitive (see [_primitiveMember]).
   bool _isGeneratedType(SchemaObject schema) {
     return (schema is ObjectSchema && schema.name != null) ||
         (schema is EnumSchema && schema.name != null) ||
-        (schema is AllOfSchema && schema.name != null) ||
+        (schema is AllOfSchema &&
+            schema.name != null &&
+            _primitiveMember(schema) == null) ||
         (schema is OneOfSchema && schema.name != null);
   }
+
+  /// The primitive an `allOf` wraps, when it wraps a single one: a `$ref` to a
+  /// primitive component (a `typedef`), possibly made nullable
+  /// (`anyOf: [{$ref: Score}, {type: 'null'}]`). Null otherwise.
+  PrimitiveSchema? _primitiveMember(AllOfSchema schema) =>
+      schema.schemas.length == 1 && schema.schemas.single is PrimitiveSchema
+          ? schema.schemas.single as PrimitiveSchema
+          : null;
 
   // ---------------------------------------------------------------------------
   // Type mapping
@@ -1760,6 +1774,11 @@ final class ModelGenerator {
       if (member is EnumSchema) {
         return '$cls.fromJson(${_enumWireFromJson(member, varName)})';
       }
+      // A union with a non-object branch takes its value uncast (a nullable
+      // `$ref` to such a union is wrapped like this, see SchemaParser).
+      if (member is OneOfSchema && member.name != null) {
+        return _oneOfFromJsonVar(member, varName);
+      }
     }
     return '$cls.fromJson($varName as Map<String, dynamic>)';
   }
@@ -1846,6 +1865,11 @@ final class ModelGenerator {
     }
 
     if (schema is AllOfSchema && schema.name != null) {
+      // A wrapped primitive is a typedef, serialized as the primitive.
+      final primitive = _primitiveMember(schema);
+      if (primitive != null) {
+        return _primitiveToJson(primitive, p.fieldName, p.isNullable);
+      }
       final access = p.isNullable ? '${p.fieldName}!' : p.fieldName;
       return '$access.toJson()';
     }
@@ -1884,8 +1908,13 @@ final class ModelGenerator {
     if (_isGeneratedType(schema.items)) {
       return '$access.map((e) => $e.toJson()).toList()';
     }
-    if (schema.items is PrimitiveSchema) {
-      final prim = schema.items as PrimitiveSchema;
+    final items = schema.items;
+    final prim = switch (items) {
+      PrimitiveSchema() => items,
+      AllOfSchema() => _primitiveMember(items),
+      _ => null,
+    };
+    if (prim != null) {
       if (prim.primitiveType == 'string' && prim.format == 'date-time') {
         if (_dateTimeConverter == DateTimeConverter.timestamp) {
           return '$access.map((e) => $e.millisecondsSinceEpoch).toList()';

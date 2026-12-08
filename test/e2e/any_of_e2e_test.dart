@@ -109,6 +109,12 @@ void main() {
       'source': 5,
       'owner': 'me',
       'holder': 'me',
+      'tag': 'red',
+      'tagCopy': {'serial': 't'},
+      'tags': ['blue', null],
+      'scoreCopy': 2,
+      'scores': [1, 1.5],
+      'oneOfNum': 3,
     });
   });
 
@@ -138,5 +144,36 @@ void main() {
     expect(results['latest'], isTrue);
     expect(results['todayNote'], 'hi');
     expect(results['spare'], isTrue);
+  });
+
+  test('a nullable or allOf-wrapped union with a string branch decodes it', () {
+    final ints = results['measurementInts'] as Map;
+    expect(ints['tag'], 'string:red');
+    expect(ints['tagCopy'], 'device:t');
+    expect(ints['tags'], ['string:blue', 'null']);
+    final doubles = results['measurementDoubles'] as Map;
+    expect(doubles['tag'], 'device:t');
+    expect(doubles['tagCopy'], 'string:green');
+    expect((results['measurementNulls'] as Map)['tag'], 'null');
+  });
+
+  test('an allOf-wrapped num typedef decodes and encodes as a number', () {
+    final ints = results['measurementInts'] as Map;
+    expect(ints['scoreCopy'], '2');
+    expect(ints['scores'], '[1, 1.5]');
+    expect((results['measurementDoubles'] as Map)['scoreCopy'], '2.5');
+  });
+
+  test('oneOf [integer, number, null] is a num?', () {
+    expect((results['measurementInts'] as Map)['oneOfNum'], '3');
+    expect((results['measurementDoubles'] as Map)['oneOfNum'], '3.5');
+    expect((results['measurementNulls'] as Map)['oneOfNum'], 'null');
+  });
+
+  test('scalar bodies are decoded and sent as scalars', () {
+    expect(results['latestText'], isTrue);
+    expect(results['top'], '7');
+    expect(results['postedScore'], '2.5');
+    expect(results['labelList'], ['a', null]);
   });
 }

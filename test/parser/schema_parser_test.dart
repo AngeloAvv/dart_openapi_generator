@@ -815,6 +815,68 @@ void main() {
         );
       });
 
+      test('oneOf [integer, number, null] → nullable num', () {
+        final result = _makeParser().parse({
+          'oneOf': [
+            {'type': 'integer'},
+            {'type': 'number'},
+            {'type': 'null'},
+          ],
+        }, '#');
+        expect(result, isA<PrimitiveSchema>());
+        expect((result as PrimitiveSchema).primitiveType, numericPrimitiveType);
+        expect(result.isNullable, isTrue);
+      });
+
+      test('a type next to the anyOf that excludes null wins', () {
+        final parser = _makeParser();
+        Map<String, dynamic> withType(Object? type) => {
+          if (type != null) 'type': type,
+          'anyOf': [
+            {
+              'type': 'object',
+              'properties': {
+                'y': {'type': 'string'},
+              },
+            },
+            {'type': 'null'},
+          ],
+        };
+        expect(parser.parse(withType('object'), '#').isNullable, isFalse);
+        expect(
+          parser.parse(withType(['object', 'null']), '#').isNullable,
+          isTrue,
+        );
+        expect(parser.parse(withType(null), '#').isNullable, isTrue);
+        // OpenAPI 3.0: nullable: true lets null through whatever the type.
+        expect(
+          parser.parse({
+            ...withType('object'),
+            'nullable': true,
+          }, '#').isNullable,
+          isTrue,
+        );
+      });
+
+      test('a discriminator error points at the spec index, past null '
+          'branches', () {
+        expect(
+          () => _makeParser(petDoc).parse({
+            'anyOf': [
+              {'type': 'null'},
+              {r'$ref': '#/components/schemas/Cat'},
+              {r'$ref': '#/components/schemas/Pet'},
+            ],
+            'discriminator': {'propertyName': 'kind'},
+          }, '#'),
+          throwsA(
+            isA<OpenApiParseException>()
+                .having((e) => e.jsonPointer, 'jsonPointer', '#/anyOf/2')
+                .having((e) => e.message, 'message', contains('index 2')),
+          ),
+        );
+      });
+
       test('a oneOf is not marked as anyOf', () {
         final result = _makeParser().parse({
           'oneOf': [

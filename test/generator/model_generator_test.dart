@@ -1174,6 +1174,47 @@ void main() {
     });
   });
 
+  group('ModelGenerator — wrapped union with a non-object branch', () {
+    test('a nullable \$ref to it decodes the value uncast', () {
+      const tag = OneOfSchema(
+        name: 'Tag',
+        isAnyOf: true,
+        variants: [PrimitiveSchema(primitiveType: 'string'), _circle],
+      );
+      // anyOf: [{$ref: Tag}, {type: 'null'}], as the parser builds it.
+      const nullableTag = AllOfSchema(
+        name: 'Tag',
+        schemas: [tag],
+        isNullable: true,
+      );
+      final doc = _makeDoc(
+        schemas: {
+          'Circle': _circle,
+          'Tag': tag,
+          'Note': const ObjectSchema(
+            name: 'Note',
+            properties: [
+              SchemaProperty(
+                specName: 'tag',
+                schema: nullableTag,
+                isRequired: true,
+              ),
+            ],
+            required: ['tag'],
+          ),
+        },
+      );
+      final src =
+          _makeGen(doc)
+              .generate(doc)
+              .entries
+              .firstWhere((e) => e.key.endsWith('note.dart'))
+              .value;
+      expect(src, contains("Tag.fromJson(json['tag'])"));
+      expect(src, isNot(contains("Tag.fromJson(json['tag'] as Map")));
+    });
+  });
+
   group('ModelGenerator — integer | number as num', () {
     const numeric = PrimitiveSchema(primitiveType: numericPrimitiveType);
 
@@ -1206,6 +1247,43 @@ void main() {
       expect(src, isNot(contains('toDouble()')));
       expect(src, contains('final List<num> samples;'));
       expect(src, contains('.map((e) => e as num)'));
+    });
+
+    test('an allOf around a num typedef is encoded as the number', () {
+      const score = PrimitiveSchema(
+        name: 'Score',
+        primitiveType: numericPrimitiveType,
+      );
+      // What the parser makes of allOf: [{$ref: Score}] (and of a nullable
+      // $ref to Score).
+      const wrapped = AllOfSchema(name: 'Score', schemas: [score]);
+      final src = _source(
+        _makeDoc(
+          schemas: {
+            'Score': score,
+            'Board': const ObjectSchema(
+              name: 'Board',
+              properties: [
+                SchemaProperty(
+                  specName: 'best',
+                  schema: wrapped,
+                  isRequired: true,
+                ),
+                SchemaProperty(
+                  specName: 'all',
+                  schema: ArraySchema(items: wrapped),
+                  isRequired: true,
+                ),
+              ],
+              required: ['best', 'all'],
+            ),
+          },
+        ),
+        'models/board.dart',
+      );
+      expect(src, contains("'best': best,"));
+      expect(src, contains("'all': all,"));
+      expect(src, isNot(contains('.toJson()')));
     });
 
     test('a named component is a typedef of num', () {

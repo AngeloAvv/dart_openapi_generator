@@ -329,15 +329,21 @@ final class SchemaParser {
       );
     }
     final all = _parseBranches(anyOfList, '$pointer/anyOf');
-    final variants = all.where((v) => v is! NullSchema).toList();
+    // Index of each kept branch in the spec, for diagnostics.
+    final sourceIndices = [
+      for (var i = 0; i < all.length; i++)
+        if (all[i] is! NullSchema) i,
+    ];
+    final variants = [for (final i in sourceIndices) all[i]];
     final hasNullBranch = variants.length != all.length;
     // `null` is valid when any branch accepts it: a `{type: 'null'}` branch,
     // `nullable: true` on the anyOf, or a branch that is nullable itself
-    // (`{type: [string, 'null']}`, `{nullable: true}`, a nullable `$ref`).
+    // (`{type: [string, 'null']}`, `{nullable: true}`, a nullable `$ref`) —
+    // unless a `type` next to the anyOf rules it out (`type: object`).
     final isNullable =
-        hasNullBranch ||
         raw['nullable'] == true ||
-        variants.any((v) => v.isNullable);
+        (_siblingTypeAllowsNull(raw) &&
+            (hasNullBranch || variants.any((v) => v.isNullable)));
 
     if (variants.isEmpty) {
       // anyOf: [{type: null}] — only null is valid.
@@ -351,8 +357,19 @@ final class SchemaParser {
       variants,
       keyword: 'anyOf',
       isNullable: isNullable,
+      sourceIndices: sourceIndices,
     );
   }
+
+  /// Whether the `type` next to a composition keyword lets `null` through:
+  /// true when there is none, or when it is `'null'` or a type array that
+  /// lists `'null'`. A value must match both the `type` and the composition.
+  bool _siblingTypeAllowsNull(Map<String, dynamic> raw) =>
+      switch (raw['type']) {
+        null => true,
+        final List<dynamic> types => types.contains('null'),
+        final type => type == 'null',
+      };
 
   List<SchemaObject> _parseBranches(List<dynamic> branches, String pointer) {
     return [
@@ -374,6 +391,7 @@ final class SchemaParser {
     List<SchemaObject> variants, {
     required String keyword,
     bool isNullable = false,
+    List<int>? sourceIndices,
   }) {
     // A single-branch union in an inline position (a parameter, a body) is
     // just that branch with extra ceremony: collapse it instead of generating
@@ -402,12 +420,19 @@ final class SchemaParser {
     // `int | float`: a union of `integer` and `number` branches is a `num`,
     // whichever keyword spells it. Dart has the union built in, so it needs no
     // sealed wrapper (see [numericPrimitiveType]).
-    if (raw['discriminator'] == null && _isIntegerOrNumber(variants)) {
+    // A `oneOf` keeps its `{type: 'null'}` branches as variants (an anyOf has
+    // already dropped them), so they are set aside here: `int | float | None`
+    // is a `num?` with either keyword.
+    final nonNull = variants.where((v) => v is! NullSchema).toList();
+    if (raw['discriminator'] == null && _isIntegerOrNumber(nonNull)) {
       return PrimitiveSchema(
         name: name,
         description: raw['description'] as String?,
         primitiveType: numericPrimitiveType,
-        isNullable: isNullable || variants.any((v) => v.isNullable),
+        isNullable:
+            isNullable ||
+            nonNull.length != variants.length ||
+            nonNull.any((v) => v.isNullable),
       );
     }
 
@@ -439,6 +464,7 @@ final class SchemaParser {
         discriminatorPropertyName,
         pointer,
         keyword,
+        sourceIndices,
       );
     }
 
@@ -597,9 +623,13 @@ final class SchemaParser {
     String discriminatorProperty,
     String pointer,
     String keyword,
+    List<int>? sourceIndices,
   ) {
-    for (var i = 0; i < variants.length; i++) {
-      final variant = variants[i];
+    for (var v = 0; v < variants.length; v++) {
+      final variant = variants[v];
+      // The branch's index in the spec: an anyOf has dropped its null
+      // branches from [variants].
+      final i = sourceIndices?[v] ?? v;
       if (!_hasDiscriminatorProperty(variant, discriminatorProperty)) {
         throw OpenApiParseException(
           '$keyword variant at index $i is missing the discriminator property '

@@ -11,20 +11,34 @@ import 'package:dio/dio.dart';
 
 import 'any_of/generated.dart';
 
-/// Answers each request with the canned JSON body of its path.
+/// Answers each request with the canned JSON body of its path, and records
+/// the bodies sent.
 class _CannedAdapter implements HttpClientAdapter {
+  final sent = <String, String>{};
+
   @override
   Future<ResponseBody> fetch(
     RequestOptions options,
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
-  ) async => ResponseBody.fromString(
-    jsonEncode(_answers[options.uri.path]),
-    200,
-    headers: {
-      Headers.contentTypeHeader: [Headers.jsonContentType],
-    },
-  );
+  ) async {
+    if (requestStream != null) {
+      final body = BytesBuilder();
+      await for (final chunk in requestStream) {
+        body.add(chunk);
+      }
+      sent['${options.method} ${options.uri.path}'] = utf8.decode(
+        body.takeBytes(),
+      );
+    }
+    return ResponseBody.fromString(
+      jsonEncode(_answers[options.uri.path]),
+      200,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
+    );
+  }
 
   @override
   void close({bool force = false}) {}
@@ -41,12 +55,15 @@ const _answers = <String, Object?>{
   '/readings/latest': null,
   '/notes/today': {'text': 'hi'},
   '/devices/spare': null,
+  '/notes/latest-text': null,
+  '/scores/top': 7,
+  '/labels': ['a', null],
 };
 
 Future<void> main(List<String> args, SendPort port) async {
+  final adapter = _CannedAdapter();
   final api = DefaultApi(
-    Dio(BaseOptions(baseUrl: 'https://api.test'))
-      ..httpClientAdapter = _CannedAdapter(),
+    Dio(BaseOptions(baseUrl: 'https://api.test'))..httpClientAdapter = adapter,
   );
 
   String describe(ListReadingsResponse response) => switch (response) {
@@ -92,6 +109,18 @@ Future<void> main(List<String> args, SendPort port) async {
     final IntOrDevice? source = m.source;
     final Object? owner = m.owner;
     final Owner? holder = m.holder;
+    // Typed locals: the driver only compiles if these are the generated types.
+    final Tag? tag = m.tag;
+    final Tag tagCopy = m.tagCopy;
+    final List<Tag?> tags = m.tags;
+    final num? scoreCopy = m.scoreCopy;
+    final List<num?> scores = m.scores;
+    final num? oneOfNum = m.oneOfNum;
+    String describeTag(Tag? t) => switch (t) {
+      TagString(:final value) => 'string:$value',
+      Device(:final serial) => 'device:$serial',
+      null => 'null',
+    };
     return {
       'value': '$value:${value.runtimeType}',
       'samples': samples.map((s) => '$s:${s.runtimeType}').toList(),
@@ -109,6 +138,12 @@ Future<void> main(List<String> args, SendPort port) async {
         OwnerString(:final value) => 'string:$value',
         null => 'null',
       },
+      'tag': describeTag(tag),
+      'tagCopy': describeTag(tagCopy),
+      'tags': tags.map(describeTag).toList(),
+      'scoreCopy': '$scoreCopy',
+      'scores': '$scores',
+      'oneOfNum': '$oneOfNum',
       'toJson': m.toJson(),
     };
   }
@@ -120,6 +155,10 @@ Future<void> main(List<String> args, SendPort port) async {
   final GetLatestReadingResponse? latest = await api.getLatestReading();
   final GetTodayNoteResponse? note = await api.getTodayNote();
   final List<Device>? spare = await api.listSpareDevices();
+  final String? latestText = await api.getLatestNoteText();
+  final num? top = await api.getTopScore();
+  await api.postScore(2.5);
+  final List<String?> labels = await api.listLabels();
 
   String animal(Map<String, Object?> json) => switch (Animal.fromJson(json)) {
     Cat(:final lives) => 'cat:$lives',
@@ -141,6 +180,12 @@ Future<void> main(List<String> args, SendPort port) async {
       'source': 5,
       'owner': 'me',
       'holder': 'me',
+      'tag': 'red',
+      'tagCopy': {'serial': 't'},
+      'tags': ['blue', null],
+      'scoreCopy': 2,
+      'scores': [1, 1.5],
+      'oneOfNum': 3,
     }),
     'measurementDoubles': measurement({
       'value': 1.5,
@@ -150,6 +195,12 @@ Future<void> main(List<String> args, SendPort port) async {
       'source': {'serial': 'd'},
       'owner': {'serial': 'o'},
       'holder': {'serial': 'o'},
+      'tag': {'serial': 't'},
+      'tagCopy': 'green',
+      'tags': <Object>[],
+      'scoreCopy': 2.5,
+      'scores': <Object>[],
+      'oneOfNum': 3.5,
     }),
     'measurementNulls': measurement({
       'value': null,
@@ -159,6 +210,12 @@ Future<void> main(List<String> args, SendPort port) async {
       'source': null,
       'owner': null,
       'holder': null,
+      'tag': null,
+      'tagCopy': 'x',
+      'tags': <Object>[],
+      'scoreCopy': 0,
+      'scores': <Object>[],
+      'oneOfNum': null,
     }),
     'slots': pairing.slots.map((d) => d?.serial).toList(),
     'labels': pairing.labels,
@@ -173,6 +230,10 @@ Future<void> main(List<String> args, SendPort port) async {
     'latest': latest == null,
     'todayNote': note?.text,
     'spare': spare == null,
+    'latestText': latestText == null,
+    'top': '$top',
+    'postedScore': adapter.sent['POST /scores/top'],
+    'labelList': labels,
     'nullDevice': withNulls.device == null,
     'nullNote': withNulls.note == null,
     'nullKind': withNulls.kind == null,
