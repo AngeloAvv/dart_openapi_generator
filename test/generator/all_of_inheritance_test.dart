@@ -78,6 +78,13 @@ void main() {
       );
     });
 
+    test('a lone \$ref to a named array alias is reported', () {
+      expect(
+        generated.warnings,
+        contains(allOf(contains('"TagsWrapper"'), contains('array'))),
+      );
+    });
+
     test('a lone \$ref does not repeat the warning of its target', () {
       expect(
         generated.warnings.where((w) => w.contains('allOf member of "Mixed"')),

@@ -86,3 +86,9 @@ components:
       allOf:
         - $ref: '#/components/schemas/Pet'
         - $ref: '#/components/schemas/Dog'
+    Tags:
+      type: array
+      items: {type: string}
+    TagsWrapper:
+      allOf:
+        - $ref: '#/components/schemas/Tags'

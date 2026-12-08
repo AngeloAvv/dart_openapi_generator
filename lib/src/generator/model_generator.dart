@@ -806,8 +806,9 @@ final class ModelGenerator {
         'has conflicting types across members. Using first occurrence.',
       );
     }
-    // A lone direct member that is a named schema (a typedef or enum alias)
-    // is a wrapper, not a composition: its own model reports it. An inline
+    // A lone direct member that is a named enum or primitive alias is a
+    // wrapper, not a composition: its own model reports it. A named array
+    // alias generates no field here, so it is always reported. An inline
     // member (no name) or a member of an inline nested composition has no
     // model of its own to report it, so it is always reported here.
     for (final entry in flat.reportable) {
@@ -815,7 +816,8 @@ final class ModelGenerator {
       if (schema.schemas.length == 1 &&
           entry.direct &&
           member.name != null &&
-          member is! OneOfSchema) {
+          member is! OneOfSchema &&
+          member is! ArraySchema) {
         continue;
       }
       onWarning?.call(
