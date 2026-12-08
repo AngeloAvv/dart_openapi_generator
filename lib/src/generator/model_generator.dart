@@ -65,6 +65,13 @@ final class ModelGenerator {
   Map<String, String> generate(SpecDocument document) {
     final multipartBodies = multipartBodySchemaNames(document);
     _warnSharedMultipartModels(document, multipartBodies);
+    // Names of the `allOf` component schemas: the only compositions that get
+    // a model, and so a warning, of their own. A name alone is not enough: an
+    // inline wrapper around a `$ref` takes the name of its target.
+    final compositions = <String>{
+      for (final e in document.schemas.entries)
+        if (e.value is AllOfSchema) e.key,
+    };
     final result = <String, String>{};
     for (final file in _layout.files) {
       final body = <Spec>[];
@@ -84,6 +91,7 @@ final class ModelGenerator {
           file,
           _layout.unionsImplementedBy(specName),
           multipartBody: multipartBodies.contains(specName),
+          compositions: compositions,
         );
         body.addAll(specs.body);
         imports.addAll(specs.imports);
@@ -169,6 +177,7 @@ final class ModelGenerator {
     String selfFile,
     List<String> implementsClauses, {
     bool multipartBody = false,
+    Set<String>? compositions,
   }) {
     // _CyclicRefSchema is private to schema_object.dart; use isCyclicRef() to
     // detect it before entering the switch. A top-level cyclic-ref sentinel
@@ -198,6 +207,7 @@ final class ModelGenerator {
         selfFile,
         implementsClauses: implementsClauses,
         multipartBody: multipartBody,
+        compositions: compositions,
       ),
       OneOfSchema() => _oneOfSpecs(
         specName,
@@ -798,8 +808,13 @@ final class ModelGenerator {
     String selfFile, {
     List<String> implementsClauses = const [],
     bool multipartBody = false,
+    Set<String>? compositions,
   }) {
-    final flat = flattenAllOf(schema);
+    final flat = flattenAllOf(
+      schema,
+      hasOwnModel:
+          compositions == null ? null : (c) => compositions.contains(c.name),
+    );
     for (final name in flat.conflicts) {
       onWarning?.call(
         'allOf merge conflict: property "$name" in "$specName" '

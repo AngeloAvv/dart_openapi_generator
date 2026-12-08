@@ -43,7 +43,16 @@ class FlattenedAllOf {
 /// compositions (a `$ref` to a parent that extends another schema) are
 /// flattened recursively, so a chain C → B → A carries the properties and
 /// `required` names of every ancestor.
-FlattenedAllOf flattenAllOf(AllOfSchema schema) {
+///
+/// A nested composition has a model of its own, which reports its unmergeable
+/// members, when [hasOwnModel] says so; by default, when it is named. A name
+/// does not prove it: the parser gives an inline `allOf` that wraps a single
+/// `$ref` the name of that target.
+FlattenedAllOf flattenAllOf(
+  AllOfSchema schema, {
+  bool Function(AllOfSchema composition)? hasOwnModel,
+}) {
+  final owned = hasOwnModel ?? (AllOfSchema c) => c.name != null;
   final properties = <String, SchemaProperty>{};
   final required = <String>{};
   final unmerged = <SchemaObject>[];
@@ -77,7 +86,7 @@ FlattenedAllOf flattenAllOf(AllOfSchema schema) {
             additionalProperties = true;
           }
         case AllOfSchema():
-          merge(member, reported: reported && member.name == null);
+          merge(member, reported: reported && !owned(member));
         default:
           unmerged.add(member);
           if (reported) {

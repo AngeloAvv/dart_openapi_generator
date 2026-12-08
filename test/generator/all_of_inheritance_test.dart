@@ -85,6 +85,13 @@ void main() {
       );
     });
 
+    test('a named array behind an inline nested allOf is reported', () {
+      expect(
+        generated.warnings,
+        contains(allOf(contains('"NestedTagsWrapper"'), contains('array'))),
+      );
+    });
+
     test('a lone \$ref does not repeat the warning of its target', () {
       expect(
         generated.warnings.where((w) => w.contains('allOf member of "Mixed"')),

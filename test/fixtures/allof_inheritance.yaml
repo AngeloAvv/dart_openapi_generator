@@ -92,3 +92,7 @@ components:
     TagsWrapper:
       allOf:
         - $ref: '#/components/schemas/Tags'
+    NestedTagsWrapper:
+      allOf:
+        - allOf:
+            - $ref: '#/components/schemas/Tags'
