@@ -71,10 +71,22 @@ void main() {
       );
     });
 
+    test('a lone inline array member is reported', () {
+      expect(
+        generated.warnings,
+        contains(allOf(contains('"InlineArray"'), contains('array'))),
+      );
+    });
+
     test('a lone \$ref does not repeat the warning of its target', () {
       expect(
         generated.warnings.where((w) => w.contains('allOf member of "Mixed"')),
         hasLength(1),
+      );
+      expect(source('mixed_child'), contains('class MixedChild'));
+      expect(
+        generated.warnings.where((w) => w.contains('"MixedChild"')),
+        isEmpty,
       );
     });
   });

@@ -75,6 +75,13 @@ components:
                 x: {type: string}
             - type: array
               items: {type: string}
+    InlineArray:
+      allOf:
+        - type: array
+          items: {type: string}
+    MixedChild:
+      allOf:
+        - $ref: '#/components/schemas/Mixed'
     Diamond:
       allOf:
         - $ref: '#/components/schemas/Pet'

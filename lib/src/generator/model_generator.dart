@@ -806,14 +806,15 @@ final class ModelGenerator {
         'has conflicting types across members. Using first occurrence.',
       );
     }
-    // A lone direct member is a wrapper around a named schema (a typedef or
-    // enum alias), not a composition: nothing is lost by not merging it. A
-    // member of an inline nested composition has no model of its own to
-    // report it, so it is always reported here.
+    // A lone direct member that is a named schema (a typedef or enum alias)
+    // is a wrapper, not a composition: its own model reports it. An inline
+    // member (no name) or a member of an inline nested composition has no
+    // model of its own to report it, so it is always reported here.
     for (final entry in flat.reportable) {
       final member = entry.member;
       if (schema.schemas.length == 1 &&
           entry.direct &&
+          member.name != null &&
           member is! OneOfSchema) {
         continue;
       }
