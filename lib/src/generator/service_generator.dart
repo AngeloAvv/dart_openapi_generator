@@ -12,6 +12,7 @@ import '../parser/operation_naming.dart';
 import 'code_builder_emitter.dart';
 import 'code_builder_helpers.dart';
 import 'form_body.dart';
+import 'strong_scalars.dart';
 
 /// Converts [SpecDocument.operations] (grouped by tag) into a map of
 /// filename → Dart source for one [{Tag}Api] class per tag.
@@ -51,12 +52,16 @@ final class ServiceGenerator {
   /// once per document by the caller, like [NameRegistry].
   final ModelLayout _layout;
 
-  const ServiceGenerator(
+  final StrongScalars _scalars;
+
+  ServiceGenerator(
     this._registry,
     this._layout, {
     this.onWarning,
     DateTimeConverter dateTimeConverter = DateTimeConverter.iso8601,
-  }) : _dateTimeConverter = dateTimeConverter;
+    StrongScalars? strongScalars,
+  }) : _dateTimeConverter = dateTimeConverter,
+       _scalars = strongScalars ?? StrongScalars();
 
   /// Generates one Dart source file per tag in [document].
   ///
@@ -136,8 +141,16 @@ final class ServiceGenerator {
         for (final imp in dartImports.toList()..sort()) {
           lib.directives.add(Directive.import(imp));
         }
-        lib.directives.add(Directive.import('package:dio/dio.dart'));
-        for (final imp in imports) {
+        final packageImports =
+            {
+                'package:dio/dio.dart',
+                ...imports.where((i) => i.startsWith('package:')),
+              }.toList()
+              ..sort();
+        for (final imp in [
+          ...packageImports,
+          ...imports.where((i) => !i.startsWith('package:')),
+        ]) {
           lib.directives.add(Directive.import(imp));
         }
 
@@ -209,6 +222,15 @@ final class ServiceGenerator {
       // Parameter imports (enum/object/allOf types used in path/query/header params)
       for (final param in op.parameters) {
         _addParamSchemaImport(param.schema, importSet);
+        // Header values stay Strings (see the header parameters).
+        final effective = _effectiveSchema(param.schema);
+        if (param.location != 'header' && effective is PrimitiveSchema) {
+          final import = _scalars.importOf(
+            effective.primitiveType,
+            effective.format,
+          );
+          if (import != null) importSet.add(import);
+        }
       }
     }
 
@@ -301,7 +323,15 @@ final class ServiceGenerator {
     Map<OperationItem, _BodyPlan> bodyPlans,
   ) {
     final importSet = _collectModelImports(ops, bodyPlans);
-    return importSet.toList()..sort();
+    // Package imports come before the relative ones.
+    return importSet.toList()..sort(
+      (a, b) =>
+          a.startsWith('package:') == b.startsWith('package:')
+              ? a.compareTo(b)
+              : a.startsWith('package:')
+              ? -1
+              : 1,
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -977,6 +1007,14 @@ final class ServiceGenerator {
     final dart = escapeKeyword(toLowerCamelCase(p.name));
     // Dio stringifies query values with toString(), which for a DateTime emits
     // "2026-08-18 10:00:00.000" instead of an ISO-8601 instant.
+    if (_effectiveSchema(p.schema) case PrimitiveSchema(
+      :final primitiveType,
+      :final format,
+    ) when _scalars.isStrong(primitiveType, format)) {
+      return p.required
+          ? refer(dart).property('toString').call([])
+          : refer(dart).nullSafeProperty('toString').call([]);
+    }
     if (_paramIsDateTime(p.schema)) {
       return p.required
           ? refer(dart).property('toIso8601String').call([])
@@ -1260,7 +1298,7 @@ final class ServiceGenerator {
       }
     }
 
-    final encoder = FormBodyEncoder(_dateTimeConverter, warnings.add);
+    final encoder = FormBodyEncoder(_dateTimeConverter, warnings.add, _scalars);
     if (isMultipart) {
       final adds = encoder.multipartStatements(properties);
       return plan(
@@ -1432,6 +1470,9 @@ final class ServiceGenerator {
       return targetClass;
     }
     return switch (schema) {
+      PrimitiveSchema(:final primitiveType, :final format)
+          when _scalars.isStrong(primitiveType, format) =>
+        _scalars.dartType(primitiveType, format)!,
       // Mirrors ModelGenerator's primitive mapping: string + date-time is a
       // DateTime, not a String.
       PrimitiveSchema(primitiveType: 'string', format: 'date-time') =>
@@ -1550,7 +1591,8 @@ final class ServiceGenerator {
     final effective = _effectiveSchema(schema);
     return effective is PrimitiveSchema &&
         effective.primitiveType == 'string' &&
-        effective.format != 'date-time';
+        effective.format != 'date-time' &&
+        !_scalars.isStrong(effective.primitiveType, effective.format);
   }
 
   /// Whether [schema] produces a Dart `DateTime` and therefore has to be

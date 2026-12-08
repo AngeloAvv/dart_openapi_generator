@@ -1,14 +1,17 @@
 import 'package:build/build.dart';
 import 'package:dart_openapi_generator/src/date_time_converter.dart';
+import 'package:dart_openapi_generator/src/decimal_type.dart';
 import 'package:dart_openapi_generator/src/generator_config.dart';
 import 'package:dart_openapi_generator/src/model_class_modifier.dart';
 import 'package:dart_openapi_generator/src/unknown_discriminator.dart';
+import 'package:dart_openapi_generator/src/uuid_type.dart';
 import 'package:test/test.dart';
 
 GeneratorConfig _fromConfig(Map<String, dynamic> config) =>
     GeneratorConfig.fromBuilderOptions(BuilderOptions(config));
 
 void main() {
+  _strongTypeOptions();
   group('required fields', () {
     test('missing input_spec throws ArgumentError', () {
       expect(
@@ -263,6 +266,61 @@ void main() {
       expect(config.dateTimeConverter, equals(DateTimeConverter.timestamp));
       expect(config.modelClassModifier, equals(ModelClassModifier.none));
       expect(config.debugLogging, isTrue);
+    });
+  });
+}
+
+void _strongTypeOptions() {
+  const base = {'input_spec': 'openapi.yaml', 'output_dir': 'lib/generated'};
+
+  group('uuid_type / decimal_type parsing', () {
+    test('default to the strong types', () {
+      final config = _fromConfig(base);
+      expect(config.uuidType, UuidType.uuidValue);
+      expect(config.decimalType, DecimalType.decimal);
+    });
+
+    test('accept string', () {
+      final config = _fromConfig({
+        ...base,
+        'uuid_type': 'string',
+        'decimal_type': 'string',
+      });
+      expect(config.uuidType, UuidType.string);
+      expect(config.decimalType, DecimalType.string);
+    });
+
+    test('accept the strong names explicitly', () {
+      final config = _fromConfig({
+        ...base,
+        'uuid_type': 'uuid_value',
+        'decimal_type': 'decimal',
+      });
+      expect(config.uuidType, UuidType.uuidValue);
+      expect(config.decimalType, DecimalType.decimal);
+    });
+
+    test('reject unknown values naming the option', () {
+      expect(
+        () => _fromConfig({...base, 'uuid_type': 'guid'}),
+        throwsA(
+          isA<ArgumentError>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains('uuid_type'), contains('uuid_value, string')),
+          ),
+        ),
+      );
+      expect(
+        () => _fromConfig({...base, 'decimal_type': 3}),
+        throwsA(
+          isA<ArgumentError>().having(
+            (e) => e.message,
+            'message',
+            contains('decimal_type'),
+          ),
+        ),
+      );
     });
   });
 }

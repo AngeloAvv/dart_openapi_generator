@@ -537,6 +537,7 @@ Future<TokenResponse> createSession(
 | `string`, `integer`, `number` | The value as text |
 | `boolean` | `true` / `false` |
 | `format: date-time` | Its `toJson()` value — ISO 8601, or milliseconds with `date_time_converter: timestamp` |
+| `format: uuid`, `format: decimal` | The value as text |
 | `enum` | Its wire value |
 | `array` of scalars, `style: form` + `explode: true` (the default) | The field repeated: `tags=a&tags=b` |
 | `array`, `explode: false` / `spaceDelimited` / `pipeDelimited` | One field: `tags=a,b` / `a b` / `a\|b` (a Dio `ListParam`) |

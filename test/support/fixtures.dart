@@ -3,8 +3,10 @@ import 'dart:isolate';
 import 'package:dart_openapi_generator/src/builder/open_api_builder.dart';
 import 'package:dart_openapi_generator/src/date_time_converter.dart';
 import 'package:dart_openapi_generator/src/generator_config.dart';
+import 'package:dart_openapi_generator/src/decimal_type.dart';
 import 'package:dart_openapi_generator/src/model_class_modifier.dart';
 import 'package:dart_openapi_generator/src/unknown_discriminator.dart';
+import 'package:dart_openapi_generator/src/uuid_type.dart';
 import 'package:path/path.dart' as p;
 
 /// Absolute path of `test/fixtures/<name>`.
@@ -28,6 +30,8 @@ Future<({Map<String, String> files, List<String> warnings})> generateFixture(
   ModelClassModifier modelClassModifier = ModelClassModifier.final$,
   UnknownDiscriminator unknownDiscriminator = UnknownDiscriminator.strict,
   List<String> lenientUnions = const [],
+  UuidType uuidType = UuidType.uuidValue,
+  DecimalType decimalType = DecimalType.decimal,
 }) async => OpenApiBuilder.generateFiles(
   GeneratorConfig(
     inputSpec: await fixturePath(name),
@@ -37,6 +41,8 @@ Future<({Map<String, String> files, List<String> warnings})> generateFixture(
     modelClassModifier: modelClassModifier,
     unknownDiscriminator: unknownDiscriminator,
     lenientUnions: lenientUnions,
+    uuidType: uuidType,
+    decimalType: decimalType,
     debugLogging: false,
   ),
 );
