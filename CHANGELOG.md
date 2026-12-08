@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Schema and property descriptions become doc comments on the models.** `description` was ignored on models: classes, enums and fields had no `///`, so the documentation written in the spec never reached the IDE (services already documented operations and parameters). The `description` of a component schema, or its `title` when it has none, now documents the generated class, enum, typedef or `oneOf` union (ahead of the warning a union without `discriminator` already carried), and the `description` of a property documents its field. Every line of a multi-line description gets the `///` prefix. A schema or property without a description generates the same code as before. ([#71](https://github.com/AngeloAvv/dart_openapi_generator/issues/71))
+
 ### Fixed
 
 - **`$ref` to `components/requestBodies`, `components/responses` and path items is followed.** A request body or a response declared as a Reference Object was read as an empty object: the method had no `body` parameter and returned `Future<void>`, and a `$ref` path item (`components/pathItems` in 3.1, or any local pointer) dropped every operation under it. All three now resolve like the parameter `$ref` already did, chains of references included, and a circular chain fails the build with the pointer of the offending reference. A path item `$ref` next to local fields keeps them: the referenced item is the base, the local fields it does not define are added, and a local field wins over the referenced one on conflict. Local pointers may traverse array indices (`#/x-path-items/0`). ([#34](https://github.com/AngeloAvv/dart_openapi_generator/issues/34))
