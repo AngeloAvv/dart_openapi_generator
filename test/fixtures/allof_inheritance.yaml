@@ -125,6 +125,14 @@ components:
         - type: object
           properties:
             additional_properties: {type: string}
+    OptionalBase:
+      type: object
+      properties:
+        id: {type: string}
+    RequiredChild:
+      allOf:
+        - $ref: '#/components/schemas/OptionalBase'
+      required: [id]
     Holder:
       type: object
       properties:

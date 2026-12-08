@@ -206,11 +206,14 @@ final class SchemaParser {
     // `properties` and `additionalProperties` declared beside the `allOf` of a
     // component schema are one more object member. It goes first, so that on a
     // name conflict its property is the one kept when the members are merged.
-    // A `required`-only sibling adds no fields, and an inline wrapper (a
-    // property, an array item) keeps being typed as the schema it references.
+    // A `required`-only sibling of a component adds no fields but still makes
+    // inherited ones required. An inline wrapper (a property, an array item)
+    // ignores siblings and keeps being typed as the schema it references.
     final siblingProperties = raw['properties'];
+    final siblingRequired = raw['required'];
     if (name != null &&
         ((siblingProperties is Map && siblingProperties.isNotEmpty) ||
+            (siblingRequired is List && siblingRequired.isNotEmpty) ||
             raw.containsKey('additionalProperties'))) {
       schemas.add(
         _parseObject(

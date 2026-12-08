@@ -35,6 +35,13 @@ void main() {
     });
   });
 
+  test('a required-only sibling of allOf makes the inherited property '
+      'required', () {
+    final child = source('required_child');
+    expect(child, contains('required this.id'));
+    expect(child, contains('final String id;'));
+  });
+
   group('allOf member that cannot be merged', () {
     test('a oneOf member is reported, not dropped silently', () {
       expect(
