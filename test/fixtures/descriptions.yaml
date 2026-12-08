@@ -1,0 +1,77 @@
+# Feature: schema and property descriptions become doc comments on models.
+#   User/Role/Handle/Tags/Pet show the description (or title) of a class, enum,
+#   typedef and union; Notes holds multi-line and special-character texts.
+openapi: "3.0.3"
+info:
+  title: "Descriptions Fixture"
+  version: "1.0.0"
+paths: {}
+components:
+  schemas:
+    User:
+      type: object
+      description: A registered user.
+      required: [id]
+      properties:
+        id: {type: string}
+        email: {type: string, description: Primary email address.}
+        role: {$ref: '#/components/schemas/Role'}
+        status:
+          type: string
+          description: Account status.
+          enum: [active, closed]
+    Role:
+      type: string
+      description: The user's role.
+      enum: [admin, member]
+    Titled:
+      type: object
+      title: A titled object
+      properties:
+        name: {type: string}
+    Both:
+      type: object
+      title: Ignored title
+      description: The description wins.
+      properties:
+        name: {type: string}
+    Handle:
+      type: string
+      description: A short user handle.
+    Tags:
+      type: array
+      description: Free-form tags.
+      items: {type: string}
+    Pet:
+      description: Any kind of pet.
+      oneOf:
+        - $ref: '#/components/schemas/Cat'
+        - $ref: '#/components/schemas/Dog'
+      discriminator:
+        propertyName: kind
+    Cat:
+      type: object
+      description: A cat.
+      required: [kind]
+      properties:
+        kind: {type: string}
+    Dog:
+      type: object
+      required: [kind]
+      properties:
+        kind: {type: string}
+    Plain:
+      description: Either of two shapes.
+      oneOf:
+        - $ref: '#/components/schemas/Cat'
+        - $ref: '#/components/schemas/Dog'
+    Notes:
+      type: object
+      description: |
+        First line.
+
+        Second paragraph with a "quote", a $dollar, a \backslash and */ a comment end.
+      properties:
+        text:
+          type: string
+          description: "Line one\nline two\r\nline three"

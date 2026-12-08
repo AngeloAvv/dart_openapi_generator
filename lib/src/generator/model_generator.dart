@@ -204,6 +204,68 @@ final class ModelGenerator {
       );
       return const _SchemaSpecs();
     }
+    return _documented(
+      specName,
+      schema,
+      _specsForSchema(
+        specName,
+        schema,
+        selfFile,
+        implementsClauses,
+        multipartBody: multipartBody,
+        compositions: compositions,
+      ),
+    );
+  }
+
+  /// [specs] with the `description` (or `title`) of [schema] as the doc
+  /// comment of the class, enum or typedef declared for [specName].
+  _SchemaSpecs _documented(
+    String specName,
+    SchemaObject schema,
+    _SchemaSpecs specs,
+  ) {
+    final description = schema.description?.trim();
+    if (description == null || description.isEmpty) return specs;
+    final className = _registry.dartClassName(specName);
+    final doc = docLines(description);
+    final body = <Spec>[
+      for (final spec in specs.body)
+        switch (spec) {
+          Class(:final name) when name == className => spec.rebuild(
+            (c) => c.docs.replace([
+              ...doc,
+              if (spec.docs.isNotEmpty) '///',
+              ...spec.docs,
+            ]),
+          ),
+          Enum(:final name) when name == className => spec.rebuild(
+            (e) => e.docs.replace([...doc, ...spec.docs]),
+          ),
+          TypeDef(:final name) when name == className => spec.rebuild(
+            (t) => t.docs.replace([...doc, ...spec.docs]),
+          ),
+          _ => spec,
+        },
+    ];
+    return _SchemaSpecs(
+      body: body,
+      imports: specs.imports,
+      needsUndefined: specs.needsUndefined,
+      needsListEquals: specs.needsListEquals,
+      needsMapEquals: specs.needsMapEquals,
+      needsDeepEquals: specs.needsDeepEquals,
+    );
+  }
+
+  _SchemaSpecs _specsForSchema(
+    String specName,
+    SchemaObject schema,
+    String selfFile,
+    List<String> implementsClauses, {
+    bool multipartBody = false,
+    Set<String>? compositions,
+  }) {
     return switch (schema) {
       ObjectSchema() => _objectSpecs(
         specName,
@@ -479,6 +541,10 @@ final class ModelGenerator {
             f.modifier = FieldModifier.final$;
             f.name = p.fieldName;
             f.type = refer(p.isNullable ? '${p.dartType}?' : p.dartType);
+            final description = p.description;
+            if (description != null && description.trim().isNotEmpty) {
+              f.docs.addAll(docLines(description.trim()));
+            }
             if (p.specName == r'$additionalProperties') {
               f.docs.add(
                 '/// Additional properties from the JSON object. Always non-null; defaults to an empty map.',
@@ -999,6 +1065,7 @@ final class ModelGenerator {
                 constraints: p.constraints,
                 isReadOnly: p.isReadOnly,
                 isWriteOnly: p.isWriteOnly,
+                description: p.description,
               ),
             )
             .toList();
@@ -1525,6 +1592,7 @@ final class ModelGenerator {
             isMapOfGenerated: false,
             schema: prop.schema,
             constraints: prop.constraints,
+            description: prop.description,
           ),
         );
         continue;
@@ -1585,6 +1653,7 @@ final class ModelGenerator {
           isAny: isAny,
           schema: prop.schema,
           constraints: prop.constraints,
+          description: prop.description,
         ),
       );
     }
@@ -2557,6 +2626,9 @@ final class _ResolvedProp {
   /// [SchemaProperty.constraints].
   final Map<String, Object> constraints;
 
+  /// The description of the property itself, emitted as the doc of its field.
+  final String? description;
+
   const _ResolvedProp({
     required this.specName,
     required this.fieldName,
@@ -2580,5 +2652,6 @@ final class _ResolvedProp {
     this.isAny = false,
     required this.schema,
     this.constraints = const {},
+    this.description,
   });
 }

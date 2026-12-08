@@ -449,17 +449,17 @@ final class ServiceGenerator {
           op.summary ??
           op.operationId ??
           '${op.method.toUpperCase()} ${op.path}';
-      m.docs.addAll(_docLines(docTitle));
+      m.docs.addAll(docLines(docTitle));
       if (op.requestBody case RequestBodyObject(
         :final suffix,
         :final mediaType?,
       ) when suffix.isNotEmpty) {
         m.docs.add('///');
-        m.docs.addAll(_docLines('Sends the request body as `$mediaType`.'));
+        m.docs.addAll(docLines('Sends the request body as `$mediaType`.'));
       }
       if (op.description != null && op.description != op.summary) {
         m.docs.add('///');
-        m.docs.addAll(_docLines(op.description!));
+        m.docs.addAll(docLines(op.description!));
       }
       final paramsWithDesc =
           [...pathParams, ...queryParams, ...headerParams]
@@ -469,7 +469,7 @@ final class ServiceGenerator {
         m.docs.add('///');
         m.docs.add('/// Parameters:');
         for (final p in paramsWithDesc) {
-          m.docs.addAll(_docLines('- [${names[p]}] ${p.description}'));
+          m.docs.addAll(docLines('- [${names[p]}] ${p.description}'));
         }
       }
       final responseDoc = switch (responseKind) {
@@ -2290,14 +2290,6 @@ final class ServiceGenerator {
         ? '$label (${body.mediaType})'
         : label;
   }
-
-  /// Turns free-form spec [text] into dartdoc lines: every line of [text]
-  /// gets the `///` prefix, so a description with line breaks cannot leave
-  /// bare text in the generated file. Blank lines become a bare `///`.
-  List<String> _docLines(String text) => [
-    for (final line in text.split(RegExp(r'\r\n|\r|\n')))
-      line.trimRight().isEmpty ? '///' : '/// ${line.trimRight()}',
-  ];
 
   /// Splits [paragraph] into dartdoc lines that fit in 80 columns once
   /// indented and prefixed with `/// ` (6 characters).
