@@ -203,6 +203,29 @@ final class SchemaParser {
       );
     }
     final schemas = <SchemaObject>[];
+    // `properties`, `required` and `additionalProperties` declared beside the
+    // `allOf` are one more object member. It goes first, so that on a name
+    // conflict its property is the one kept when the members are merged.
+    if (raw.containsKey('properties') ||
+        raw.containsKey('required') ||
+        raw.containsKey('additionalProperties')) {
+      schemas.add(
+        _parseObject(
+          {
+            for (final key in const [
+              'properties',
+              'required',
+              'additionalProperties',
+            ])
+              if (raw.containsKey(key)) key: raw[key],
+          },
+          pointer,
+          null,
+          false,
+          name ?? owner,
+        ),
+      );
+    }
     for (var i = 0; i < allOfList.length; i++) {
       schemas.add(
         parseWithName(

@@ -105,6 +105,36 @@ void main() {
     });
   });
 
+  group('properties and required declared beside allOf', () {
+    test('the schema itself keeps them next to its members', () {
+      final puppy = source('puppy');
+      expect(puppy, contains('required this.nickname'));
+      expect(puppy, contains('required this.id'));
+    });
+
+    test('descendants inherit them', () {
+      final whelp = source('whelp');
+      expect(whelp, contains('required this.nickname'));
+      expect(whelp, contains('required this.id'));
+      expect(whelp, contains('age'));
+    });
+
+    test('a sibling property wins over a member on a name conflict', () {
+      expect(source('shadow'), contains('final int id;'));
+    });
+  });
+
+  group('inherited additionalProperties next to a colliding property', () {
+    test('the synthetic map takes a distinct field name', () {
+      final child = source('extra_child').replaceAll(RegExp(r'\s+'), ' ');
+      expect(child, contains('final String? additionalProperties;'));
+      expect(child, contains('Map<String, int> additionalProperties2'));
+      expect(child, contains("json['additional_properties']"));
+      expect(child, contains("json['additionalProperties']"));
+      expect(child, contains("'additionalProperties': additionalProperties2"));
+    });
+  });
+
   test('a shared ancestor is merged once', () {
     expect(generated.warnings.where((w) => w.contains('Diamond')), isEmpty);
     expect('required this.id'.allMatches(source('diamond')), hasLength(1));

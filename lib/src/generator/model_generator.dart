@@ -334,9 +334,17 @@ final class ModelGenerator {
           schema.additionalProperties is SchemaObject
               ? schema.additionalProperties as SchemaObject
               : null;
+      // A real property can resolve to the same Dart name (`additional_properties`
+      // → `additionalProperties`): the map then takes a counter, as inline
+      // enums do. Its wire key is untouched.
+      final taken = {for (final p in resolvedProps) p.fieldName};
+      var mapField = 'additionalProperties';
+      for (var counter = 2; taken.contains(mapField); counter++) {
+        mapField = 'additionalProperties$counter';
+      }
       additionalPropEntry = _ResolvedProp(
         specName: r'$additionalProperties',
-        fieldName: 'additionalProperties',
+        fieldName: mapField,
         dartType: apType,
         isNullable: false, // always present (defaults to empty map)
         isRequired: true,

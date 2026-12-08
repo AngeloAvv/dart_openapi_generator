@@ -96,3 +96,32 @@ components:
       allOf:
         - allOf:
             - $ref: '#/components/schemas/Tags'
+    Puppy:
+      allOf:
+        - $ref: '#/components/schemas/Entity'
+      properties:
+        nickname: {type: string}
+      required: [nickname]
+    Whelp:
+      allOf:
+        - $ref: '#/components/schemas/Puppy'
+        - type: object
+          properties:
+            age: {type: integer}
+    Shadow:
+      allOf:
+        - $ref: '#/components/schemas/Entity'
+      properties:
+        id: {type: integer}
+    Extra:
+      type: object
+      properties:
+        a: {type: string}
+      additionalProperties:
+        type: integer
+    ExtraChild:
+      allOf:
+        - $ref: '#/components/schemas/Extra'
+        - type: object
+          properties:
+            additional_properties: {type: string}
