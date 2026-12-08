@@ -144,6 +144,33 @@ components:
       type: object
       properties:
         status: {$ref: '#/components/schemas/StatusAlias'}
+    SiblingEnumChild:
+      allOf:
+        - type: object
+          properties:
+            status:
+              type: string
+              enum: [ready, done]
+      properties:
+        status:
+          type: string
+          enum: [ready]
+    GhostHolder:
+      type: object
+      properties:
+        Ghost:
+          allOf:
+            - oneOf:
+                - $ref: '#/components/schemas/Pet'
+                - type: object
+                  properties:
+                    other: {type: string}
+    Ghost:
+      allOf:
+        - $ref: '#/components/schemas/Pet'
+    GhostChild:
+      allOf:
+        - $ref: '#/components/schemas/GhostHolder/properties/Ghost'
     Holder:
       type: object
       properties:

@@ -64,6 +64,25 @@ void main() {
     });
   });
 
+  test(
+    'a sibling enum wins over the enum of a member for the hoisted type',
+    () {
+      final child = source('sibling_enum_child');
+      expect(child, contains('SiblingEnumChildStatus'));
+      final enumSource = source('sibling_enum_child_status');
+      expect(enumSource, contains('ready'));
+      expect(enumSource, isNot(contains('done')));
+    },
+  );
+
+  test('a ref into a property is not mistaken for a component of the same '
+      'name', () {
+    expect(
+      generated.warnings,
+      contains(allOf(contains('"GhostChild"'), contains('oneOf'))),
+    );
+  });
+
   test('additionalProperties of a member is preserved', () {
     expect(source('collar'), contains('additionalProperties'));
   });

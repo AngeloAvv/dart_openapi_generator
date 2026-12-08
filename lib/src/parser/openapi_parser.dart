@@ -77,11 +77,10 @@ final class OpenApiParser {
       final pointer =
           '#/components/schemas/${_encodePointerSegment(entry.key)}';
       if (entry.value is Map) {
-        resolvedSchemas[entry.key] = schemaParser.parseWithName(
-          Map<String, dynamic>.from(entry.value as Map),
-          pointer,
-          entry.key,
-        );
+        // Through the resolver, so that a `$ref` to the component returns this
+        // very instance: the generator tells component compositions apart
+        // from inline ones by identity.
+        resolvedSchemas[entry.key] = refResolver.resolve(pointer, pointer);
       }
     }
 

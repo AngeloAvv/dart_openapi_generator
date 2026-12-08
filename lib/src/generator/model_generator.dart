@@ -65,13 +65,14 @@ final class ModelGenerator {
   Map<String, String> generate(SpecDocument document) {
     final multipartBodies = multipartBodySchemaNames(document);
     _warnSharedMultipartModels(document, multipartBodies);
-    // Names of the `allOf` component schemas: the only compositions that get
-    // a model, and so a warning, of their own. A name alone is not enough: an
-    // inline wrapper around a `$ref` takes the name of its target.
-    final compositions = <String>{
-      for (final e in document.schemas.entries)
-        if (e.value is AllOfSchema) e.key,
-    };
+    // The `allOf` component schemas: the only compositions that get a model,
+    // and so a warning, of their own. Matched by identity, not by name: an
+    // inline wrapper around a `$ref` takes the name of its target, and a
+    // pointer into a property takes the name of that property, which may be
+    // the name of an unrelated component.
+    final compositions =
+        Set<AllOfSchema>.identity()
+          ..addAll(document.schemas.values.whereType<AllOfSchema>());
     final result = <String, String>{};
     for (final file in _layout.files) {
       final body = <Spec>[];
@@ -177,7 +178,7 @@ final class ModelGenerator {
     String selfFile,
     List<String> implementsClauses, {
     bool multipartBody = false,
-    Set<String>? compositions,
+    Set<AllOfSchema>? compositions,
   }) {
     // _CyclicRefSchema is private to schema_object.dart; use isCyclicRef() to
     // detect it before entering the switch. A top-level cyclic-ref sentinel
@@ -816,12 +817,12 @@ final class ModelGenerator {
     String selfFile, {
     List<String> implementsClauses = const [],
     bool multipartBody = false,
-    Set<String>? compositions,
+    Set<AllOfSchema>? compositions,
   }) {
     final flat = flattenAllOf(
       schema,
       hasOwnModel:
-          compositions == null ? null : (c) => compositions.contains(c.name),
+          compositions == null ? null : (c) => compositions.contains(c),
     );
     for (final name in flat.conflicts) {
       onWarning?.call(
