@@ -125,3 +125,15 @@ components:
         - type: object
           properties:
             additional_properties: {type: string}
+    Holder:
+      type: object
+      properties:
+        pet:
+          allOf:
+            - $ref: '#/components/schemas/Pet'
+          required: [id]
+        extended:
+          allOf:
+            - $ref: '#/components/schemas/Pet'
+          properties:
+            extra: {type: string}

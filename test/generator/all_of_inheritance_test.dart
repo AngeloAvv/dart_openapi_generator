@@ -124,6 +124,20 @@ void main() {
     });
   });
 
+  group('inline allOf wrapper around a single \$ref', () {
+    test('a constraint-only sibling keeps the referenced type', () {
+      final holder = source('holder');
+      expect(holder, contains('final Pet? pet;'));
+      expect(holder, contains("Pet.fromJson(json['pet']"));
+    });
+
+    test('sibling properties keep the referenced type', () {
+      final holder = source('holder');
+      expect(holder, contains('final Pet? extended;'));
+      expect(holder, contains("Pet.fromJson(json['extended']"));
+    });
+  });
+
   group('inherited additionalProperties next to a colliding property', () {
     test('the synthetic map takes a distinct field name', () {
       final child = source('extra_child').replaceAll(RegExp(r'\s+'), ' ');
