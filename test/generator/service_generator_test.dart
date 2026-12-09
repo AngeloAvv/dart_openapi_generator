@@ -598,7 +598,7 @@ void main() {
       expect(src, isNot(contains('id.toString()')));
     });
 
-    test('array path param is converted and warns about style/explode', () {
+    test('array path param is joined with commas (simple style)', () {
       final warnings = <String>[];
       final doc = _makeDoc(
         operations: [
@@ -625,11 +625,12 @@ void main() {
       );
       final src = _source(doc, 'services/batch_api.dart', warnings: warnings);
 
-      expect(src, contains('Uri.encodeComponent(ids.toString())'));
       expect(
-        warnings,
-        contains(allOf(contains('Path parameter "ids"'), contains('style'))),
+        src,
+        contains("ids.map((e) => Uri.encodeComponent(e.toString()))"),
       );
+      expect(src, contains("join(',')"));
+      expect(warnings, isEmpty);
     });
   });
 
@@ -1954,44 +1955,51 @@ void main() {
   // Object path parameter warning
   // -------------------------------------------------------------------------
   group('ServiceGenerator — object path parameter', () {
-    test('object path param → onWarning about unsupported serialization', () {
-      final warnings = <String>[];
-      final doc = _makeDocWithSchemas(
-        schemas: const {
-          'Filter': ObjectSchema(name: 'Filter', properties: [], required: []),
-        },
-        operations: [
-          const OperationItem(
-            path: '/search/{filter}',
-            method: 'get',
-            operationId: 'search',
-            tags: ['search'],
-            parameters: [
-              ParameterObject(
-                name: 'filter',
-                location: 'path',
-                required: true,
-                schema: ObjectSchema(
-                  name: 'Filter',
-                  properties: [],
-                  required: [],
+    test(
+      'object path param is written as key,value pairs, without warning',
+      () {
+        final warnings = <String>[];
+        final doc = _makeDocWithSchemas(
+          schemas: const {
+            'Filter': ObjectSchema(
+              name: 'Filter',
+              properties: [],
+              required: [],
+            ),
+          },
+          operations: [
+            const OperationItem(
+              path: '/search/{filter}',
+              method: 'get',
+              operationId: 'search',
+              tags: ['search'],
+              parameters: [
+                ParameterObject(
+                  name: 'filter',
+                  location: 'path',
+                  required: true,
+                  schema: ObjectSchema(
+                    name: 'Filter',
+                    properties: [],
+                    required: [],
+                  ),
                 ),
-              ),
-            ],
-            responses: {'200': _ok200},
-            security: [],
-            additionalMethods: [],
-          ),
-        ],
-      );
-      _source(doc, 'services/search_api.dart', warnings: warnings);
-      expect(
-        warnings.any(
-          (w) => w.contains('Path parameter "filter"') && w.contains('object'),
-        ),
-        isTrue,
-      );
-    });
+              ],
+              responses: {'200': _ok200},
+              security: [],
+              additionalMethods: [],
+            ),
+          ],
+        );
+        final src = _source(
+          doc,
+          'services/search_api.dart',
+          warnings: warnings,
+        );
+        expect(src, contains('filter.toJson().entries'));
+        expect(warnings, isEmpty);
+      },
+    );
 
     test('enum path param → no object warning', () {
       final warnings = <String>[];

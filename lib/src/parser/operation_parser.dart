@@ -216,6 +216,7 @@ final class OperationParser {
       final description = paramMap['description'] as String?;
       final style = paramMap['style'] as String?;
       final explode = paramMap['explode'] as bool?;
+      final allowReserved = paramMap['allowReserved'] as bool? ?? false;
 
       // Schema (required for parameters)
       SchemaObject schema;
@@ -239,6 +240,7 @@ final class OperationParser {
           schema: schema,
           style: style,
           explode: explode,
+          allowReserved: allowReserved,
         ),
       );
     }
