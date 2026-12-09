@@ -484,12 +484,39 @@ final class ModelGenerator {
                 param.name = p.fieldName;
                 param.toThis = true;
                 param.named = true;
-                param.required = !p.isNullable;
+                param.required = !p.isNullable || p.isRequiredToBuild;
+                // The field is nullable but the parameter is not: the type is
+                // spelled out on the initializing formal.
+                if (p.isNullable && p.isRequiredToBuild) {
+                  param.type = refer(p.dartType);
+                }
               }),
             );
           }
         }),
       );
+
+      // A required writeOnly property is required of the caller but absent from
+      // a response, so fromJson and copyWith build through a private
+      // constructor whose parameters are the nullable fields themselves.
+      if (props.any((p) => p.isRequiredToBuild)) {
+        c.constructors.add(
+          Constructor((ctor) {
+            ctor.name = '_';
+            if (isConstEligible) ctor.constant = true;
+            for (final p in props) {
+              ctor.optionalParameters.add(
+                Parameter((param) {
+                  param.name = p.fieldName;
+                  param.toThis = true;
+                  param.named = true;
+                  param.required = !p.isNullable;
+                }),
+              );
+            }
+          }),
+        );
+      }
 
       // fromJson factory
       c.constructors.add(_buildFromJsonConstructor(className, props));
@@ -514,6 +541,10 @@ final class ModelGenerator {
     });
   }
 
+  /// The constructor fromJson and copyWith build through.
+  String _buildCall(String className, List<_ResolvedProp> props) =>
+      props.any((p) => p.isRequiredToBuild) ? '$className._' : className;
+
   Constructor _buildFromJsonConstructor(
     String className,
     List<_ResolvedProp> props,
@@ -531,7 +562,7 @@ final class ModelGenerator {
             } else {
               return "  ${p.fieldName}: Map<String, dynamic>.from((json['additionalProperties'] as Map?) ?? {}),";
             }
-          } else if (p.isNullable) {
+          } else if (p.isNullable && !p.isRequiredOnDecode) {
             final decode = _fromJsonExpr(
               p,
               "json['${p.specName}']",
@@ -558,7 +589,7 @@ final class ModelGenerator {
           p.type = refer('Map<String, dynamic>');
         }),
       );
-      ctor.body = Code('$className(\n$argLines\n)');
+      ctor.body = Code('${_buildCall(className, props)}(\n$argLines\n)');
     });
   }
 
@@ -568,6 +599,7 @@ final class ModelGenerator {
     required bool isOverride,
   }) {
     final entryLines = props
+        .where((p) => !p.isReadOnly)
         .map((p) {
           if (p.specName == r'$additionalProperties') {
             if (p.schema != null && _isGeneratedType(p.schema!)) {
@@ -626,7 +658,7 @@ final class ModelGenerator {
         );
       }
       m.lambda = true;
-      m.body = Code('$className(\n$argLines\n)');
+      m.body = Code('${_buildCall(className, props)}(\n$argLines\n)');
     });
   }
 
@@ -910,6 +942,8 @@ final class ModelGenerator {
                 schema: p.schema,
                 isRequired: flat.required.contains(p.specName),
                 constraints: p.constraints,
+                isReadOnly: p.isReadOnly,
+                isWriteOnly: p.isWriteOnly,
               ),
             )
             .toList();
@@ -1398,7 +1432,14 @@ final class ModelGenerator {
 
     for (final prop in schema.properties) {
       final fieldName = _registry.dartFieldName(specName, prop.specName);
-      final isNullable = !prop.isRequired || prop.schema.isNullable;
+      // A readOnly property is absent from what the caller builds, and a
+      // writeOnly one from what the server answers: `required` only holds in
+      // the other direction, so the one class has to accept both.
+      final isNullable =
+          !prop.isRequired ||
+          prop.schema.isNullable ||
+          prop.isReadOnly ||
+          prop.isWriteOnly;
 
       if (isCyclicRef(prop.schema)) {
         final targetName = cyclicRefTargetName(prop.schema);
@@ -1410,6 +1451,8 @@ final class ModelGenerator {
             dartType: targetClass,
             isNullable: true, // cyclic refs are always nullable
             isRequired: prop.isRequired,
+            isReadOnly: prop.isReadOnly,
+            isWriteOnly: prop.isWriteOnly,
             isListType: false,
             isMapType: false,
             isCyclic: true,
@@ -1464,6 +1507,8 @@ final class ModelGenerator {
           dartType: dartType,
           isNullable: isNullable,
           isRequired: prop.isRequired,
+          isReadOnly: prop.isReadOnly,
+          isWriteOnly: prop.isWriteOnly,
           isListType: isListType,
           isMapType: isMapType,
           isCyclic: false,
@@ -2334,6 +2379,12 @@ final class _ResolvedProp {
   final String dartType;
   final bool isNullable;
   final bool isRequired;
+
+  /// Declared `readOnly`: decoded, never encoded.
+  final bool isReadOnly;
+
+  /// Declared `writeOnly`: encoded, absent from what the server answers.
+  final bool isWriteOnly;
   final bool isListType;
   final bool isMapType;
   final bool isCyclic;
@@ -2347,6 +2398,23 @@ final class _ResolvedProp {
   final bool dateTimeIsTimestamp;
   final bool isListOfGenerated;
   final bool isMapOfGenerated;
+
+  /// A `required` `writeOnly` property: the field is nullable, since a
+  /// response omits it, but the caller must still supply it.
+  bool get isRequiredToBuild =>
+      isRequired &&
+      isWriteOnly &&
+      !isReadOnly &&
+      !(schema?.isNullable ?? false);
+
+  /// A `required` `readOnly` property: the field is nullable, since the caller
+  /// does not build it, but a response must carry it, so `fromJson` still
+  /// rejects a payload without it (a `oneOf` dispatch relies on that).
+  bool get isRequiredOnDecode =>
+      isRequired &&
+      isReadOnly &&
+      !isWriteOnly &&
+      !(schema?.isNullable ?? false);
 
   /// A `MultipartFile` (or a list of them) of a multipart body.
   final bool isFile;
@@ -2362,6 +2430,8 @@ final class _ResolvedProp {
     required this.dartType,
     required this.isNullable,
     required this.isRequired,
+    this.isReadOnly = false,
+    this.isWriteOnly = false,
     required this.isListType,
     required this.isMapType,
     required this.isCyclic,

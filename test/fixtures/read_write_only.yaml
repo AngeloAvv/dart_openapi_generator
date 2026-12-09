@@ -1,0 +1,92 @@
+openapi: 3.0.3
+info:
+  title: Accounts
+  version: "1"
+servers:
+  - url: https://api.example.com
+paths:
+  /users:
+    post:
+      operationId: createUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/User'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+  /attachments:
+    post:
+      operationId: uploadAttachment
+      tags: [Attachments]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AttachmentUpload'
+      responses:
+        '204':
+          description: Stored
+  /results:
+    get:
+      operationId: getResult
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Result'
+components:
+  schemas:
+    Result:
+      oneOf:
+        - $ref: '#/components/schemas/Success'
+        - $ref: '#/components/schemas/Failure'
+    Revision:
+      type: string
+      readOnly: true
+    Success:
+      type: object
+      required: [id, revision]
+      properties:
+        id:
+          type: string
+          readOnly: true
+        revision:
+          $ref: '#/components/schemas/Revision'
+    Failure:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+    AttachmentUpload:
+      type: object
+      required: [name, file]
+      properties:
+        name:
+          type: string
+        file:
+          type: string
+          format: binary
+          writeOnly: true
+    User:
+      type: object
+      required: [id, email, password]
+      properties:
+        id:
+          type: string
+          readOnly: true
+        email:
+          type: string
+        password:
+          type: string
+          writeOnly: true

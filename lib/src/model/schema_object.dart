@@ -193,7 +193,9 @@ final class _CyclicRefSchema extends SchemaObject {
 /// [specName] is the original property name from the spec (may be snake_case,
 /// kebab-case, camelCase, etc.). NameRegistry converts this to a Dart field name.
 /// [isRequired] reflects whether this property appears in the parent schema's
-/// `required` array.
+/// `required` array. [isReadOnly] and [isWriteOnly] reflect the `readOnly` and
+/// `writeOnly` keywords: the property only travels from the server to the
+/// client, or the other way round.
 /// [constraints] holds the validation keywords declared on the property's
 /// schema (`minimum`, `pattern`, `minItems`, ...), keyword → raw value, in
 /// the order the spec lists them. They are documentation only: nothing
@@ -204,12 +206,16 @@ final class SchemaProperty {
   final SchemaObject schema;
   final bool isRequired;
   final Map<String, Object> constraints;
+  final bool isReadOnly;
+  final bool isWriteOnly;
 
   const SchemaProperty({
     required this.specName,
     required this.schema,
     required this.isRequired,
     this.constraints = const {},
+    this.isReadOnly = false,
+    this.isWriteOnly = false,
   });
 }
 

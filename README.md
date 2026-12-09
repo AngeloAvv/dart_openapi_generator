@@ -279,6 +279,7 @@ final client = MyApiClient(
 | `nullable: true` (3.0) | Supported |
 | `type: [T, 'null']` (3.1) | Supported |
 | Mixed nullable styles | Rejected with a parse error |
+| `readOnly` / `writeOnly` | Supported: one class; a `readOnly` property is optional in the constructor and left out of `toJson` and of multipart bodies, a `writeOnly` one is optional in `fromJson` and stays required in the constructor when the spec requires it and its schema is not `nullable`; flags are read through a `$ref` too |
 | `enum` | Supported for `string`, `integer`, `number` types |
 | `object` with `properties` | Supported |
 | `object` with `additionalProperties` | Supported (bool or typed schema) |

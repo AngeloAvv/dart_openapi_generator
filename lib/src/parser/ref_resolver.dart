@@ -102,6 +102,38 @@ final class RefResolver {
     return _navigateTo(canonical(ref).substring(1), callerPointer);
   }
 
+  /// Whether the raw schema [raw], or the component it `$ref`s (followed
+  /// through a chain of references), declares [flag] (`readOnly`/`writeOnly`)
+  /// as `true`. The members of an `allOf` wrapper are inspected too, however
+  /// they are reached. An unresolvable reference counts as not declaring it:
+  /// the parse of the schema itself reports it.
+  bool declaresFlag(Map raw, String flag) =>
+      _declaresFlag(raw, flag, <String>{});
+
+  bool _declaresFlag(Map raw, String flag, Set<String> seen) {
+    if (raw[flag] == true) return true;
+    final ref = raw[r'$ref'];
+    if (ref is String) {
+      // Schema parsing follows the reference and ignores its `allOf`
+      // siblings, so they must not add a flag either.
+      if (!ref.startsWith('#/') || !seen.add(ref)) return false;
+      try {
+        final target = _navigateTo(canonical(ref).substring(1), '#');
+        return _declaresFlag(target, flag, seen);
+      } on OpenApiParseException {
+        // Reported by the parse of the schema itself.
+        return false;
+      }
+    }
+    final allOf = raw['allOf'];
+    if (allOf is List) {
+      for (final member in allOf) {
+        if (member is Map && _declaresFlag(member, flag, seen)) return true;
+      }
+    }
+    return false;
+  }
+
   void _requireSameDocument(String ref, String callerPointer) {
     if (!ref.startsWith('#/')) {
       throw OpenApiParseException(
