@@ -174,7 +174,7 @@ Each method receives:
 - Path parameters as positional required arguments (in path-template order)
 - Required request body as a positional required argument named `body` (optional body → named `body`), typed and encoded according to its media type — see [Request and response media types](#request-and-response-media-types)
 - Query parameters as named arguments (`required` or optional matching the spec)
-- Header parameters as named `String` / `String?` arguments
+- Header parameters as named arguments typed from their schema (`int?`, an enum, `List<int>?`, ...)
 - Dio override parameters: `cancelToken`, `headers`, `extra`, `validateStatus`
 - `onSendProgress` (omitted for GET, HEAD, DELETE, OPTIONS)
 - `onReceiveProgress` (omitted for HEAD and DELETE)
@@ -304,10 +304,10 @@ final client = MyApiClient(
 | `servers` on a path item or an operation | The operation is sent to the first of those servers (variable defaults substituted), ignoring the client's `baseUrl` |
 | `securitySchemes` | `bearer`, `basic`, `apiKey` (header and query) |
 | `security` (document and operation level) | Supported: each operation's requirements (override, `security: []`, alternatives, optional `{}`, combined schemes) decide which auth interceptors apply |
-| Path parameters | Supported; URI-encoded via `Uri.encodeComponent` |
-| Query parameters | Supported (required and optional); `style` (`form`, `spaceDelimited`, `pipeDelimited`, `deepObject`) and `explode` honoured, arrays typed from `items` |
+| Path parameters | Supported; `style` (`simple`, `label`, `matrix`) and `explode` honoured for primitives, arrays and objects, each piece URI-encoded via `Uri.encodeComponent` |
+| Query parameters | Supported (required and optional); `style` (`form`, `spaceDelimited`, `pipeDelimited`, `deepObject`) and `explode` honoured, arrays typed from `items`; `allowReserved` keeps RFC 3986 reserved characters unencoded |
+| Header parameters | Supported (required and optional); typed from the schema and serialized with the `simple` style |
 | Parameters with `content` (path, query, header) | Typed from the media type's schema; `application/json` is sent JSON-encoded, `text/*` as is, other media types warned about |
-| Header parameters | Supported (required and optional) |
 | Cookie parameters | Not supported; build warning emitted |
 | Request body (JSON) | `application/json`, `; charset=…` and `*/*+json` resolved to a typed `body` parameter |
 | Request body (`application/x-www-form-urlencoded`) | Typed `body` parameter, url-encoded; `style`/`explode` of arrays honoured, unsupported encodings warned about |

@@ -44,6 +44,36 @@ void main() {
       expect(s.explode, isFalse);
     });
 
+    test('a path accepts matrix and label, and falls back from form', () {
+      for (final style in ['matrix', 'label']) {
+        final s = ParameterSerialization.resolve(
+          _param(location: 'path', style: style, explode: true),
+          ParameterValueKind.array,
+        );
+        expect(s.style.name, style);
+        expect(s.explode, isTrue);
+      }
+      final warnings = <String>[];
+      final s = ParameterSerialization.resolve(
+        _param(location: 'path', style: 'form'),
+        ParameterValueKind.primitive,
+        onWarning: warnings.add,
+      );
+      expect(s.style, ParameterStyle.simple);
+      expect(warnings, hasLength(1));
+    });
+
+    test('a header only accepts simple', () {
+      final warnings = <String>[];
+      final s = ParameterSerialization.resolve(
+        _param(location: 'header', style: 'matrix'),
+        ParameterValueKind.array,
+        onWarning: warnings.add,
+      );
+      expect(s.style, ParameterStyle.simple);
+      expect(warnings, hasLength(1));
+    });
+
     test('path and header default to simple', () {
       for (final location in ['path', 'header']) {
         final s = ParameterSerialization.resolve(

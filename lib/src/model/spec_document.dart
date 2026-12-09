@@ -196,6 +196,9 @@ final class ParameterObject {
   final bool? explode;
   final String? contentMediaType;
 
+  /// Whether a `query` value keeps the RFC 3986 reserved characters unencoded.
+  final bool allowReserved;
+
   const ParameterObject({
     required this.name,
     required this.location,
@@ -205,6 +208,7 @@ final class ParameterObject {
     this.style,
     this.explode,
     this.contentMediaType,
+    this.allowReserved = false,
   });
 }
 

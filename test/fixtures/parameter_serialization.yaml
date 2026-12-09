@@ -1,0 +1,174 @@
+openapi: 3.0.3
+info:
+  title: Parameter serialization
+  version: "1"
+servers:
+  - url: https://api.example.com
+paths:
+  /simple-array/{ids}:
+    get:
+      tags: [items]
+      operationId: simple_array
+      parameters:
+        - {name: ids, in: path, required: true, schema: {type: array, items: {type: integer}}}
+      responses:
+        '204': {description: ok}
+  /simple-array-explode/{ids}:
+    get:
+      tags: [items]
+      operationId: simple_array_explode
+      parameters:
+        - {name: ids, in: path, required: true, explode: true, schema: {type: array, items: {type: integer}}}
+      responses:
+        '204': {description: ok}
+  /simple-object/{filter}:
+    get:
+      tags: [items]
+      operationId: simple_object
+      parameters:
+        - {name: filter, in: path, required: true, schema: {$ref: '#/components/schemas/Filter'}}
+      responses:
+        '204': {description: ok}
+  /simple-object-explode/{filter}:
+    get:
+      tags: [items]
+      operationId: simple_object_explode
+      parameters:
+        - {name: filter, in: path, required: true, explode: true, schema: {$ref: '#/components/schemas/Filter'}}
+      responses:
+        '204': {description: ok}
+  /label-primitive/{id}:
+    get:
+      tags: [items]
+      operationId: label_primitive
+      parameters:
+        - {name: id, in: path, required: true, style: label, schema: {type: integer}}
+      responses:
+        '204': {description: ok}
+  /label-array/{ids}:
+    get:
+      tags: [items]
+      operationId: label_array
+      parameters:
+        - {name: ids, in: path, required: true, style: label, schema: {type: array, items: {type: integer}}}
+      responses:
+        '204': {description: ok}
+  /label-array-explode/{ids}:
+    get:
+      tags: [items]
+      operationId: label_array_explode
+      parameters:
+        - {name: ids, in: path, required: true, style: label, explode: true, schema: {type: array, items: {type: integer}}}
+      responses:
+        '204': {description: ok}
+  /label-object/{filter}:
+    get:
+      tags: [items]
+      operationId: label_object
+      parameters:
+        - {name: filter, in: path, required: true, style: label, schema: {$ref: '#/components/schemas/Filter'}}
+      responses:
+        '204': {description: ok}
+  /label-object-explode/{filter}:
+    get:
+      tags: [items]
+      operationId: label_object_explode
+      parameters:
+        - {name: filter, in: path, required: true, style: label, explode: true, schema: {$ref: '#/components/schemas/Filter'}}
+      responses:
+        '204': {description: ok}
+  /matrix-primitive/{id}:
+    get:
+      tags: [items]
+      operationId: matrix_primitive
+      parameters:
+        - {name: id, in: path, required: true, style: matrix, schema: {type: integer}}
+      responses:
+        '204': {description: ok}
+  /matrix-array/{ids}:
+    get:
+      tags: [items]
+      operationId: matrix_array
+      parameters:
+        - {name: ids, in: path, required: true, style: matrix, schema: {type: array, items: {type: integer}}}
+      responses:
+        '204': {description: ok}
+  /matrix-array-explode/{ids}:
+    get:
+      tags: [items]
+      operationId: matrix_array_explode
+      parameters:
+        - {name: ids, in: path, required: true, style: matrix, explode: true, schema: {type: array, items: {type: integer}}}
+      responses:
+        '204': {description: ok}
+  /matrix-object/{filter}:
+    get:
+      tags: [items]
+      operationId: matrix_object
+      parameters:
+        - {name: filter, in: path, required: true, style: matrix, schema: {$ref: '#/components/schemas/Filter'}}
+      responses:
+        '204': {description: ok}
+  /matrix-object-explode/{filter}:
+    get:
+      tags: [items]
+      operationId: matrix_object_explode
+      parameters:
+        - {name: filter, in: path, required: true, style: matrix, explode: true, schema: {$ref: '#/components/schemas/Filter'}}
+      responses:
+        '204': {description: ok}
+  /enum-array/{kinds}:
+    get:
+      tags: [items]
+      operationId: enum_array
+      parameters:
+        - {name: kinds, in: path, required: true, schema: {type: array, items: {$ref: '#/components/schemas/Kind'}}}
+      responses:
+        '204': {description: ok}
+  /invalid-style/{id}:
+    get:
+      tags: [items]
+      operationId: invalid_style
+      parameters:
+        - {name: id, in: path, required: true, style: form, schema: {type: integer}}
+      responses:
+        '204': {description: ok}
+  /headers:
+    get:
+      tags: [items]
+      operationId: headers
+      parameters:
+        - {name: X-Flag, in: header, required: true, schema: {type: boolean}}
+        - {name: X-Count, in: header, schema: {type: integer}}
+        - {name: X-Kind, in: header, schema: {$ref: '#/components/schemas/Kind'}}
+        - {name: X-Ids, in: header, schema: {type: array, items: {type: integer}}}
+        - {name: X-Since, in: header, schema: {type: string, format: date-time}}
+        - {name: X-Filter, in: header, schema: {$ref: '#/components/schemas/Filter'}}
+        - {name: X-Filter-Explode, in: header, explode: true, schema: {$ref: '#/components/schemas/Filter'}}
+        - {name: X-Name, in: header, schema: {type: string}}
+      responses:
+        '204': {description: ok}
+  /search:
+    get:
+      tags: [items]
+      operationId: search
+      parameters:
+        - {name: q, in: query, allowReserved: true, schema: {type: string}}
+        - {name: tags, in: query, allowReserved: true, schema: {type: array, items: {type: string}}}
+        - {name: csv, in: query, allowReserved: true, explode: false, schema: {type: array, items: {type: string}}}
+        - {name: filter, in: query, allowReserved: true, schema: {$ref: '#/components/schemas/Filter'}}
+        - {name: deep, in: query, allowReserved: true, style: deepObject, schema: {$ref: '#/components/schemas/Filter'}}
+        - {name: plain, in: query, schema: {type: string}}
+        - {name: page, in: query, required: true, allowReserved: true, schema: {type: string}}
+      responses:
+        '204': {description: ok}
+components:
+  schemas:
+    Kind:
+      type: string
+      enum: [a, b]
+    Filter:
+      type: object
+      properties:
+        name: {type: string}
+        min: {type: integer}

@@ -67,6 +67,27 @@ final class ParameterSerialization {
       return ParameterSerialization(ParameterStyle.form, true, kind);
     }
 
+    // A path value is `matrix`, `label` or `simple`, a header one `simple`.
+    final applies = switch (parameter.location) {
+      'path' =>
+        style == ParameterStyle.matrix ||
+            style == ParameterStyle.label ||
+            style == ParameterStyle.simple,
+      'header' => style == ParameterStyle.simple,
+      _ => true,
+    };
+    if (!applies) {
+      onWarning?.call(
+        'Parameter "${parameter.name}": style "${style.name}" does not apply '
+        'to ${parameter.location} parameters; using "simple".',
+      );
+      return ParameterSerialization(
+        ParameterStyle.simple,
+        parameter.explode ?? false,
+        kind,
+      );
+    }
+
     final supported = switch (style) {
       ParameterStyle.spaceDelimited ||
       ParameterStyle.pipeDelimited => kind == ParameterValueKind.array,
