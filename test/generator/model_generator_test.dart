@@ -1832,6 +1832,14 @@ void main() {
           out,
           contains('/// Constraints: minimum length 2, maximum length 8.'),
         );
+        // A line terminator inside a pattern stays inside the doc comment.
+        expect(out, contains(r'/// Constraints: pattern `^a\nb$`.'));
+        final node =
+            r.files.entries
+                .singleWhere((e) => e.key.endsWith('node.dart'))
+                .value;
+        // A recursive property keeps its constraints too.
+        expect(node, contains('/// Constraints: maximum properties 3.'));
       },
     );
 

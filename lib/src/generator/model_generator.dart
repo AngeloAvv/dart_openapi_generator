@@ -420,7 +420,8 @@ final class ModelGenerator {
             '${key.startsWith('min') ? 'minimum' : 'maximum'} properties $value',
           );
         case 'pattern':
-          parts.add('pattern `$value`');
+          // A line terminator inside the pattern would end the `///` line.
+          parts.add('pattern `${_escapeLineTerminators('$value')}`');
         case 'uniqueItems':
           if (value == true) parts.add('unique items');
       }
@@ -428,6 +429,12 @@ final class ModelGenerator {
     if (parts.isEmpty) return null;
     return '/// Constraints: ${parts.join(', ')}.';
   }
+
+  static String _escapeLineTerminators(String s) => s
+      .replaceAll('\r', r'\r')
+      .replaceAll('\n', r'\n')
+      .replaceAll('\u2028', r'\u2028')
+      .replaceAll('\u2029', r'\u2029');
 
   static String _capitalize(String s) => s[0].toUpperCase() + s.substring(1);
   static String _lowerFirst(String s) => s[0].toLowerCase() + s.substring(1);
@@ -1415,6 +1422,7 @@ final class ModelGenerator {
             isListOfGenerated: false,
             isMapOfGenerated: false,
             schema: prop.schema,
+            constraints: prop.constraints,
           ),
         );
         continue;

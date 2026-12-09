@@ -315,14 +315,14 @@ The generator produces types and (de)serialization, not a validator. These JSON 
 | `if` / `then` / `else`, `dependentRequired`, `dependentSchemas`, `not` | Conditional and negated schemas cannot be expressed as a static Dart type. |
 | `unevaluatedProperties`, `unevaluatedItems` | They depend on annotation results across `allOf`/`oneOf`, which a static type cannot represent. |
 
-The validation keywords of a property (`minimum`, `maximum`, `exclusive*`, `multipleOf`, `minLength`, `maxLength`, `pattern`, `minItems`, `maxItems`, `uniqueItems`, `minProperties`, `maxProperties`) are rendered as a doc comment on the generated field, so they stay visible to whoever reads the model:
+The validation keywords of a property (`minimum`, `maximum`, `exclusive*`, `multipleOf`, `minLength`, `maxLength`, `pattern`, `minItems`, `maxItems`, `uniqueItems`, `minProperties`, `maxProperties`) declared on the property itself are rendered as a doc comment on the generated field, so they stay visible to whoever reads the model. Keywords declared on a schema the property references through `$ref` are not repeated on the field:
 
 ```dart
 /// Constraints: minimum 0, maximum 100.
 final int? score;
 ```
 
-**`int64` on Flutter web.** `type: integer` (with or without `format: int64`) is a Dart `int`. On the web `int` is a JavaScript number, so integers above 2^53 lose precision when decoded. If your API returns such values (snowflake ids, large counters), declare them as `type: string` in the spec, or handle them outside the generated models.
+**`int64` on Flutter web.** `type: integer` (with or without `format: int64`) is a Dart `int`. On the web `int` is a JavaScript number, so integers outside the safe range (-(2^53 - 1) to 2^53 - 1) may lose precision when decoded. If your API returns such values (snowflake ids, large counters), have the server serialize them as JSON strings and declare them as `type: string` in the spec (changing only the spec makes decoding a JSON number fail), or handle them outside the generated models.
 
 ## Caching and rebuilds
 

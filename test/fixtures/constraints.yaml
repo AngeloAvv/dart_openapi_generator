@@ -41,3 +41,12 @@ components:
               type: string
               minLength: 2
               maxLength: 8
+            code:
+              type: string
+              pattern: "^a\nb$"
+    Node:
+      type: object
+      properties:
+        child:
+          $ref: '#/components/schemas/Node'
+          maxProperties: 3

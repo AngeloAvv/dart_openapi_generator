@@ -360,11 +360,11 @@ The generator produces types and (de)serialization, not a validator. These JSON 
 | `minLength`, `maxLength`, `pattern` | Same: they constrain values, not types. |
 | `minItems`, `maxItems`, `uniqueItems` | Same. Arrays are plain `List<T>`, not sets. |
 | `minProperties`, `maxProperties` | Same. |
-| `required` | Only decides nullability (a property that is not required becomes nullable). Nothing beyond the Dart type is checked. |
+| `required` | Enforced only through nullability: a property that is not required becomes nullable, and a required, non-nullable property missing from the payload makes `fromJson` throw an `ArgumentError`. Presence is not checked separately for a required property that is also nullable. |
 | `if` / `then` / `else`, `dependentRequired`, `dependentSchemas`, `not` | Conditional and negated schemas cannot be expressed as a static Dart type. |
 | `unevaluatedProperties`, `unevaluatedItems` | They depend on annotation results across `allOf`/`oneOf`, which a static type cannot represent. |
 
-The validation keywords of a property (`minimum`, `maximum`, `exclusive*`, `multipleOf`, `minLength`, `maxLength`, `pattern`, `minItems`, `maxItems`, `uniqueItems`, `minProperties`, `maxProperties`) are rendered as a doc comment on the generated field, so they stay visible to whoever reads the model:
+The validation keywords of a property (`minimum`, `maximum`, `exclusive*`, `multipleOf`, `minLength`, `maxLength`, `pattern`, `minItems`, `maxItems`, `uniqueItems`, `minProperties`, `maxProperties`) declared on the property itself are rendered as a doc comment on the generated field, so they stay visible to whoever reads the model. Keywords declared on a schema the property references through `$ref` are not repeated on the field:
 
 ```dart
 /// Constraints: minimum 0, maximum 100.
@@ -372,7 +372,7 @@ final int? score;
 ```
 
 <Warning>
-**`int64` on Flutter web.** `type: integer` (with or without `format: int64`) is a Dart `int`. On the web `int` is a JavaScript number, so integers above 2^53 lose precision when decoded. If your API returns such values (snowflake ids, large counters), declare them as `type: string` in the spec, or handle them outside the generated models.
+**`int64` on Flutter web.** `type: integer` (with or without `format: int64`) is a Dart `int`. On the web `int` is a JavaScript number, so integers outside the safe range (-(2^53 - 1) to 2^53 - 1) may lose precision when decoded. If your API returns such values (snowflake ids, large counters), have the server serialize them as JSON strings and declare them as `type: string` in the spec (changing only the spec makes decoding a JSON number fail), or handle them outside the generated models.
 </Warning>
 
 ---
@@ -409,7 +409,7 @@ rename one schema or operation in the spec.
 ## Known Limitations
 
 - **No remote/HTTPS spec support.** `input_spec` must be a local file — the builder factory reads it synchronously, before any async I/O is possible.
-- **Validation keywords are not enforced.** `minimum`, `pattern`, `minItems`, `if`/`then`/`else`, `not`, `unevaluated*` and the others are not enforced by design (the validation keywords of a property are documented on its field). See [Keywords that are not enforced](#keywords-that-are-not-enforced).
+- **Validation keywords are not enforced.** `minimum`, `pattern`, `minItems`, `if`/`then`/`else`, `not`, `unevaluated*` and the others are not enforced by design (the validation keywords declared on a property are documented on its field). See [Keywords that are not enforced](#keywords-that-are-not-enforced).
 - **No `anyOf` support.** Schemas using `anyOf` cause a parse error. Use `oneOf` with a discriminator as an alternative.
 - **Same-document `$ref` only.** External file or URL references are not resolved — they cause a parse error. Everything a `$ref` points at — schema, parameter, request body, response or path item — must be in the same spec file.
 - **`oneOf` without a discriminator decodes by trial.** `fromJson` tries the variants most-specific-first and returns the first that decodes. Two variants that accept the same payload are genuinely ambiguous — add a `discriminator.propertyName` to make the choice explicit.
