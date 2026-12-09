@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **One method per request media type.** A request body declaring several media types generated a single method for the preferred one (JSON, then url-encoded, then multipart) and the others could not be used from the client. The preferred media type keeps the plain method name and every other one gets a variant with a suffix and its own typed `body`: `createItem(...)`, `createItemMultipart(...)`, `createItemForm(...)`, `createItemOctetStream(...)`. A variant has the parameters, responses and return type of the main method; an inline body schema gets a model per media type (`CreateNoteFormRequest`). A body with a single media type, and every `GET`, `HEAD` or `OPTIONS` operation, generate byte-identical output. ([#61](https://github.com/AngeloAvv/dart_openapi_generator/issues/61))
+
 ### Fixed
 
 - **`$ref` to `components/requestBodies`, `components/responses` and path items is followed.** A request body or a response declared as a Reference Object was read as an empty object: the method had no `body` parameter and returned `Future<void>`, and a `$ref` path item (`components/pathItems` in 3.1, or any local pointer) dropped every operation under it. All three now resolve like the parameter `$ref` already did, chains of references included, and a circular chain fails the build with the pointer of the offending reference. A path item `$ref` next to local fields keeps them: the referenced item is the base, the local fields it does not define are added, and a local field wins over the referenced one on conflict. Local pointers may traverse array indices (`#/x-path-items/0`). ([#34](https://github.com/AngeloAvv/dart_openapi_generator/issues/34))

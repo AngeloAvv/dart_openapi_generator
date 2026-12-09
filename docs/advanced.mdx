@@ -330,7 +330,8 @@ Every generated multipart method states this in its dartdoc.
 | `requestBody` with `application/x-www-form-urlencoded` content | Supported — typed `body`, url-encoded (see [Generated Code](/generated-code#request-bodies)) |
 | `requestBody` with `multipart/form-data` content | Supported — typed `body`, encoded into a new `FormData` per call; binary properties are `MultipartFile`s |
 | `requestBody` with any other media type | `Object body` sent as-is with a `contentType` parameter; a warning is logged |
-| Several media types on one body or response | JSON → url-encoded → multipart → first declared |
+| Several media types on one body | The preferred one (JSON → url-encoded → multipart → first declared) keeps the method name; every other one gets a suffixed variant (`createItemMultipart`, `createItemForm`, ...) |
+| Several media types on one response | JSON → url-encoded → multipart → first declared |
 | `text/*` and XML responses | Returned as `String` |
 | Other non-JSON responses (`application/octet-stream`, `image/png`, ...) | Returned as `Uint8List` |
 | `requestBody` on GET/HEAD/OPTIONS | Not sent (HTTP semantics); a warning is logged |

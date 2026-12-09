@@ -57,7 +57,8 @@ String? requestBodySchemaName(OperationItem op) {
       schema is OneOfSchema ||
       schema is AllOfSchema;
   if (!nameable) return null;
-  return '${operationBaseName(op.operationId, op.method, op.path)}Request';
+  return '${operationBaseName(op.operationId, op.method, op.path)}'
+      '${op.requestBody!.suffix}Request';
 }
 
 /// Spec names of the models sent as a `multipart/form-data` body by at least
@@ -68,9 +69,10 @@ String? requestBodySchemaName(OperationItem op) {
 /// file, so models never used that way keep the plain `String` they always
 /// had.
 Set<String> multipartBodySchemaNames(SpecDocument document) => {
-  for (final op in document.operations)
-    if (op.requestBody?.kind == MediaTypeKind.multipart)
-      if (requestBodySchemaName(op) case final name?) name,
+  for (final operation in document.operations)
+    for (final op in operation.requestVariants)
+      if (op.requestBody?.kind == MediaTypeKind.multipart)
+        if (requestBodySchemaName(op) case final name?) name,
 };
 
 /// The operations of [document] that use one of [names] other than as a
@@ -85,7 +87,7 @@ Map<String, List<String>> nonMultipartUses(
   Set<String> names,
 ) {
   final uses = <String, List<String>>{};
-  for (final op in document.operations) {
+  for (final op in document.operations.expand((o) => o.requestVariants)) {
     final label = op.operationId ?? '${op.method.toUpperCase()} ${op.path}';
     final found = <String>{};
     final visited = <String>{};

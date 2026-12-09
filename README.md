@@ -207,7 +207,7 @@ Cookie parameters are not supported. A build warning is emitted and the paramete
 
 ### Request and response media types
 
-When a request body declares several media types, the generated method uses the first JSON one (`application/json`, with parameters such as `; charset=utf-8`, or any `*/*+json`), then `application/x-www-form-urlencoded`, then `multipart/form-data`, otherwise the first one declared. Responses follow the same rule.
+When a request body declares several media types, the generated method uses the first JSON one (`application/json`, with parameters such as `; charset=utf-8`, or any `*/*+json`), then `application/x-www-form-urlencoded`, then `multipart/form-data`, otherwise the first one declared. Responses follow the same rule. Every other media type of the body gets a variant method with a suffix and its own typed `body`: `createItem`, `createItemMultipart`, `createItemForm`, `createItemOctetStream`.
 
 | Media type | Generated method |
 |------------|------------------|

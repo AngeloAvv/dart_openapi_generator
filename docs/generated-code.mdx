@@ -517,6 +517,16 @@ several, the method uses the first JSON one (`application/json`, with or without
 as `; charset=utf-8`, or any `*/*+json`), then `application/x-www-form-urlencoded`, then
 `multipart/form-data`, otherwise the first one declared. Responses follow the same rule.
 
+Every other media type of the body gets a method of its own, named after the main one plus a
+suffix, with its own typed `body`: `createItem(...)`, `createItemMultipart(...)`,
+`createItemForm(...)`, `createItemOctetStream(...)`. `multipart/form-data` is `Multipart`,
+`application/x-www-form-urlencoded` is `Form`, any other media type is named after its subtype
+(`application/vnd.api+json` → `VndApiJson`, `image/*` → `Image`); two media types that would share
+a suffix get a number (`Xml`, `Xml2`). The variants share the parameters, the responses and the
+return type of the main method. An inline body schema gets a model per media type
+(`CreateNoteRequest`, `CreateNoteFormRequest`). A `GET`, `HEAD` or `OPTIONS` operation sends no body
+and has no variants.
+
 **JSON** — `body` is typed with its model and sent as `body.toJson()`. A JSON media type other
 than plain `application/json` (`application/merge-patch+json`, `application/vnd.api+json`) is set
 as `Options.contentType`.

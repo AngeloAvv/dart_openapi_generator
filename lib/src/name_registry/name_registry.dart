@@ -112,13 +112,15 @@ NameRegistry buildNameRegistry(SpecDocument document, {OneOfPlan? oneOfPlan}) {
         jsonPointer: '${op.path}:${op.method}',
       );
     }
-    final requestSchema = op.requestBody?.schema;
-    if (requestSchema != null && isNameable(requestSchema)) {
-      final name = '${base}Request';
-      classSpecNames.putIfAbsent(
-        name,
-        () => '${op.path}:${op.method}:requestBody',
-      );
+    for (final variant in op.requestVariants) {
+      final requestSchema = variant.requestBody?.schema;
+      if (requestSchema != null && isNameable(requestSchema)) {
+        final name = '$base${variant.requestBody!.suffix}Request';
+        classSpecNames.putIfAbsent(
+          name,
+          () => '${op.path}:${op.method}:requestBody',
+        );
+      }
     }
     // Collect response schemas (200/201 typically have bodies)
     for (final response in op.responses.values) {
