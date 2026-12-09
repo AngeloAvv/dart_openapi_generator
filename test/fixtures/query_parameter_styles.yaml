@@ -25,6 +25,7 @@ paths:
         - {name: code, in: query, schema: {$ref: '#/components/schemas/Code'}}
         - {name: shape, in: query, schema: {$ref: '#/components/schemas/Shape'}}
         - {name: maybeKind, in: query, schema: {allOf: [{$ref: '#/components/schemas/Kind'}], nullable: true}}
+        - {name: wrappedIds, in: query, schema: {$ref: '#/components/schemas/WrappedIds'}}
         - {name: page, in: query, required: true, schema: {type: integer}}
       responses:
         '204': {description: ok}
@@ -38,6 +39,10 @@ components:
       properties:
         name: {type: string}
         min: {type: integer}
+    WrappedIds:
+      allOf:
+        - type: array
+          items: {type: integer}
     Code:
       oneOf:
         - type: string
