@@ -55,6 +55,18 @@ final class ParameterSerialization {
       );
     }
 
+    // `matrix`, `label` and `simple` only exist for path and header values.
+    if (parameter.location == 'query' &&
+        (style == ParameterStyle.matrix ||
+            style == ParameterStyle.label ||
+            style == ParameterStyle.simple)) {
+      onWarning?.call(
+        'Parameter "${parameter.name}": style "${style.name}" does not apply '
+        'to query parameters; using "form".',
+      );
+      return ParameterSerialization(ParameterStyle.form, true, kind);
+    }
+
     final supported = switch (style) {
       ParameterStyle.spaceDelimited ||
       ParameterStyle.pipeDelimited => kind == ParameterValueKind.array,

@@ -90,4 +90,25 @@ void main() {
   test('omitted optional parameters send nothing', () {
     expect(queries[10], 'page=1');
   });
+
+  test('a style that does not apply to query is sent as an exploded form', () {
+    expect(queries[11], 'page=1&simpleIds=1&simpleIds=2');
+  });
+
+  test('nullable items are typed and kept', () {
+    expect(queries[12], startsWith('page=1&maybeIds=1'));
+    expect(queries[13], startsWith('page=1&maybeKinds=a,'));
+  });
+
+  test('a union of primitives is sent as its value', () {
+    expect(queries[14], 'page=1&code=7');
+  });
+
+  test('a union of objects is exploded like an object', () {
+    expect(queries[15], 'page=1&side=3');
+  });
+
+  test('an exploded array ignores the list format of Dio', () {
+    expect(queries[16], 'page=1&ids=1&ids=2');
+  });
 }

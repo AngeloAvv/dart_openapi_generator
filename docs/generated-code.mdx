@@ -509,7 +509,7 @@ class UsersApi {
 - Optional query/header parameters become named optional (`T?`) parameters
 - `cookie` parameters are not emitted — a warning is logged, and the dartdoc recommends Dio interceptors instead
 - Header parameters are merged with the caller-supplied `headers` map at runtime
-- An `array` parameter is typed from its `items` (`List<int>`, `List<Status>`, ...)
+- An `array` parameter is typed from its `items` (`List<int>`, `List<Status>`, `List<int?>` for nullable items, ...)
 
 **Query parameter serialization.** A `query` parameter is serialized according to its `style` and
 `explode` (defaults: `form`, `explode: true`):
@@ -525,7 +525,7 @@ class UsersApi {
 Lists are sent through a Dio `ListParam` carrying the matching `ListFormat`, so the style is per
 parameter and several styles can share a request. Enum and `date-time` items are sent as their wire
 value, and an object property that is `null` is not sent. A style that cannot express the parameter
-(`pipeDelimited` on an object, `deepObject` on an array) is a build warning and falls back to
+(`pipeDelimited` on an object, `deepObject` on an array, or `simple`, `label` and `matrix`, which do not apply to the query) is a build warning and falls back to
 `form`. A value, character included, is percent-encoded by Dio. `allowReserved` and `content`
 parameters are not handled yet.
 

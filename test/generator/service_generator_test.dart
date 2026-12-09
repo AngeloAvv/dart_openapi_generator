@@ -2163,19 +2163,6 @@ void main() {
       expect(src, isNot(contains(_compact('List<dynamic>'))));
     });
 
-    test('an exploded array is sent as is', () {
-      final src = generate(
-        const ParameterObject(
-          name: 'ids',
-          location: 'query',
-          required: false,
-          schema: intArray,
-        ),
-      );
-      expect(src, contains(_compact("queryParameters['ids'] = ids")));
-      expect(src, isNot(contains(_compact('ListParam'))));
-    });
-
     test('form without explode uses the csv list format', () {
       final src = generate(
         const ParameterObject(
@@ -2218,6 +2205,65 @@ void main() {
         ),
       );
       expect(src, contains(_compact("'ids': ListParam(ids,ListFormat.csv)")));
+    });
+    test(
+      'an exploded array is a multi ListParam, whatever the Dio default',
+      () {
+        final src = generate(
+          const ParameterObject(
+            name: 'ids',
+            location: 'query',
+            required: false,
+            schema: intArray,
+          ),
+        );
+        expect(src, contains(_compact('ListParam(ids,ListFormat.multi)')));
+      },
+    );
+
+    test('nullable array items type the list with nullable elements', () {
+      final src = generate(
+        const ParameterObject(
+          name: 'ids',
+          location: 'query',
+          required: false,
+          schema: ArraySchema(
+            items: PrimitiveSchema(primitiveType: 'integer', isNullable: true),
+          ),
+        ),
+      );
+      expect(src, contains(_compact('List<int?>? ids')));
+    });
+
+    test('non-null array items keep a List<int>', () {
+      final src = generate(
+        const ParameterObject(
+          name: 'ids',
+          location: 'query',
+          required: false,
+          schema: intArray,
+        ),
+      );
+      expect(src, contains(_compact('List<int>? ids')));
+      expect(src, isNot(contains(_compact('List<int?>'))));
+    });
+
+    test('nullable date-time items convert null-safely', () {
+      final src = generate(
+        const ParameterObject(
+          name: 'since',
+          location: 'query',
+          required: false,
+          schema: ArraySchema(
+            items: PrimitiveSchema(
+              primitiveType: 'string',
+              format: 'date-time',
+              isNullable: true,
+            ),
+          ),
+        ),
+      );
+      expect(src, contains(_compact('e?.toIso8601String()')));
     });
   });
 }

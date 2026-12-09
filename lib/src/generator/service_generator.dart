@@ -811,19 +811,18 @@ final class ServiceGenerator {
         return (value: _qpValueExpr(p), spread: null);
       case ParameterValueKind.array:
         final items = _arrayItemsExpr(dart, p.schema);
+        // Always an explicit format: a bare list follows the `listFormat` of
+        // the Dio the client was given.
         final format = switch (serialization.style) {
-          _ when serialization.explode => null,
+          _ when serialization.explode => 'multi',
           ParameterStyle.spaceDelimited => 'ssv',
           ParameterStyle.pipeDelimited => 'pipes',
           _ => 'csv',
         };
         return (
-          value:
-              format == null
-                  ? items
-                  : refer(
-                    'ListParam',
-                  ).newInstance([items, refer('ListFormat').property(format)]),
+          value: refer(
+            'ListParam',
+          ).newInstance([items, refer('ListFormat').property(format)]),
           spread: null,
         );
       case ParameterValueKind.object:
@@ -865,10 +864,11 @@ final class ServiceGenerator {
     final effective = _effectiveSchema(schema);
     if (effective is! ArraySchema) return dart;
     final String? convert;
+    final dot = _isNullableItem(effective.items) ? '?.' : '.';
     if (_paramIsDateTime(effective.items)) {
-      convert = 'e.toIso8601String()';
+      convert = 'e${dot}toIso8601String()';
     } else if (_paramNeedsToJson(effective.items)) {
-      convert = 'e.toJson()';
+      convert = 'e${dot}toJson()';
     } else {
       convert = null;
     }
@@ -876,14 +876,20 @@ final class ServiceGenerator {
     return CodeExpression(Code('${_emit(dart)}.map((e) => $convert).toList()'));
   }
 
-  ParameterValueKind _parameterKind(SchemaObject schema) =>
-      switch (_effectiveSchema(schema)) {
-        ArraySchema() => ParameterValueKind.array,
-        ObjectSchema() ||
-        AllOfSchema() ||
-        OneOfSchema() => ParameterValueKind.object,
-        _ => ParameterValueKind.primitive,
-      };
+  ParameterValueKind _parameterKind(SchemaObject schema) {
+    final effective = _effectiveSchema(schema);
+    return switch (effective) {
+      ArraySchema() => ParameterValueKind.array,
+      // A union with a non-object branch serializes to any JSON value
+      // (`toJson()` returns Object?): it is one value, not a map of fields.
+      OneOfSchema(:final name?) when _layout.oneOfPlan.isPolymorphic(name) =>
+        ParameterValueKind.primitive,
+      ObjectSchema() ||
+      AllOfSchema() ||
+      OneOfSchema() => ParameterValueKind.object,
+      _ => ParameterValueKind.primitive,
+    };
+  }
 
   List<Code> _buildDioCallStatements(
     OperationItem op, {
@@ -1557,7 +1563,9 @@ final class ServiceGenerator {
       PrimitiveSchema(primitiveType: 'integer') => 'int',
       PrimitiveSchema(primitiveType: 'number') => 'double',
       PrimitiveSchema(primitiveType: 'boolean') => 'bool',
-      ArraySchema() => 'List<${_paramBaseType(schema.items)}>',
+      ArraySchema() =>
+        'List<${_paramBaseType(schema.items)}'
+            '${_isNullableItem(schema.items) ? '?' : ''}>',
       ObjectSchema() when schema.name != null => _registry.dartClassName(
         schema.name!,
       ),
@@ -1582,6 +1590,11 @@ final class ServiceGenerator {
       _ => 'Map<String, dynamic>',
     };
   }
+
+  /// Whether an array item admits `null`, directly or through the anonymous
+  /// `allOf` wrapper of OpenAPI 3.0.
+  bool _isNullableItem(SchemaObject items) =>
+      items.isNullable || _effectiveSchema(items).isNullable;
 
   /// Returns true when a query/header param needs `.toJson()` to serialize correctly.
   ///

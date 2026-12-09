@@ -76,5 +76,28 @@ void main() {
       expect(s.style, ParameterStyle.form);
       expect(warnings, isEmpty);
     });
+    test('a style that does not apply to query warns and uses form', () {
+      for (final style in ['simple', 'label', 'matrix']) {
+        final warnings = <String>[];
+        final s = ParameterSerialization.resolve(
+          _param(style: style),
+          ParameterValueKind.array,
+          onWarning: warnings.add,
+        );
+        expect(s.style, ParameterStyle.form, reason: style);
+        expect(s.explode, isTrue, reason: style);
+        expect(warnings.single, contains(style));
+      }
+    });
+
+    test('a style that does not apply to query ignores its explode', () {
+      final s = ParameterSerialization.resolve(
+        _param(style: 'simple', explode: false),
+        ParameterValueKind.array,
+        onWarning: (_) {},
+      );
+      expect(s.style, ParameterStyle.form);
+      expect(s.explode, isTrue);
+    });
   });
 }

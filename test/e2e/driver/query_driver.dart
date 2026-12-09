@@ -43,6 +43,18 @@ Future<void> main(List<String> args, SendPort port) async {
   await api.items.listItems(page: 1, csvFilter: filter);
   await api.items.listItems(page: 1, deep: filter);
   await api.items.listItems(page: 1);
+  await api.items.listItems(page: 1, simpleIds: [1, 2]);
+  await api.items.listItems(page: 1, maybeIds: [1, null, 3]);
+  await api.items.listItems(page: 1, maybeKinds: [Kind.a, null]);
+  await api.items.listItems(page: 1, code: Code.fromJson(7));
+  await api.items.listItems(page: 1, shape: Shape.fromJson({'side': 3}));
 
-  port.send(adapter.queries);
+  // A Dio configured with another list format still gets an exploded array.
+  final csvAdapter = _RecordingAdapter();
+  final csvDio = Dio(
+    BaseOptions(baseUrl: 'https://api.test', listFormat: ListFormat.csv),
+  )..httpClientAdapter = csvAdapter;
+  await ApiClient(dio: csvDio).items.listItems(page: 1, ids: [1, 2]);
+
+  port.send([...adapter.queries, ...csvAdapter.queries]);
 }
