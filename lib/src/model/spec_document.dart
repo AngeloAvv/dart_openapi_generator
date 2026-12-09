@@ -82,6 +82,9 @@ final class OperationItem {
 /// [location] is `'path'`, `'query'`, `'header'`, `'cookie'`, or `'querystring'`
 ///   (the last is 3.2-only,).
 /// [style] and [explode] are serialization hints used by the service generator.
+/// [contentMediaType] is the media type of a parameter described by `content`
+/// instead of `schema`: [schema] is then the one of that media type, and the
+/// value is serialized for it rather than by [style] and [explode].
 @immutable
 final class ParameterObject {
   final String name;
@@ -91,6 +94,7 @@ final class ParameterObject {
   final SchemaObject schema;
   final String? style;
   final bool? explode;
+  final String? contentMediaType;
 
   const ParameterObject({
     required this.name,
@@ -100,6 +104,7 @@ final class ParameterObject {
     required this.schema,
     this.style,
     this.explode,
+    this.contentMediaType,
   });
 }
 

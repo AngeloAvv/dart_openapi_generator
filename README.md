@@ -291,6 +291,7 @@ final client = MyApiClient(
 | `securitySchemes` | `bearer`, `basic`, `apiKey` (header and query) |
 | Path parameters | Supported; URI-encoded via `Uri.encodeComponent` |
 | Query parameters | Supported (required and optional); `style` (`form`, `spaceDelimited`, `pipeDelimited`, `deepObject`) and `explode` honoured, arrays typed from `items` |
+| Parameters with `content` (path, query, header) | Typed from the media type's schema; `application/json` is sent JSON-encoded, `text/*` as is, other media types warned about |
 | Header parameters | Supported (required and optional) |
 | Cookie parameters | Not supported; build warning emitted |
 | Request body (JSON) | `application/json`, `; charset=…` and `*/*+json` resolved to a typed `body` parameter |
