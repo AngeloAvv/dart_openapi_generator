@@ -1112,9 +1112,9 @@ final class ServiceGenerator {
   /// `AggregatorGenerator`); the caller's `extra` is merged last, so it can
   /// still override them.
   Expression _buildExtraExpr(List<SecurityRequirement> security) {
-    if (security.isEmpty) return refer('extra');
-    String quote(String value) =>
-        literalString(value).accept(DartEmitter()).toString();
+    // An empty requirement list is still written: it replaces a `security`
+    // entry the caller's BaseOptions may carry into every request.
+    const quote = dartStringLiteral;
     final requirements = [
       for (final requirement in security)
         '{${[for (final MapEntry(:key, :value) in requirement.schemes.entries) '${quote(key)}: <String>[${value.map(quote).join(', ')}]'].join(', ')}}',

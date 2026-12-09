@@ -31,8 +31,10 @@ adds credentials when the operation requires its scheme:
   nothing.
 
 Each factory takes a named `scheme` parameter, the name of the security scheme it serves
-(defaulting to the first scheme of its kind in the spec). Pass it when a spec declares several
-schemes of the same kind:
+(defaulting to the name of the first scheme of its kind in the spec; the generated factories
+below come from a spec whose schemes are named `bearer`, `apiKey` and so on). Pass it when a spec
+declares several schemes of the same kind. It must match a scheme name exactly, otherwise the
+interceptor sends no credentials:
 
 ```dart
 ExampleApiClient.bearerAuth(partnerToken, scheme: 'partnerBearer'),

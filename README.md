@@ -257,6 +257,8 @@ Static factory methods are generated from `components/securitySchemes`. Each met
 | `apiKey` + `in: header` | `apiKeyAuth` | `static Interceptor apiKeyAuth(String apiKey, {String headerName = 'X-Api-Key', String scheme = 'apiKey'})` |
 | `apiKey` + `in: query` | `apiKeyQueryAuth` | `static Interceptor apiKeyQueryAuth(String apiKey, {String paramName = 'api_key', String scheme = 'apiKey'})` |
 
+The `scheme` defaults above are examples: the generated default is the name of the first scheme of that kind in `components/securitySchemes` (a scheme named `bearerAuth` gives `scheme = 'bearerAuth'`). An explicit `scheme` must match a scheme name exactly, otherwise the interceptor sends no credentials.
+
 ```dart
 final client = MyApiClient(
   interceptors: [

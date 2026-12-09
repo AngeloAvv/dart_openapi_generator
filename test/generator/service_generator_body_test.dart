@@ -912,10 +912,28 @@ void main() {
       );
     });
 
-    test('an operation with no requirement leaves the extra untouched', () {
+    test('an operation with no requirement writes an empty security', () {
+      // An empty list replaces a `security` entry inherited from the
+      // BaseOptions of the caller's Dio, so a public operation stays public.
       final source = method(const []);
-      expect(source, contains('extra: extra'));
-      expect(source, isNot(contains('security')));
+      expect(
+        source.replaceAll(RegExp(r'\s+'), ''),
+        contains(
+          "extra:{'security':const<Map<String,List<String>>>[],...?extra}",
+        ),
+      );
+    });
+
+    test('scheme names and scopes are escaped', () {
+      final source = method(const [
+        SecurityRequirement({
+          r'o$auth': [r'read$items'],
+        }),
+      ]);
+      expect(
+        source.replaceAll(RegExp(r'\s+'), ''),
+        contains(r"{'o\$auth':<String>['read\$items']}"),
+      );
     });
   });
 }
