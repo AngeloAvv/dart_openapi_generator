@@ -1,5 +1,6 @@
 import '../model/schema_object.dart';
 import '../model/spec_document.dart';
+import 'discriminated_base.dart';
 import 'operation_naming.dart';
 import 'operation_parser.dart';
 import 'ref_resolver.dart';
@@ -82,6 +83,9 @@ final class OpenApiParser {
         );
       }
     }
+
+    // A discriminated base extended through allOf is a union of its subtypes.
+    resolvedSchemas.addAll(promoteDiscriminatedBases(resolvedSchemas, schemas));
 
     // --- (4) Parse operations ---
     final pathsRaw = rawMap['paths'] as Map? ?? {};

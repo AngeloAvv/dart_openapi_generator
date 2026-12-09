@@ -290,6 +290,7 @@ final client = MyApiClient(
 | Implicit object (no `type`, no composition keyword) | Treated as `object` |
 | `array` with `items` | Supported |
 | `allOf` | Flat merge of all `object` members, recursively through members that are `allOf` themselves; a member that is not an object (e.g. a `oneOf`) is reported as a warning |
+| `discriminator` on an `allOf` base | The base becomes a sealed class over the subtypes extending it; `fromJson` dispatches on the discriminator (explicit `mapping` or schema names) |
 | `oneOf` with `discriminator` | Sealed class + switch expression dispatch; opt-in `Unknown<Name>` variant for values the client does not know |
 | `oneOf` without `discriminator` | Sealed class + `fromJson` that tries each variant, most specific first |
 | `anyOf` | Not supported; causes a build error |
