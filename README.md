@@ -171,7 +171,7 @@ Each method receives:
 - Path parameters as positional required arguments (in path-template order)
 - Required request body as a positional required argument named `body` (optional body → named `body`), typed and encoded according to its media type — see [Request and response media types](#request-and-response-media-types)
 - Query parameters as named arguments (`required` or optional matching the spec)
-- Header parameters as named `String` / `String?` arguments
+- Header parameters as named arguments typed from their schema (`int?`, an enum, `List<int>?`, ...)
 - Dio override parameters: `cancelToken`, `headers`, `extra`, `validateStatus`
 - `onSendProgress` (omitted for GET, HEAD, DELETE, OPTIONS)
 - `onReceiveProgress` (omitted for HEAD and DELETE)
@@ -289,9 +289,9 @@ final client = MyApiClient(
 | `oneOf` without `discriminator` | Sealed class + `fromJson` that tries each variant, most specific first |
 | `anyOf` | Not supported; causes a build error |
 | `securitySchemes` | `bearer`, `basic`, `apiKey` (header and query) |
-| Path parameters | Supported; URI-encoded via `Uri.encodeComponent` |
-| Query parameters | Supported (required and optional); `style` (`form`, `spaceDelimited`, `pipeDelimited`, `deepObject`) and `explode` honoured, arrays typed from `items` |
-| Header parameters | Supported (required and optional) |
+| Path parameters | Supported; `style` (`simple`, `label`, `matrix`) and `explode` honoured for primitives, arrays and objects, each piece URI-encoded via `Uri.encodeComponent` |
+| Query parameters | Supported (required and optional); `style` (`form`, `spaceDelimited`, `pipeDelimited`, `deepObject`) and `explode` honoured, arrays typed from `items`; `allowReserved` keeps RFC 3986 reserved characters unencoded |
+| Header parameters | Supported (required and optional); typed from the schema and serialized with the `simple` style |
 | Cookie parameters | Not supported; build warning emitted |
 | Request body (JSON) | `application/json`, `; charset=…` and `*/*+json` resolved to a typed `body` parameter |
 | Request body (`application/x-www-form-urlencoded`) | Typed `body` parameter, url-encoded; `style`/`explode` of arrays honoured, unsupported encodings warned about |

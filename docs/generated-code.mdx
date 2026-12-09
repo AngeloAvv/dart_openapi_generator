@@ -510,6 +510,18 @@ class UsersApi {
 - `cookie` parameters are not emitted — a warning is logged, and the dartdoc recommends Dio interceptors instead
 - Header parameters are merged with the caller-supplied `headers` map at runtime
 - An `array` parameter is typed from its `items` (`List<int>`, `List<Status>`, `List<int?>` for nullable items, ...)
+- A header parameter is typed from its schema (`int?`, an enum, `List<int>?`, ...) and written with the `simple` style: an array as `1,2`, an object as `name,x,min,1` (`explode: true`: `name=x,min=1`). Header values are not percent-encoded
+
+**Path parameter serialization.** A `path` parameter is written according to its `style`
+(`simple`, the default, `label` or `matrix`) and `explode`. Each piece is percent-encoded.
+
+| Style | Primitive `id = 5` | Array `ids = [1, 2]` | Object `filter = {min: 1, name: x}` |
+|-------|--------------------|----------------------|--------------------------------------|
+| `simple` | `5` | `1,2` | `min,1,name,x` (`explode: true`: `min=1,name=x`) |
+| `label` | `.5` | `.1,2` (`explode: true`: `.1.2`) | `.min,1,name,x` (`explode: true`: `.min=1.name=x`) |
+| `matrix` | `;id=5` | `;ids=1,2` (`explode: true`: `;ids=1;ids=2`) | `;filter=min,1,name,x` (`explode: true`: `;min=1;name=x`) |
+
+A style that does not apply to a path (`form`, ...) is a build warning and falls back to `simple`.
 
 **Query parameter serialization.** A `query` parameter is serialized according to its `style` and
 `explode` (defaults: `form`, `explode: true`):
@@ -526,7 +538,13 @@ Lists are sent through a Dio `ListParam` carrying the matching `ListFormat`, so 
 parameter and several styles can share a request. Enum and `date-time` items are sent as their wire
 value, and an object property that is `null` is not sent. A style that cannot express the parameter
 (`pipeDelimited` on an object, `deepObject` on an array, or `simple`, `label` and `matrix`, which do not apply to the query) is a build warning and falls back to
-`form`. A value, character included, is percent-encoded by Dio. `allowReserved` and `content`
+`form`. A value, character included, is percent-encoded by Dio.
+
+With `allowReserved: true` the RFC 3986 reserved characters (`/ ? : @ & = + $ , ; ! ' ( ) *`) of
+the value are kept as they are and everything else is percent-encoded. Such a parameter is
+written into the request path (`/search?q=a/b`) instead of Dio's `queryParameters`, which
+encode every character; Dio appends the other parameters after it. The brackets `[` and `]` are
+the exception: the `Uri` Dio builds the request from always encodes them in a query. `content`
 parameters are not handled yet.
 
 ### Request bodies

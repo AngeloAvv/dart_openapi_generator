@@ -92,6 +92,9 @@ final class ParameterObject {
   final String? style;
   final bool? explode;
 
+  /// Whether a `query` value keeps the RFC 3986 reserved characters unencoded.
+  final bool allowReserved;
+
   const ParameterObject({
     required this.name,
     required this.location,
@@ -100,6 +103,7 @@ final class ParameterObject {
     required this.schema,
     this.style,
     this.explode,
+    this.allowReserved = false,
   });
 }
 
