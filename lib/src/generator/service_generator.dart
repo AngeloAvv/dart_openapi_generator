@@ -887,14 +887,25 @@ final class ServiceGenerator {
       // A one-member allOf wrapping an enum or a union (a `$ref` with
       // `nullable` beside it) is generated as that member, so it is sent as
       // the member. Any other allOf keeps its own class and stays an object.
-      AllOfSchema(:final schemas)
-          when schemas.length == 1 &&
-              (schemas.single is EnumSchema || schemas.single is OneOfSchema) =>
-        _parameterKind(schemas.single),
+      final AllOfSchema wrapper when _wrappedMember(wrapper) != null =>
+        _parameterKind(_wrappedMember(wrapper)!),
       ObjectSchema() ||
       AllOfSchema() ||
       OneOfSchema() => ParameterValueKind.object,
       _ => ParameterValueKind.primitive,
+    };
+  }
+
+  /// The enum or union that [schema] only wraps, through any chain of
+  /// one-member `allOf` (a `$ref` with `nullable` beside it), or `null` when
+  /// [schema] is a composition with a class of its own.
+  SchemaObject? _wrappedMember(AllOfSchema schema) {
+    if (schema.schemas.length != 1) return null;
+    return switch (schema.schemas.single) {
+      final EnumSchema member => member,
+      final OneOfSchema member => member,
+      final AllOfSchema inner => _wrappedMember(inner),
+      _ => null,
     };
   }
 

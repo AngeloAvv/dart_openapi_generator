@@ -25,6 +25,7 @@ paths:
         - {name: code, in: query, schema: {$ref: '#/components/schemas/Code'}}
         - {name: shape, in: query, schema: {$ref: '#/components/schemas/Shape'}}
         - {name: maybeKind, in: query, schema: {allOf: [{$ref: '#/components/schemas/Kind'}], nullable: true}}
+        - {name: deepKind, in: query, schema: {allOf: [{allOf: [{$ref: '#/components/schemas/Kind'}], nullable: true}], nullable: true}}
         - {name: wrappedIds, in: query, schema: {$ref: '#/components/schemas/WrappedIds'}}
         - {name: page, in: query, required: true, schema: {type: integer}}
       responses:

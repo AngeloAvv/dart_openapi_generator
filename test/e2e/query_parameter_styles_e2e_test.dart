@@ -112,7 +112,11 @@ void main() {
     expect(queries[16], 'page=1&maybeKind=b');
   });
 
+  test('nested allOf wrappers of an enum are sent as its value', () {
+    expect(queries[17], 'page=1&deepKind=a');
+  });
+
   test('an exploded array ignores the list format of Dio', () {
-    expect(queries[17], 'page=1&ids=1&ids=2');
+    expect(queries[18], 'page=1&ids=1&ids=2');
   });
 }
