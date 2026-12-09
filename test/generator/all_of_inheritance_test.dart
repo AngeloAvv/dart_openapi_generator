@@ -202,4 +202,50 @@ void main() {
     }
     expect(flattenAllOf(node).properties.keys, ['id']);
   });
+
+  group('flags of a property repeated across members', () {
+    AllOfSchema compose(
+      List<SchemaProperty> first,
+      List<SchemaProperty> second,
+    ) => AllOfSchema(
+      name: 'Both',
+      schemas: [
+        ObjectSchema(required: const [], properties: first),
+        ObjectSchema(required: const [], properties: second),
+      ],
+    );
+    SchemaProperty id({bool readOnly = false, bool writeOnly = false}) =>
+        SchemaProperty(
+          specName: 'id',
+          isRequired: false,
+          schema: PrimitiveSchema(primitiveType: 'string'),
+          isReadOnly: readOnly,
+          isWriteOnly: writeOnly,
+        );
+
+    test('a flag declared only by a later member is kept', () {
+      final merged =
+          flattenAllOf(compose([id()], [id(readOnly: true)])).properties['id']!;
+      expect(merged.isReadOnly, isTrue);
+      expect(merged.isWriteOnly, isFalse);
+    });
+
+    test('a flag declared only by the first member is kept', () {
+      final merged =
+          flattenAllOf(
+            compose([id(writeOnly: true)], [id()]),
+          ).properties['id']!;
+      expect(merged.isWriteOnly, isTrue);
+      expect(merged.isReadOnly, isFalse);
+    });
+
+    test('the first declaration still supplies the schema', () {
+      final first = id();
+      final merged =
+          flattenAllOf(
+            compose([first], [id(readOnly: true)]),
+          ).properties['id']!;
+      expect(merged.schema, same(first.schema));
+    });
+  });
 }

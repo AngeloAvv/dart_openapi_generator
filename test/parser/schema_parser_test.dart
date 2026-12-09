@@ -165,6 +165,76 @@ void main() {
       });
     });
 
+    group('readOnly / writeOnly through an allOf wrapper', () {
+      test('a wrapper around a flagged component carries the flags', () {
+        final result =
+            _makeParser({
+                  'components': {
+                    'schemas': {
+                      'Id': {'type': 'string', 'readOnly': true},
+                      'Secret': {'type': 'string', 'writeOnly': true},
+                      'Plain': {'type': 'string'},
+                      'Alias': {
+                        'allOf': [
+                          {r'$ref': '#/components/schemas/Id'},
+                        ],
+                      },
+                    },
+                  },
+                }).parse({
+                  'type': 'object',
+                  'required': ['id'],
+                  'properties': {
+                    'id': {
+                      'allOf': [
+                        {r'$ref': '#/components/schemas/Id'},
+                      ],
+                    },
+                    'alias': {r'$ref': '#/components/schemas/Alias'},
+                    'secret': {
+                      'allOf': [
+                        {r'$ref': '#/components/schemas/Secret'},
+                      ],
+                    },
+                    'plain': {
+                      'allOf': [
+                        {r'$ref': '#/components/schemas/Plain'},
+                      ],
+                    },
+                  },
+                }, '#')
+                as ObjectSchema;
+        final byName = {for (final p in result.properties) p.specName: p};
+        expect(byName['id']!.isReadOnly, isTrue);
+        expect(byName['alias']!.isReadOnly, isTrue);
+        expect(byName['secret']!.isWriteOnly, isTrue);
+        expect(byName['plain']!.isReadOnly, isFalse);
+        expect(byName['plain']!.isWriteOnly, isFalse);
+      });
+
+      test('a self-referencing allOf wrapper terminates', () {
+        final result =
+            _makeParser({
+                  'components': {
+                    'schemas': {
+                      'Loop': {
+                        'allOf': [
+                          {r'$ref': '#/components/schemas/Loop'},
+                        ],
+                      },
+                    },
+                  },
+                }).parse({
+                  'type': 'object',
+                  'properties': {
+                    'loop': {r'$ref': '#/components/schemas/Loop'},
+                  },
+                }, '#')
+                as ObjectSchema;
+        expect(result.properties.single.isReadOnly, isFalse);
+      });
+    });
+
     group('OneOfSchema', () {
       test('multi-branch oneOf → OneOfSchema', () {
         final result = _makeParser().parse({

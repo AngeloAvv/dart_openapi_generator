@@ -104,21 +104,27 @@ final class RefResolver {
 
   /// Whether the raw schema [raw], or the component it `$ref`s (followed
   /// through a chain of references), declares [flag] (`readOnly`/`writeOnly`)
-  /// as `true`. An unresolvable reference counts as not declaring it: the
-  /// parse of the schema itself reports it.
-  bool declaresFlag(Map raw, String flag) {
-    final seen = <String>{};
-    Map? current = raw;
-    while (current != null) {
-      if (current[flag] == true) return true;
-      final ref = current[r'$ref'];
-      if (ref is! String || !ref.startsWith('#/') || !seen.add(ref)) {
-        return false;
-      }
+  /// as `true`. The members of an `allOf` wrapper are inspected too, however
+  /// they are reached. An unresolvable reference counts as not declaring it:
+  /// the parse of the schema itself reports it.
+  bool declaresFlag(Map raw, String flag) =>
+      _declaresFlag(raw, flag, <String>{});
+
+  bool _declaresFlag(Map raw, String flag, Set<String> seen) {
+    if (raw[flag] == true) return true;
+    final ref = raw[r'$ref'];
+    if (ref is String && ref.startsWith('#/') && seen.add(ref)) {
       try {
-        current = _navigateTo(canonical(ref).substring(1), '#');
+        final target = _navigateTo(canonical(ref).substring(1), '#');
+        if (_declaresFlag(target, flag, seen)) return true;
       } on OpenApiParseException {
-        return false;
+        // Reported by the parse of the schema itself.
+      }
+    }
+    final allOf = raw['allOf'];
+    if (allOf is List) {
+      for (final member in allOf) {
+        if (member is Map && _declaresFlag(member, flag, seen)) return true;
       }
     }
     return false;

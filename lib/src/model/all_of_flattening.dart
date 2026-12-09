@@ -72,8 +72,23 @@ FlattenedAllOf flattenAllOf(
             final existing = properties[prop.specName];
             if (existing == null) {
               properties[prop.specName] = prop;
-            } else if (_conflicts(existing.schema, prop.schema)) {
-              conflicts.add(prop.specName);
+            } else {
+              if (_conflicts(existing.schema, prop.schema)) {
+                conflicts.add(prop.specName);
+              }
+              // The first declaration supplies the schema; the flags of every
+              // declaration apply, whatever the order of the members.
+              if ((prop.isReadOnly && !existing.isReadOnly) ||
+                  (prop.isWriteOnly && !existing.isWriteOnly)) {
+                properties[prop.specName] = SchemaProperty(
+                  specName: existing.specName,
+                  schema: existing.schema,
+                  isRequired: existing.isRequired,
+                  constraints: existing.constraints,
+                  isReadOnly: existing.isReadOnly || prop.isReadOnly,
+                  isWriteOnly: existing.isWriteOnly || prop.isWriteOnly,
+                );
+              }
             }
           }
           required.addAll(member.required);
