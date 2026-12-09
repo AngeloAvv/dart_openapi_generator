@@ -142,7 +142,9 @@ final class ServiceGenerator {
     final bodyPlans = {for (final op in methodOps) op: _planBody(op)};
     final imports = _collectImports(methodOps, bodyPlans);
     final dartImports = {
-      if (bodyPlans.values.any((p) => p.needsJsonEncode)) 'dart:convert',
+      if (bodyPlans.values.any((p) => p.needsJsonEncode) ||
+          ops.any((op) => op.parameters.any(_isJsonParam)))
+        'dart:convert',
       if (ops.any((op) => _responseKind(op) == _ResponseKind.bytes))
         'dart:typed_data',
     };
@@ -259,7 +261,7 @@ final class ServiceGenerator {
       }
 
       // Parameter imports (enum/object/allOf types used in path/query/header params)
-      for (final param in op.parameters) {
+      for (final param in op.parameters.map(_supportedContent)) {
         _addParamSchemaImport(param.schema, importSet);
         // Header values stay Strings (see the header parameters).
         if (param.location != 'header') {
@@ -405,16 +407,19 @@ final class ServiceGenerator {
     List<String> non200Primary,
     List<String> untypedPrimary,
   ) {
-    final pathParams =
-        op.parameters.where((p) => p.location == 'path').toList();
+    final parameters = [
+      for (final p in op.parameters)
+        _supportedContent(p, operation: _opLabel(op)),
+    ];
+    final pathParams = parameters.where((p) => p.location == 'path').toList();
     final queryParams =
-        op.parameters
+        parameters
             .where((p) => p.location == 'query' || p.location == 'querystring')
             .toList();
     final headerParams =
-        op.parameters.where((p) => p.location == 'header').toList();
+        parameters.where((p) => p.location == 'header').toList();
     final cookieParams =
-        op.parameters.where((p) => p.location == 'cookie').toList();
+        parameters.where((p) => p.location == 'cookie').toList();
 
     if (cookieParams.isNotEmpty) {
       onWarning?.call(
@@ -430,7 +435,7 @@ final class ServiceGenerator {
 
     final returnType = _resolveReturnType(op, non200Primary, untypedPrimary);
     final responseKind = _responseKind(op);
-    final names = _parameterNames(op);
+    final names = _parameterNames(op, parameters);
     final orderedPathParams = _extractPathParamOrder(op.path, pathParams);
     final hasBody = body.type != null;
     final bodyRequired = body.required;
@@ -536,7 +541,11 @@ final class ServiceGenerator {
         m.optionalParameters.add(
           Parameter((param) {
             param.name = dartName;
-            param.type = refer(p.required ? 'String' : 'String?');
+            param.type = refer(
+              p.contentMediaType == null
+                  ? (p.required ? 'String' : 'String?')
+                  : _schemaParamType(p.schema, required: p.required),
+            );
             param.named = true;
             param.required = p.required;
           }),
@@ -826,7 +835,7 @@ final class ServiceGenerator {
       declareFinal('specHeaders')
           .assign(
             literalMap(
-              {for (final p in requiredH) p.name: refer(names[p]!)},
+              {for (final p in requiredH) p.name: _headerValueExpr(p, names)},
               refer('String'),
               refer('dynamic'),
             ),
@@ -836,9 +845,10 @@ final class ServiceGenerator {
         ifStatement(
           refer(names[p]!).notEqualTo(literalNull),
           then: Block.of([
-            refer(
-              'specHeaders',
-            ).index(literalString(p.name)).assign(refer(names[p]!)).statement,
+            refer('specHeaders')
+                .index(literalString(p.name))
+                .assign(_headerValueExpr(p, names))
+                .statement,
           ]),
         ),
       ifStatement(
@@ -908,6 +918,10 @@ final class ServiceGenerator {
     ParameterObject p,
     _ParameterNames names,
   ) {
+    // A `content` parameter is one encoded value, whatever its style.
+    if (_isJsonParam(p)) {
+      return (value: _jsonParamExpr(p, names), spread: null);
+    }
     // `in: querystring` is the whole query string, not a named value.
     if (p.location != 'query') {
       return (value: _qpValueExpr(p, names), spread: null);
@@ -1314,6 +1328,52 @@ final class ServiceGenerator {
         ? refer('body').property('toJson').call([])
         : refer('body').nullSafeProperty('toJson').call([]);
   }
+
+  /// Whether [p] is described by a JSON `content` instead of a `schema`.
+  bool _isJsonParam(ParameterObject p) =>
+      p.contentMediaType != null &&
+      classifyMediaType(p.contentMediaType!) == MediaTypeKind.json;
+
+  /// [p] as the generator can send it: a `content` parameter whose media type
+  /// is neither JSON nor a text value is reported (when [operation] is given)
+  /// and typed as the `String` it was before.
+  ParameterObject _supportedContent(ParameterObject p, {String? operation}) {
+    final mediaType = p.contentMediaType;
+    if (mediaType == null || _isJsonParam(p)) return p;
+    if (classifyMediaType(mediaType) == MediaTypeKind.text &&
+        _effectiveSchema(p.schema) is PrimitiveSchema) {
+      return p;
+    }
+    if (operation != null) {
+      onWarning?.call(
+        'Operation "$operation": parameter "${p.name}" is described by '
+        '"content" of type "$mediaType", which is not supported; it is sent '
+        'as a String.',
+      );
+    }
+    return ParameterObject(
+      name: p.name,
+      location: p.location,
+      description: p.description,
+      required: p.required,
+      schema: const PrimitiveSchema(primitiveType: 'string'),
+      style: p.style,
+      explode: p.explode,
+    );
+  }
+
+  /// The value of the JSON `content` parameter [p], as encoded JSON text.
+  Expression _jsonParamExpr(ParameterObject p, _ParameterNames names) {
+    final dart = refer(names[p]!);
+    final value =
+        _effectiveSchema(p.schema) is ArraySchema
+            ? _arrayItemsExpr(dart, p.schema)
+            : _qpValueExpr(p, names);
+    return refer('jsonEncode').call([value]);
+  }
+
+  Expression _headerValueExpr(ParameterObject p, _ParameterNames names) =>
+      _isJsonParam(p) ? _jsonParamExpr(p, names) : refer(names[p]!);
 
   Expression _qpValueExpr(ParameterObject p, _ParameterNames names) {
     final dart = names[p]!;
@@ -2025,7 +2085,9 @@ final class ServiceGenerator {
       // Generated types serialize through toJson() to get their wire value;
       // .toString() then covers enums whose wire values are numbers.
       final String valueExpr;
-      if (_paramNeedsToJson(p.schema)) {
+      if (_isJsonParam(p)) {
+        valueExpr = _emit(_jsonParamExpr(p, names));
+      } else if (_paramNeedsToJson(p.schema)) {
         if (_pathParamIsObjectLike(p.schema)) {
           onWarning?.call(
             'Path parameter "${p.name}" is an object; serialized with '
@@ -2209,9 +2271,12 @@ final class ServiceGenerator {
   /// and locals the generated code declares itself. Every use of a parameter
   /// — signature, dartdoc, serialization, path interpolation — reads this one
   /// mapping.
-  _ParameterNames _parameterNames(OperationItem op) {
+  _ParameterNames _parameterNames(
+    OperationItem op, [
+    List<ParameterObject>? parameters,
+  ]) {
     final params = [
-      for (final p in op.parameters)
+      for (final p in parameters ?? op.parameters)
         if (p.location == 'path' ||
             p.location == 'query' ||
             p.location == 'querystring' ||
