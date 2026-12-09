@@ -884,6 +884,11 @@ final class ServiceGenerator {
       // (`toJson()` returns Object?): it is one value, not a map of fields.
       OneOfSchema(:final name?) when _layout.oneOfPlan.isPolymorphic(name) =>
         ParameterValueKind.primitive,
+      // A one-member allOf only wraps its member (an enum, a primitive or a
+      // union referenced with `nullable` beside it): it is sent as that member.
+      AllOfSchema(:final schemas) when schemas.length == 1 => _parameterKind(
+        schemas.single,
+      ),
       ObjectSchema() ||
       AllOfSchema() ||
       OneOfSchema() => ParameterValueKind.object,

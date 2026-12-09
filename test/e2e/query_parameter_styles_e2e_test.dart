@@ -108,7 +108,11 @@ void main() {
     expect(queries[15], 'page=1&side=3');
   });
 
+  test('an allOf alias of an enum is sent as its value', () {
+    expect(queries[16], 'page=1&maybeKind=b');
+  });
+
   test('an exploded array ignores the list format of Dio', () {
-    expect(queries[16], 'page=1&ids=1&ids=2');
+    expect(queries[17], 'page=1&ids=1&ids=2');
   });
 }

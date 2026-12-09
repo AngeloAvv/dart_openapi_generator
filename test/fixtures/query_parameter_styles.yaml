@@ -24,6 +24,7 @@ paths:
         - {name: maybeKinds, in: query, explode: false, schema: {type: array, items: {allOf: [{$ref: '#/components/schemas/Kind'}], nullable: true}}}
         - {name: code, in: query, schema: {$ref: '#/components/schemas/Code'}}
         - {name: shape, in: query, schema: {$ref: '#/components/schemas/Shape'}}
+        - {name: maybeKind, in: query, schema: {allOf: [{$ref: '#/components/schemas/Kind'}], nullable: true}}
         - {name: page, in: query, required: true, schema: {type: integer}}
       responses:
         '204': {description: ok}
