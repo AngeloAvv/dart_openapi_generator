@@ -113,12 +113,16 @@ final class RefResolver {
   bool _declaresFlag(Map raw, String flag, Set<String> seen) {
     if (raw[flag] == true) return true;
     final ref = raw[r'$ref'];
-    if (ref is String && ref.startsWith('#/') && seen.add(ref)) {
+    if (ref is String) {
+      // Schema parsing follows the reference and ignores its `allOf`
+      // siblings, so they must not add a flag either.
+      if (!ref.startsWith('#/') || !seen.add(ref)) return false;
       try {
         final target = _navigateTo(canonical(ref).substring(1), '#');
-        if (_declaresFlag(target, flag, seen)) return true;
+        return _declaresFlag(target, flag, seen);
       } on OpenApiParseException {
         // Reported by the parse of the schema itself.
+        return false;
       }
     }
     final allOf = raw['allOf'];

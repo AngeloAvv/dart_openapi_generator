@@ -233,6 +233,29 @@ void main() {
                 as ObjectSchema;
         expect(result.properties.single.isReadOnly, isFalse);
       });
+
+      test('allOf siblings of a \$ref, ignored by parsing, add no flag', () {
+        final result =
+            _makeParser({
+                  'components': {
+                    'schemas': {
+                      'Plain': {'type': 'string'},
+                    },
+                  },
+                }).parse({
+                  'type': 'object',
+                  'properties': {
+                    'p': {
+                      r'$ref': '#/components/schemas/Plain',
+                      'allOf': [
+                        {'readOnly': true},
+                      ],
+                    },
+                  },
+                }, '#')
+                as ObjectSchema;
+        expect(result.properties.single.isReadOnly, isFalse);
+      });
     });
 
     group('OneOfSchema', () {
