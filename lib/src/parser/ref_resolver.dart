@@ -102,6 +102,28 @@ final class RefResolver {
     return _navigateTo(canonical(ref).substring(1), callerPointer);
   }
 
+  /// Whether the raw schema [raw], or the component it `$ref`s (followed
+  /// through a chain of references), declares [flag] (`readOnly`/`writeOnly`)
+  /// as `true`. An unresolvable reference counts as not declaring it: the
+  /// parse of the schema itself reports it.
+  bool declaresFlag(Map raw, String flag) {
+    final seen = <String>{};
+    Map? current = raw;
+    while (current != null) {
+      if (current[flag] == true) return true;
+      final ref = current[r'$ref'];
+      if (ref is! String || !ref.startsWith('#/') || !seen.add(ref)) {
+        return false;
+      }
+      try {
+        current = _navigateTo(canonical(ref).substring(1), '#');
+      } on OpenApiParseException {
+        return false;
+      }
+    }
+    return false;
+  }
+
   void _requireSameDocument(String ref, String callerPointer) {
     if (!ref.startsWith('#/')) {
       throw OpenApiParseException(

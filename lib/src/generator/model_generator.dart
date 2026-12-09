@@ -562,7 +562,7 @@ final class ModelGenerator {
             } else {
               return "  ${p.fieldName}: Map<String, dynamic>.from((json['additionalProperties'] as Map?) ?? {}),";
             }
-          } else if (p.isNullable) {
+          } else if (p.isNullable && !p.isRequiredOnDecode) {
             final decode = _fromJsonExpr(
               p,
               "json['${p.specName}']",
@@ -2405,6 +2405,15 @@ final class _ResolvedProp {
       isRequired &&
       isWriteOnly &&
       !isReadOnly &&
+      !(schema?.isNullable ?? false);
+
+  /// A `required` `readOnly` property: the field is nullable, since the caller
+  /// does not build it, but a response must carry it, so `fromJson` still
+  /// rejects a payload without it (a `oneOf` dispatch relies on that).
+  bool get isRequiredOnDecode =>
+      isRequired &&
+      isReadOnly &&
+      !isWriteOnly &&
       !(schema?.isNullable ?? false);
 
   /// A `MultipartFile` (or a list of them) of a multipart body.

@@ -63,4 +63,14 @@ void main() {
     expect(results['response password'], isNull);
     expect(results['copy password'], isNull);
   });
+
+  test('a required writeOnly binary property is sent in a multipart body', () {
+    expect(results['file parts'], ['file']);
+  });
+
+  test('a required readOnly property still decides a oneOf dispatch', () {
+    expect(results['success'], endsWith('Success'));
+    expect(results['failure'], endsWith('Failure'));
+    expect(results['missing readOnly'], 'threw');
+  });
 }

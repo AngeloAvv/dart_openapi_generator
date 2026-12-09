@@ -129,6 +129,42 @@ void main() {
       });
     });
 
+    group('readOnly / writeOnly through a \$ref', () {
+      test('a property referencing a flagged component carries the flags', () {
+        final result =
+            _makeParser({
+                  'components': {
+                    'schemas': {
+                      'Id': {'type': 'string', 'readOnly': true},
+                      'Secret': {'type': 'string', 'writeOnly': true},
+                      'Plain': {'type': 'string'},
+                      'Alias': {r'$ref': '#/components/schemas/Id'},
+                    },
+                  },
+                }).parse({
+                  'type': 'object',
+                  'properties': {
+                    'id': {r'$ref': '#/components/schemas/Id'},
+                    'alias': {r'$ref': '#/components/schemas/Alias'},
+                    'secret': {r'$ref': '#/components/schemas/Secret'},
+                    'plain': {r'$ref': '#/components/schemas/Plain'},
+                    'own': {
+                      r'$ref': '#/components/schemas/Plain',
+                      'readOnly': true,
+                    },
+                  },
+                }, '#')
+                as ObjectSchema;
+        final byName = {for (final p in result.properties) p.specName: p};
+        expect(byName['id']!.isReadOnly, isTrue);
+        expect(byName['alias']!.isReadOnly, isTrue);
+        expect(byName['secret']!.isWriteOnly, isTrue);
+        expect(byName['plain']!.isReadOnly, isFalse);
+        expect(byName['plain']!.isWriteOnly, isFalse);
+        expect(byName['own']!.isReadOnly, isTrue);
+      });
+    });
+
     group('OneOfSchema', () {
       test('multi-branch oneOf → OneOfSchema', () {
         final result = _makeParser().parse({

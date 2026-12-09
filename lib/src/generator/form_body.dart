@@ -70,7 +70,9 @@ List<FormProperty>? formProperties(
           schema: prop.schema,
           isNullable:
               !(prop.isRequired || required.contains(prop.specName)) ||
-              prop.schema.isNullable,
+              prop.schema.isNullable ||
+              // The model declares a writeOnly field nullable.
+              prop.isWriteOnly,
           encoding: encoding[prop.specName],
         ),
   ];

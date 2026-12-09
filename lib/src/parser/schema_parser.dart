@@ -580,8 +580,8 @@ final class SchemaParser {
             schema: propSchema,
             isRequired: requiredList.contains(propName),
             constraints: _constraintsOf(value),
-            isReadOnly: value['readOnly'] == true,
-            isWriteOnly: value['writeOnly'] == true,
+            isReadOnly: _refResolver.declaresFlag(value, 'readOnly'),
+            isWriteOnly: _refResolver.declaresFlag(value, 'writeOnly'),
           ),
         );
       });

@@ -2,8 +2,31 @@
 // test copies it next to the code generated from `read_write_only.yaml`, then
 // runs it in its own isolate.
 import 'dart:isolate';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
 
 import 'generated/generated.dart';
+
+/// Answers every request with an empty 204 and records the multipart parts.
+class _Adapter implements HttpClientAdapter {
+  final fileParts = <String>[];
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    if (options.data case final FormData data) {
+      fileParts.addAll(data.files.map((e) => e.key));
+    }
+    return ResponseBody.fromString('', 204);
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
 
 Future<void> main(List<String> args, SendPort port) async {
   final results = <String, Object?>{};
@@ -23,6 +46,34 @@ Future<void> main(List<String> args, SendPort port) async {
 
   // A decoded response, which lacks the password, can still be copied.
   results['copy password'] = response.copyWith(email: 'b@example.com').password;
+
+  // A required writeOnly binary property is a nullable field of the body: the
+  // multipart encoder still sends it.
+  final adapter = _Adapter();
+  final dio = Dio(BaseOptions(baseUrl: 'https://api.example.com'))
+    ..httpClientAdapter = adapter;
+  await ApiClient(dio: dio).attachments.uploadAttachment(
+    AttachmentUpload(
+      name: 'n',
+      file: MultipartFile.fromBytes([1, 2, 3], filename: 'a.bin'),
+    ),
+  );
+  results['file parts'] = adapter.fileParts;
+
+  // A required readOnly property is optional to build but required to decode,
+  // which is what lets a oneOf tell its branches apart.
+  results['success'] =
+      Result.fromJson({'id': '1', 'revision': 'r'}).runtimeType.toString();
+  results['failure'] =
+      Result.fromJson({'error': 'denied'}).runtimeType.toString();
+  String missing;
+  try {
+    Success.fromJson({'id': '1'});
+    missing = 'decoded';
+  } on ArgumentError {
+    missing = 'threw';
+  }
+  results['missing readOnly'] = missing;
 
   port.send(results);
 }

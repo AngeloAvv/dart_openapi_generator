@@ -688,6 +688,17 @@ void main() {
           expect(src, contains("'password': password"));
         },
       );
+
+      test('a required readOnly property is still required by fromJson'
+          '${allOf ? ' (allOf)' : ''}', () {
+        final src = user(allOf: allOf);
+        expect(src, contains("(throw ArgumentError.notNull('User.id'))"));
+        // The field and the constructor argument stay optional.
+        expect(src, contains('final String? id;'));
+        expect(src, isNot(contains('required this.id')));
+        // An absent writeOnly property stays allowed.
+        expect(src, contains("json['password'] == null ? null"));
+      });
     }
   });
 
