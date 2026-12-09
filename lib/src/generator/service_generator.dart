@@ -12,6 +12,7 @@ import '../parser/operation_naming.dart';
 import 'code_builder_emitter.dart';
 import 'code_builder_helpers.dart';
 import 'form_body.dart';
+import 'parameter_serialization.dart';
 
 /// Converts [SpecDocument.operations] (grouped by tag) into a map of
 /// filename → Dart source for one [{Tag}Api] class per tag.
@@ -221,6 +222,9 @@ final class ServiceGenerator {
   /// inspecting the first schema in the list.
   void _addParamSchemaImport(SchemaObject schema, Set<String> importSet) {
     final effective = _effectiveSchema(schema);
+    if (effective is ArraySchema) {
+      _addParamSchemaImport(effective.items, importSet);
+    }
     if (effective.name == null) return;
     // PrimitiveSchema aliases (e.g. LocalDate → String) have no generated model file.
     if (effective is PrimitiveSchema) return;
@@ -742,30 +746,167 @@ final class ServiceGenerator {
 
   List<Code> _buildQueryStatements(List<ParameterObject> queryParams) {
     if (queryParams.isEmpty) return const [];
-    final requiredQp = queryParams.where((p) => p.required).toList();
-    final optionalQp = queryParams.where((p) => !p.required).toList();
+    final entries = [for (final p in queryParams) (p, _queryEntry(p))];
     return [
       declareFinal('queryParameters')
           .assign(
             literalMap(
-              {for (final p in requiredQp) p.name: _qpValueExpr(p)},
+              {
+                for (final (p, entry) in entries)
+                  if (p.required && entry.value != null) p.name: entry.value!,
+              },
               refer('String'),
               refer('dynamic'),
             ),
           )
           .statement,
-      for (final p in optionalQp)
-        ifStatement(
-          refer(
-            escapeKeyword(toLowerCamelCase(p.name)),
-          ).notEqualTo(literalNull),
-          then: Block.of([
-            refer(
-              'queryParameters',
-            ).index(literalString(p.name)).assign(_qpValueExpr(p)).statement,
-          ]),
-        ),
+      for (final (p, entry) in entries)
+        if (!p.required || entry.value == null)
+          if (p.required)
+            ..._queryStatement(p, entry)
+          else
+            ifStatement(
+              refer(
+                escapeKeyword(toLowerCamelCase(p.name)),
+              ).notEqualTo(literalNull),
+              then: Block.of(_queryStatement(p, entry)),
+            ),
     ];
+  }
+
+  List<Code> _queryStatement(
+    ParameterObject p,
+    ({Expression? value, Expression? spread}) entry,
+  ) => [
+    if (entry.value != null)
+      refer(
+        'queryParameters',
+      ).index(literalString(p.name)).assign(entry.value!).statement
+    else
+      refer(
+        'queryParameters',
+      ).property('addAll').call([entry.spread!]).statement,
+  ];
+
+  /// How [p] reaches `queryParameters`: either as the [value] stored under its
+  /// own name, or as a [spread] map whose entries become top-level keys (an
+  /// exploded `form` object).
+  ///
+  /// This is where `style` and `explode` apply. Dio writes a list through the
+  /// [ListFormat] of a `ListParam` and a nested map with brackets, which gives
+  /// every style of the specification except the exploded object.
+  ({Expression? value, Expression? spread}) _queryEntry(ParameterObject p) {
+    // `in: querystring` is the whole query string, not a named value.
+    if (p.location != 'query') return (value: _qpValueExpr(p), spread: null);
+
+    final kind = _parameterKind(p.schema);
+    final serialization = ParameterSerialization.resolve(
+      p,
+      kind,
+      onWarning: onWarning,
+    );
+    final dart = refer(escapeKeyword(toLowerCamelCase(p.name)));
+    switch (kind) {
+      case ParameterValueKind.primitive:
+        return (value: _qpValueExpr(p), spread: null);
+      case ParameterValueKind.array:
+        final items = _arrayItemsExpr(dart, p.schema);
+        // Always an explicit format: a bare list follows the `listFormat` of
+        // the Dio the client was given.
+        final format = switch (serialization.style) {
+          _ when serialization.explode => 'multi',
+          ParameterStyle.spaceDelimited => 'ssv',
+          ParameterStyle.pipeDelimited => 'pipes',
+          _ => 'csv',
+        };
+        return (
+          value: refer(
+            'ListParam',
+          ).newInstance([items, refer('ListFormat').property(format)]),
+          spread: null,
+        );
+      case ParameterValueKind.object:
+        final map =
+            _paramNeedsToJson(p.schema)
+                ? dart.property('toJson').call([])
+                : dart;
+        // A property the model leaves null is not sent.
+        final entries = CodeExpression(Code('${_emit(map)}.entries'));
+        final present = CodeExpression(
+          Code(
+            '{for (final e in ${_emit(entries)}) '
+            'if (e.value != null) e.key: e.value}',
+          ),
+        );
+        if (serialization.style == ParameterStyle.deepObject) {
+          return (value: present, spread: null);
+        }
+        if (serialization.explode) return (value: null, spread: present);
+        return (
+          value: refer('ListParam').newInstance([
+            CodeExpression(
+              Code(
+                '[for (final e in ${_emit(entries)}) '
+                'if (e.value != null) ...[e.key, e.value]]',
+              ),
+            ),
+            refer('ListFormat').property('csv'),
+          ]),
+          spread: null,
+        );
+    }
+  }
+
+  String _emit(Expression e) => e.accept(DartEmitter()).toString();
+
+  /// The list sent for the array parameter [dart]: its items as wire values.
+  Expression _arrayItemsExpr(Expression dart, SchemaObject schema) {
+    final effective = _effectiveSchema(schema);
+    if (effective is! ArraySchema) return dart;
+    final String? convert;
+    final dot = _isNullableItem(effective.items) ? '?.' : '.';
+    if (_paramIsDateTime(effective.items)) {
+      convert = 'e${dot}toIso8601String()';
+    } else if (_paramNeedsToJson(effective.items)) {
+      convert = 'e${dot}toJson()';
+    } else {
+      convert = null;
+    }
+    if (convert == null) return dart;
+    return CodeExpression(Code('${_emit(dart)}.map((e) => $convert).toList()'));
+  }
+
+  ParameterValueKind _parameterKind(SchemaObject schema) {
+    final effective = _effectiveSchema(schema);
+    return switch (effective) {
+      ArraySchema() => ParameterValueKind.array,
+      // A union with a non-object branch serializes to any JSON value
+      // (`toJson()` returns Object?): it is one value, not a map of fields.
+      OneOfSchema(:final name?) when _layout.oneOfPlan.isPolymorphic(name) =>
+        ParameterValueKind.primitive,
+      // A one-member allOf wrapping an enum or a union (a `$ref` with
+      // `nullable` beside it) is generated as that member, so it is sent as
+      // the member. Any other allOf keeps its own class and stays an object.
+      final AllOfSchema wrapper when _wrappedMember(wrapper) != null =>
+        _parameterKind(_wrappedMember(wrapper)!),
+      ObjectSchema() ||
+      AllOfSchema() ||
+      OneOfSchema() => ParameterValueKind.object,
+      _ => ParameterValueKind.primitive,
+    };
+  }
+
+  /// The enum or union that [schema] only wraps, through any chain of
+  /// one-member `allOf` (a `$ref` with `nullable` beside it), or `null` when
+  /// [schema] is a composition with a class of its own.
+  SchemaObject? _wrappedMember(AllOfSchema schema) {
+    if (schema.schemas.length != 1) return null;
+    return switch (schema.schemas.single) {
+      final EnumSchema member => member,
+      final OneOfSchema member => member,
+      final AllOfSchema inner => _wrappedMember(inner),
+      _ => null,
+    };
   }
 
   List<Code> _buildDioCallStatements(
@@ -1440,7 +1581,9 @@ final class ServiceGenerator {
       PrimitiveSchema(primitiveType: 'integer') => 'int',
       PrimitiveSchema(primitiveType: 'number') => 'double',
       PrimitiveSchema(primitiveType: 'boolean') => 'bool',
-      ArraySchema() => 'List<dynamic>',
+      ArraySchema() =>
+        'List<${_paramBaseType(schema.items)}'
+            '${_isNullableItem(schema.items) ? '?' : ''}>',
       ObjectSchema() when schema.name != null => _registry.dartClassName(
         schema.name!,
       ),
@@ -1465,6 +1608,11 @@ final class ServiceGenerator {
       _ => 'Map<String, dynamic>',
     };
   }
+
+  /// Whether an array item admits `null`, directly or through the anonymous
+  /// `allOf` wrapper of OpenAPI 3.0.
+  bool _isNullableItem(SchemaObject items) =>
+      items.isNullable || _effectiveSchema(items).isNullable;
 
   /// Returns true when a query/header param needs `.toJson()` to serialize correctly.
   ///

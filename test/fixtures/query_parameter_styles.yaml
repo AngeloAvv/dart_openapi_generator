@@ -1,0 +1,64 @@
+openapi: 3.0.3
+info:
+  title: Query parameter styles
+  version: "1"
+servers:
+  - url: https://api.example.com
+paths:
+  /items:
+    get:
+      tags: [items]
+      operationId: listItems
+      parameters:
+        - {name: ids, in: query, schema: {type: array, items: {type: integer}}}
+        - {name: csvIds, in: query, explode: false, schema: {type: array, items: {type: integer}}}
+        - {name: ssv, in: query, style: spaceDelimited, explode: false, schema: {type: array, items: {type: string}}}
+        - {name: tags, in: query, style: pipeDelimited, explode: false, schema: {type: array, items: {type: string}}}
+        - {name: kinds, in: query, explode: false, schema: {type: array, items: {$ref: '#/components/schemas/Kind'}}}
+        - {name: since, in: query, explode: false, schema: {type: array, items: {type: string, format: date-time}}}
+        - {name: filter, in: query, schema: {$ref: '#/components/schemas/Filter'}}
+        - {name: csvFilter, in: query, explode: false, schema: {$ref: '#/components/schemas/Filter'}}
+        - {name: deep, in: query, style: deepObject, explode: true, schema: {$ref: '#/components/schemas/Filter'}}
+        - {name: simpleIds, in: query, style: simple, schema: {type: array, items: {type: integer}}}
+        - {name: maybeIds, in: query, schema: {type: array, items: {type: integer, nullable: true}}}
+        - {name: maybeKinds, in: query, explode: false, schema: {type: array, items: {allOf: [{$ref: '#/components/schemas/Kind'}], nullable: true}}}
+        - {name: code, in: query, schema: {$ref: '#/components/schemas/Code'}}
+        - {name: shape, in: query, schema: {$ref: '#/components/schemas/Shape'}}
+        - {name: maybeKind, in: query, schema: {allOf: [{$ref: '#/components/schemas/Kind'}], nullable: true}}
+        - {name: deepKind, in: query, schema: {allOf: [{allOf: [{$ref: '#/components/schemas/Kind'}], nullable: true}], nullable: true}}
+        - {name: wrappedIds, in: query, schema: {$ref: '#/components/schemas/WrappedIds'}}
+        - {name: page, in: query, required: true, schema: {type: integer}}
+      responses:
+        '204': {description: ok}
+components:
+  schemas:
+    Kind:
+      type: string
+      enum: [a, b]
+    Filter:
+      type: object
+      properties:
+        name: {type: string}
+        min: {type: integer}
+    WrappedIds:
+      allOf:
+        - type: array
+          items: {type: integer}
+    Code:
+      oneOf:
+        - type: string
+        - type: integer
+    Shape:
+      oneOf:
+        - $ref: '#/components/schemas/Square'
+        - $ref: '#/components/schemas/Circle'
+    Square:
+      type: object
+      required: [side]
+      properties:
+        side: {type: integer}
+    Circle:
+      type: object
+      required: [radius]
+      properties:
+        radius: {type: integer}

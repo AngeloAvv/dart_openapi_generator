@@ -48,6 +48,10 @@ String _source(SpecDocument doc, String filename, {List<String>? warnings}) {
       (throw StateError('File not found: $filename. Got: ${result.keys}'));
 }
 
+String _compact(String source) => source
+    .replaceAll(RegExp(r'\s+'), '')
+    .replaceAll(RegExp(r',(?=[)\]}])'), '');
+
 const _strSchema = PrimitiveSchema(primitiveType: 'string');
 const _intSchema = PrimitiveSchema(primitiveType: 'integer');
 
@@ -2119,6 +2123,147 @@ void main() {
       expect(src, contains('_dio.get<dynamic>('));
       expect(src, contains('Payload.fromJson(data)'));
       expect(src, isNot(contains('as Map<String, dynamic>')));
+    });
+  });
+
+  group('ServiceGenerator — query parameter style and explode', () {
+    const intArray = ArraySchema(items: _intSchema);
+
+    // Collapsed, so the assertions do not depend on the formatter's wrapping.
+    String generate(ParameterObject parameter) => _compact(
+      _source(
+        _makeDoc(
+          operations: [
+            OperationItem(
+              path: '/items',
+              method: 'get',
+              operationId: 'listItems',
+              tags: const ['item'],
+              parameters: [parameter],
+              responses: const {'200': _ok200},
+              security: const [],
+              additionalMethods: const [],
+            ),
+          ],
+        ),
+        'services/item_api.dart',
+      ),
+    );
+
+    test('array items type the parameter', () {
+      final src = generate(
+        const ParameterObject(
+          name: 'ids',
+          location: 'query',
+          required: false,
+          schema: intArray,
+        ),
+      );
+      expect(src, contains(_compact('List<int>? ids')));
+      expect(src, isNot(contains(_compact('List<dynamic>'))));
+    });
+
+    test('form without explode uses the csv list format', () {
+      final src = generate(
+        const ParameterObject(
+          name: 'ids',
+          location: 'query',
+          required: false,
+          schema: intArray,
+          explode: false,
+        ),
+      );
+      expect(src, contains(_compact('ListParam(ids,ListFormat.csv)')));
+    });
+
+    test('spaceDelimited and pipeDelimited use ssv and pipes', () {
+      for (final (style, format) in [
+        ('spaceDelimited', 'ssv'),
+        ('pipeDelimited', 'pipes'),
+      ]) {
+        final src = generate(
+          ParameterObject(
+            name: 'ids',
+            location: 'query',
+            required: false,
+            schema: intArray,
+            style: style,
+          ),
+        );
+        expect(src, contains(_compact('ListParam(ids,ListFormat.$format)')));
+      }
+    });
+
+    test('a required array stays in the initial map', () {
+      final src = generate(
+        const ParameterObject(
+          name: 'ids',
+          location: 'query',
+          required: true,
+          schema: intArray,
+          explode: false,
+        ),
+      );
+      expect(src, contains(_compact("'ids': ListParam(ids,ListFormat.csv)")));
+    });
+    test(
+      'an exploded array is a multi ListParam, whatever the Dio default',
+      () {
+        final src = generate(
+          const ParameterObject(
+            name: 'ids',
+            location: 'query',
+            required: false,
+            schema: intArray,
+          ),
+        );
+        expect(src, contains(_compact('ListParam(ids,ListFormat.multi)')));
+      },
+    );
+
+    test('nullable array items type the list with nullable elements', () {
+      final src = generate(
+        const ParameterObject(
+          name: 'ids',
+          location: 'query',
+          required: false,
+          schema: ArraySchema(
+            items: PrimitiveSchema(primitiveType: 'integer', isNullable: true),
+          ),
+        ),
+      );
+      expect(src, contains(_compact('List<int?>? ids')));
+    });
+
+    test('non-null array items keep a List<int>', () {
+      final src = generate(
+        const ParameterObject(
+          name: 'ids',
+          location: 'query',
+          required: false,
+          schema: intArray,
+        ),
+      );
+      expect(src, contains(_compact('List<int>? ids')));
+      expect(src, isNot(contains(_compact('List<int?>'))));
+    });
+
+    test('nullable date-time items convert null-safely', () {
+      final src = generate(
+        const ParameterObject(
+          name: 'since',
+          location: 'query',
+          required: false,
+          schema: ArraySchema(
+            items: PrimitiveSchema(
+              primitiveType: 'string',
+              format: 'date-time',
+              isNullable: true,
+            ),
+          ),
+        ),
+      );
+      expect(src, contains(_compact('e?.toIso8601String()')));
     });
   });
 }
