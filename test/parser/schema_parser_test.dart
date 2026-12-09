@@ -35,6 +35,77 @@ void main() {
       });
     });
 
+    group('property constraints', () {
+      SchemaProperty prop(Map<String, dynamic> schema) {
+        final result =
+            _makeParser().parse({
+                  'type': 'object',
+                  'properties': {'p': schema},
+                }, '#')
+                as ObjectSchema;
+        return result.properties.single;
+      }
+
+      test('validation keywords are kept in spec order', () {
+        final p = prop({
+          'type': 'integer',
+          'description': 'A score.',
+          'minimum': 0,
+          'maximum': 100,
+          'multipleOf': 5,
+        });
+        expect(p.constraints, {'minimum': 0, 'maximum': 100, 'multipleOf': 5});
+      });
+
+      test('string, array and object keywords are kept', () {
+        expect(
+          prop({
+            'type': 'string',
+            'minLength': 2,
+            'maxLength': 8,
+            'pattern': r'^[a-z]+$',
+          }).constraints,
+          {'minLength': 2, 'maxLength': 8, 'pattern': r'^[a-z]+$'},
+        );
+        expect(
+          prop({
+            'type': 'array',
+            'items': {'type': 'string'},
+            'minItems': 1,
+            'maxItems': 3,
+            'uniqueItems': true,
+          }).constraints,
+          {'minItems': 1, 'maxItems': 3, 'uniqueItems': true},
+        );
+        expect(
+          prop({
+            'type': 'object',
+            'minProperties': 1,
+            'maxProperties': 4,
+          }).constraints,
+          {'minProperties': 1, 'maxProperties': 4},
+        );
+      });
+
+      test('exclusive bounds are kept (3.0 boolean and 3.1 numeric)', () {
+        expect(
+          prop({
+            'type': 'number',
+            'minimum': 0,
+            'exclusiveMinimum': true,
+          }).constraints,
+          {'minimum': 0, 'exclusiveMinimum': true},
+        );
+        expect(prop({'type': 'number', 'exclusiveMaximum': 10}).constraints, {
+          'exclusiveMaximum': 10,
+        });
+      });
+
+      test('no keyword → no constraints', () {
+        expect(prop({'type': 'string'}).constraints, isEmpty);
+      });
+    });
+
     group('OneOfSchema', () {
       test('multi-branch oneOf → OneOfSchema', () {
         final result = _makeParser().parse({

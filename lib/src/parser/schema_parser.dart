@@ -369,6 +369,33 @@ final class SchemaParser {
     );
   }
 
+  /// Validation keywords documented on a generated field, in the order the
+  /// spec lists them. See [SchemaProperty.constraints].
+  static const _constraintKeywords = {
+    'minimum',
+    'maximum',
+    'exclusiveMinimum',
+    'exclusiveMaximum',
+    'multipleOf',
+    'minLength',
+    'maxLength',
+    'pattern',
+    'minItems',
+    'maxItems',
+    'uniqueItems',
+    'minProperties',
+    'maxProperties',
+  };
+
+  Map<String, Object> _constraintsOf(Object? rawSchema) {
+    if (rawSchema is! Map) return const {};
+    return {
+      for (final e in rawSchema.entries)
+        if (_constraintKeywords.contains(e.key) && e.value != null)
+          e.key as String: e.value as Object,
+    };
+  }
+
   /// Returns [schema] carrying [description], or [schema] unchanged when the
   /// description cannot be applied.
   ///
@@ -552,6 +579,7 @@ final class SchemaParser {
             specName: propName,
             schema: propSchema,
             isRequired: requiredList.contains(propName),
+            constraints: _constraintsOf(value),
           ),
         );
       });
