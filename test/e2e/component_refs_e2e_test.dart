@@ -1,9 +1,6 @@
-import 'dart:io';
-import 'dart:isolate';
-
-import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
+import '../support/e2e.dart';
 import '../support/fixtures.dart';
 
 /// Compiles and runs the code generated from `component_refs.yaml` (see
@@ -14,39 +11,12 @@ void main() {
   late String items;
 
   setUpAll(() async {
-    final dir = await Directory.systemTemp.createTemp('component_refs_e2e');
-    addTearDown(() => dir.delete(recursive: true));
-
-    final generated = await generateFixture('component_refs.yaml');
-    for (final MapEntry(:key, :value) in generated.files.entries) {
-      File(p.join(dir.path, 'generated', key))
-        ..createSync(recursive: true)
-        ..writeAsStringSync(value);
-    }
-    items =
-        generated.files.entries
-            .firstWhere((e) => e.value.contains('createItem('))
-            .value;
-    final driver = p.join(p.dirname(await fixturePath('')), 'e2e', 'driver');
-    final main = File(
-      p.join(driver, 'component_refs_driver.dart'),
-    ).copySync(p.join(dir.path, 'main.dart'));
-
-    final port = ReceivePort();
-    final errors = ReceivePort();
-    await Isolate.spawnUri(
-      main.uri,
-      const [],
-      port.sendPort,
-      packageConfig: await Isolate.packageConfig,
-      onError: errors.sendPort,
-    );
-    final message = await Future.any([
-      port.first,
-      errors.first.then((error) => throw StateError('Driver failed: $error')),
+    items = (await generateFixture(
+      'component_refs.yaml',
+    )).files.values.firstWhere((source) => source.contains('createItem('));
+    final message = await runDriver('component_refs_driver.dart', const [
+      DriverFixture('component_refs.yaml', 'generated'),
     ]);
-    port.close();
-    errors.close();
     results = Map<String, Object?>.from(message as Map);
   });
 
