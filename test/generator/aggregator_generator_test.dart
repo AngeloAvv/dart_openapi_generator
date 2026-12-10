@@ -233,6 +233,77 @@ void main() {
   });
 
   // -------------------------------------------------------------------------
+  // oauth2Auth factory
+  // -------------------------------------------------------------------------
+  group('oauth2Auth factory', () {
+    for (final type in ['oauth2', 'openIdConnect']) {
+      test('$type scheme → source contains static Interceptor oauth2Auth', () {
+        final doc = _makeDoc(
+          securitySchemes: {'sso': SecurityScheme(name: 'sso', type: type)},
+        );
+        final source = _generate(doc);
+        expect(source, contains('static Interceptor oauth2Auth('));
+        expect(
+          source.replaceAll(RegExp(r'\s+'), ''),
+          contains('Future<String>Function(List<String>scopes)tokenProvider'),
+        );
+        expect(source, contains("String scheme = 'sso'"));
+        expect(source, contains('static bool _requires('));
+      });
+    }
+
+    test(
+      'the token is fetched only when the operation requires the scheme',
+      () {
+        final doc = _makeDoc(
+          securitySchemes: {
+            'sso': const SecurityScheme(name: 'sso', type: 'oauth2'),
+          },
+        );
+        final compact = _generate(doc).replaceAll(RegExp(r'\s+'), '');
+        expect(
+          compact,
+          contains(
+            "if(_requires(options,scheme)){"
+            "try{finaltoken=awaittokenProvider(_scopes(options,scheme));"
+            "options.headers['Authorization']='Bearer\$token';",
+          ),
+        );
+      },
+    );
+
+    test('a tag named like the helper gets another field name', () {
+      final source = _generate(
+        _makeDoc(
+          operations: [_op('oauth2 auth')],
+          securitySchemes: {
+            'sso': const SecurityScheme(name: 'sso', type: 'oauth2'),
+          },
+        ),
+      );
+      expect(source, contains('static Interceptor oauth2Auth('));
+      expect(source, contains('late final Oauth2AuthApi oauth2AuthApi'));
+      expect(source, isNot(contains('late final Oauth2AuthApi oauth2Auth ')));
+    });
+
+    test('oauth2 and openIdConnect together generate a single oauth2Auth', () {
+      final doc = _makeDoc(
+        securitySchemes: {
+          'a': const SecurityScheme(name: 'a', type: 'oauth2'),
+          'b': const SecurityScheme(name: 'b', type: 'openIdConnect'),
+        },
+      );
+      final source = _generate(doc);
+      expect('static Interceptor oauth2Auth('.allMatches(source), hasLength(1));
+      expect(source, contains("String scheme = 'a'"));
+    });
+
+    test('no oauth2 scheme → no oauth2Auth in source', () {
+      expect(_generate(_makeDoc()), isNot(contains('oauth2Auth')));
+    });
+  });
+
+  // -------------------------------------------------------------------------
   // apiKeyAuth factory (header)
   // -------------------------------------------------------------------------
   group('apiKeyAuth factory', () {
@@ -421,17 +492,26 @@ void main() {
       final warnings = <String>[];
       final doc = _makeDoc(
         securitySchemes: {
-          'oauth2Scheme': const SecurityScheme(
-            name: 'oauth2Scheme',
-            type: 'oauth2',
-          ),
+          'mtls': const SecurityScheme(name: 'mtls', type: 'mutualTLS'),
         },
       );
       final config = _makeConfig();
       final generator = AggregatorGenerator(onWarning: warnings.add);
       generator.generate(doc, config);
       expect(warnings, hasLength(1));
-      expect(warnings.first, contains('oauth2'));
+      expect(warnings.first, contains('mutualTLS'));
+    });
+
+    test('oauth2 and openIdConnect schemes do not trigger onWarning', () {
+      final warnings = <String>[];
+      final doc = _makeDoc(
+        securitySchemes: {
+          'oauth': const SecurityScheme(name: 'oauth', type: 'oauth2'),
+          'oidc': const SecurityScheme(name: 'oidc', type: 'openIdConnect'),
+        },
+      );
+      AggregatorGenerator(onWarning: warnings.add).generate(doc, _makeConfig());
+      expect(warnings, isEmpty);
     });
 
     test('known auth scheme does not trigger onWarning', () {

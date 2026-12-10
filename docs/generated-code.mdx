@@ -652,6 +652,7 @@ Auth factories are generated based on `securitySchemes` in the spec:
 | `type: http, scheme: bearer` | `static Interceptor bearerAuth(String token, {String scheme})` |
 | `type: http, scheme: basic` | `static Interceptor basicAuth(String username, String password, {String scheme})` |
 | `type: apiKey, in: header` | `static Interceptor apiKeyAuth(String apiKey, {String headerName, String scheme})` |
+| `type: oauth2` / `type: openIdConnect` | `static Interceptor oauth2Auth(Future<String> Function(List<String> scopes) tokenProvider, {String scheme})` |
 | `type: apiKey, in: query` | `static Interceptor apiKeyQueryAuth(String apiKey, {String paramName, String scheme})` |
 
 See [Advanced — Authentication](/advanced#authentication) for usage examples of each factory.
