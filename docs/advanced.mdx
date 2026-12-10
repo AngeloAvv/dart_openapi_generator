@@ -435,6 +435,19 @@ generated class (the client, `<Tag>Api`) or like a Dart core type (`List`, `Map`
 ...) gets the same suffix: `Map` becomes `Map2`. These are the only names a schema cannot take. The
 exports of `package:dio` (`Response`, `Options`, `FormData`, ...) are not among them: every generated
 file imports Dio with the prefix `dio_`, so schemas named `Response` or `Options` keep their name.
+Two schemas never share a model file either (`AB` and `ab` are `ab.dart` and `ab3.dart`).
+
+**Services, methods and parameters:**
+
+- Tags that convert to the same name (`pet.store`, `pet/store`) get a class, a file and a client
+  field each (`PetStoreApi`, `PetStore2Api`, `petStore`, `petStore2`); both keep their operations.
+- Operation ids that convert to the same method name in one service (`$fetch`, `fetch`) get a
+  numeric suffix (`fetch`, `fetch2`). An `operationId` with no letter or digit (`@@@`) is named
+  after its method and path.
+- Parameters that convert to the same name (`a.b`, `a/b`), or to the name of a parameter the
+  method declares itself (`cancel.token` and `cancelToken`), get a numeric suffix; the wire name
+  is unchanged.
+- A client named `dio_` imports Dio with the prefix `dio__` instead.
 
 **Field names:**
 

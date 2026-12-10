@@ -1,0 +1,105 @@
+openapi: 3.0.3
+info: {title: Colliding names, version: "1"}
+servers:
+  - url: https://api.example.com
+paths:
+  /first:
+    get:
+      tags: ['$foo']
+      operationId: ping
+      responses:
+        '204': {description: ok}
+  /second:
+    get:
+      tags: [foo]
+      operationId: $fetch
+      responses:
+        '204': {description: ok}
+  /third:
+    get:
+      tags: [foo]
+      operationId: fetch
+      responses:
+        '204': {description: ok}
+  /punctuation:
+    get:
+      tags: [foo]
+      operationId: '@@@'
+      responses:
+        '204': {description: ok}
+  /search:
+    get:
+      tags: [foo]
+      operationId: search
+      parameters:
+        - {name: a.b, in: query, schema: {type: string}}
+        - {name: a/b, in: query, schema: {type: string}}
+        - {name: a-b, in: header, schema: {type: string}}
+        - {name: cancel.token, in: query, schema: {type: string}}
+      responses:
+        '204': {description: ok}
+  /pets/dotted:
+    get:
+      tags: [pet.store]
+      operationId: listDotted
+      responses:
+        '204': {description: ok}
+  /pets/slashed:
+    get:
+      tags: [pet/store]
+      operationId: listSlashed
+      responses:
+        '204': {description: ok}
+  /shape:
+    get:
+      tags: [foo]
+      operationId: getShape
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Shape'}
+components:
+  schemas:
+    AB:
+      type: object
+      properties: {name: {type: string}}
+    ab:
+      type: object
+      properties: {name: {type: string}}
+    a_b2:
+      type: object
+      properties: {name: {type: string}}
+    A:
+      type: object
+      properties:
+        b/c: {type: string}
+    A/b:
+      type: object
+      properties:
+        c: {type: string}
+    Argument.Error:
+      type: string
+      enum: [one, two]
+    Mode:
+      type: string
+      enum: [copyWith, $dollar, back\slash, "it's"]
+    Shape:
+      oneOf:
+        - $ref: '#/components/schemas/Circle'
+        - $ref: '#/components/schemas/Square'
+      discriminator:
+        propertyName: "kind's"
+    Circle:
+      type: object
+      required: ["kind's"]
+      properties:
+        "kind's": {type: string}
+        radius: {type: number}
+    Square:
+      type: object
+      required: ["kind's"]
+      properties:
+        "kind's": {type: string}
+        side: {type: number}

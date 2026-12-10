@@ -1,5 +1,6 @@
 import 'package:dart_openapi_generator/src/model/schema_object.dart';
 import 'package:dart_openapi_generator/src/model/spec_document.dart';
+import 'package:dart_openapi_generator/src/name_registry/name_converter.dart';
 import 'package:dart_openapi_generator/src/name_registry/name_registry.dart';
 import 'package:test/test.dart';
 
@@ -243,6 +244,53 @@ void main() {
         registry.dartClassName('CreatePetRequest'),
         equals('CreatePetRequest'),
       );
+    });
+  });
+
+  group('NameRegistry collisions (#47)', () {
+    ObjectSchema obj(List<String> props) => ObjectSchema(
+      properties: [
+        for (final p in props)
+          SchemaProperty(
+            specName: p,
+            schema: const PrimitiveSchema(primitiveType: 'string'),
+            isRequired: false,
+          ),
+      ],
+      required: const [],
+    );
+
+    test('classes never share a file, whatever their case', () {
+      final registry = buildNameRegistry(
+        _makeDoc(schemas: {'AB': obj([]), 'ab': obj([]), 'a_b2': obj([])}),
+      );
+      final classes = [
+        for (final name in ['AB', 'ab', 'a_b2']) registry.dartClassName(name),
+      ];
+      expect(classes.toSet(), hasLength(3));
+      expect({for (final c in classes) toSnakeCase(c)}, hasLength(3));
+    });
+
+    test('a schema and a property joined by a slash do not collide', () {
+      final registry = buildNameRegistry(
+        _makeDoc(
+          schemas: {
+            'A': obj(['b/c']),
+            'A/b': obj(['c']),
+          },
+        ),
+      );
+      expect(registry.dartFieldName('A', 'b/c'), 'bC');
+      expect(registry.dartFieldName('A/b', 'c'), 'c');
+      expect(() => registry.dartFieldName('A', 'c'), throwsStateError);
+    });
+
+    test('schemas cannot take the core error names the output throws', () {
+      final registry = buildNameRegistry(
+        _makeDoc(schemas: {'Argument.Error': obj([]), 'StateError': obj([])}),
+      );
+      expect(registry.dartClassName('Argument.Error'), 'ArgumentError2');
+      expect(registry.dartClassName('StateError'), 'StateError2');
     });
   });
 }

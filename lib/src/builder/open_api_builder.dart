@@ -11,6 +11,7 @@ import '../layout/model_layout.dart';
 import '../layout/one_of_plan.dart';
 import '../name_registry/name_converter.dart';
 import '../name_registry/name_registry.dart';
+import '../name_registry/service_names.dart';
 import '../parser/openapi_parser.dart';
 import '../parser/spec_sniffer.dart';
 import '../parser/version_validator.dart';
@@ -67,8 +68,7 @@ final class OpenApiBuilder implements Builder {
     // stay clear of them, as all are exported from the same barrel.
     final reservedNames = {
       config.clientName,
-      for (final tag in _serviceTags(parseResult.document))
-        tagToServiceClassName(tag),
+      ...ServiceNames.forDocument(parseResult.document).classNames,
     };
     final oneOfPlan = OneOfPlan.build(
       parseResult.document,
@@ -112,13 +112,6 @@ final class OpenApiBuilder implements Builder {
     );
     return (files: files, warnings: warnings);
   }
-
-  /// The tag each generated service is named after: an operation's first tag,
-  /// or `Default` when it has none (as the service generator groups them).
-  static Set<String> _serviceTags(SpecDocument document) => {
-    for (final op in document.operations)
-      op.tags.isEmpty ? 'Default' : op.tags[0],
-  };
 
   /// Spec names of the unions whose `fromJson` returns an `Unknown<Name>`
   /// variant for an unrecognised discriminator value.

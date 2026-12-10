@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:io';
 import 'dart:isolate';
 
 import 'package:dart_openapi_generator/src/builder/open_api_builder.dart';
@@ -55,4 +57,45 @@ String methodSource(String source, String name) {
   }
   final end = lines.indexWhere((line) => line == '  }', signature);
   return lines.sublist(start, end + 1).join('\n');
+}
+
+/// Writes the generated [files] next to the driver `test/e2e/driver/<driver>`,
+/// runs it in its own isolate and returns what it sent back.
+///
+/// The driver imports `generated/generated.dart`: if the generated code does
+/// not compile, the isolate does not start and this throws.
+Future<Map<String, Object?>> runGeneratedDriver(
+  Map<String, String> files,
+  String driver,
+) async {
+  final dir = await Directory.systemTemp.createTemp('generated_driver');
+  try {
+    for (final MapEntry(:key, :value) in files.entries) {
+      File(p.join(dir.path, 'generated', key))
+        ..createSync(recursive: true)
+        ..writeAsStringSync(value);
+    }
+    final main = File(
+      p.join(p.dirname(await fixturePath('')), 'e2e', 'driver', driver),
+    ).copySync(p.join(dir.path, 'main.dart'));
+
+    final port = ReceivePort();
+    final errors = ReceivePort();
+    await Isolate.spawnUri(
+      main.uri,
+      const [],
+      port.sendPort,
+      packageConfig: await Isolate.packageConfig,
+      onError: errors.sendPort,
+    );
+    final message = await Future.any([
+      port.first,
+      errors.first.then((error) => throw StateError('Driver failed: $error')),
+    ]);
+    port.close();
+    errors.close();
+    return Map<String, Object?>.from(message as Map);
+  } finally {
+    await dir.delete(recursive: true);
+  }
 }

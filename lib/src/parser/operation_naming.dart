@@ -16,8 +16,11 @@ import '../name_registry/name_converter.dart';
 /// (openapi_parser.dart) so both agree on exactly the same computed name for
 /// a given operation's inline body schema.
 String operationBaseName(String? operationId, String method, String path) {
-  if (operationId != null && operationId.isNotEmpty) {
-    return toPascalCase(operationId);
+  // An operationId with no letter or digit (`@@@`) converts to nothing: the
+  // operation is then named after its method and path.
+  if (operationId != null) {
+    final fromId = toPascalCase(operationId);
+    if (fromId.isNotEmpty) return fromId;
   }
   final methodPart = toPascalCase(method);
   final pathParts =

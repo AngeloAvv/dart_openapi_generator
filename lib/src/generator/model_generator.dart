@@ -1942,7 +1942,7 @@ final class ModelGenerator {
     }
 
     // Step 4: escape Dart keywords and the members an enum already has
-    s = (s == 'values' || s == 'index') ? '${s}_' : escapeMember(s);
+    s = escapeEnumValue(s);
 
     return s;
   }
@@ -1952,7 +1952,7 @@ final class ModelGenerator {
   // ---------------------------------------------------------------------------
 
   Expression _wireToLiteral(String wire, String jsonType) {
-    if (jsonType == 'String') return literalString(wire);
+    if (jsonType == 'String') return _stringLiteral(wire);
     if (jsonType == 'int') {
       final n = int.tryParse(wire);
       if (n != null) return literalNum(n);
@@ -1960,7 +1960,7 @@ final class ModelGenerator {
         'Enum wire value "$wire" could not be parsed as int; '
         'falling back to string literal.',
       );
-      return literalString(wire);
+      return _stringLiteral(wire);
     }
     final n = double.tryParse(wire);
     if (n != null) return literalNum(n);
@@ -1968,8 +1968,13 @@ final class ModelGenerator {
       'Enum wire value "$wire" could not be parsed as a number; '
       'falling back to string literal.',
     );
-    return literalString(wire);
+    return _stringLiteral(wire);
   }
+
+  /// A Dart string literal for [value], with `$`, quotes, backslashes and line
+  /// breaks escaped.
+  Expression _stringLiteral(String value) =>
+      CodeExpression(Code(dartStringLiteral(value)));
 
   // ---------------------------------------------------------------------------
   // Sealed class fromJson factory builder
@@ -1998,6 +2003,15 @@ final class ModelGenerator {
             '#/components/schemas/$specName/discriminator/mapping/$wireValue',
       );
     }
+  }
+
+  /// The message of the error an unrecognised discriminator value throws, as
+  /// one string literal: the static text is escaped, the value `t` is
+  /// interpolated at runtime.
+  String _unknownDiscriminatorMessage(String className, String propertyName) {
+    final head = dartStringLiteral('Unknown $className discriminator value: ');
+    final tail = dartStringLiteral(' (key: $propertyName)');
+    return '${head.substring(0, head.length - 1)}\$t${tail.substring(1)}';
   }
 
   Constructor _buildSealedFromJson(
@@ -2035,7 +2049,7 @@ final class ModelGenerator {
         caseLines.add(
           unknownClassName != null
               ? '  _ => $unknownClassName(json),'
-              : "  final t => throw ArgumentError('Unknown $className discriminator value: \$t (key: ${discriminatorPropertyName.replaceAll(r'$', r'\$')})'),",
+              : '  final t => throw ArgumentError(${_unknownDiscriminatorMessage(className, discriminatorPropertyName)}),',
         );
         final buffer = StringBuffer();
         if (isPolymorphic) {
@@ -2051,7 +2065,7 @@ final class ModelGenerator {
         buffer.writeln(
           "final discriminator = json[${dartStringLiteral(discriminatorPropertyName)}];\n"
           "if (discriminator == null) {\n"
-          "  throw ArgumentError('Missing or null discriminator \"${discriminatorPropertyName.replaceAll(r'$', r'\$')}\" in JSON');\n"
+          '  throw ArgumentError(${dartStringLiteral('Missing or null discriminator "$discriminatorPropertyName" in JSON')});\n'
           "}",
         );
         final switchBody =

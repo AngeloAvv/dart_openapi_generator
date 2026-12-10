@@ -17,7 +17,7 @@ Future<void> main(List<String> args, SendPort port) async {
     'default': ApiClient.server0(),
     'server1': ApiClient.server1(
       regionApi: ApiClientServer1RegionApi2.us,
-      region$: 'x',
+      region: 'x',
       basePath: 'one',
       basePath2: 'two',
     ),

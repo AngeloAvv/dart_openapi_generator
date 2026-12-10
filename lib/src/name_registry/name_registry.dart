@@ -6,6 +6,7 @@ import '../model/spec_document.dart';
 import '../parser/operation_naming.dart';
 import 'keyword_escaper.dart';
 import 'name_converter.dart';
+import 'unique_names.dart';
 
 /// Immutable registry mapping OpenAPI spec names to valid Dart identifiers.
 ///
@@ -16,13 +17,13 @@ import 'name_converter.dart';
 /// Internal state:
 ///   - [_classNames]: spec component name → Dart class name
 ///     Example: `{'User' → 'User', 'payment_method' → 'PaymentMethod'}`
-///   - [_fieldNames]: `'SchemaName/propertyName'` → Dart field name
-///     Example: `{'User/created_at' → 'createdAt', 'User/class' → 'class_'}`
+///   - [_fieldNames]: spec schema name → spec property name → Dart field name
+///     Example: `{'User' → {'created_at' → 'createdAt', 'class' → 'class_'}}`
 ///
 /// Exposed only via [dartClassName] and [dartFieldName].
 final class NameRegistry {
   final Map<String, String> _classNames;
-  final Map<String, String> _fieldNames;
+  final Map<String, Map<String, String>> _fieldNames;
 
   NameRegistry._internal(this._classNames, this._fieldNames);
 
@@ -39,17 +40,13 @@ final class NameRegistry {
 
   /// Returns the Dart field name for [propertyName] on schema [schemaName].
   ///
-  /// Key format: `'$schemaName/$propertyName'` (slash separator).
-  ///
   /// Throws [StateError] if the combination was not registered.
-  String dartFieldName(String schemaName, String propertyName) {
-    final key = '$schemaName/$propertyName';
-    return _fieldNames[key] ??
-        (throw StateError(
-          'NameRegistry has no field entry for "$key". '
-          'Ensure "$schemaName" was registered and "$propertyName" is a property.',
-        ));
-  }
+  String dartFieldName(String schemaName, String propertyName) =>
+      _fieldNames[schemaName]?[propertyName] ??
+      (throw StateError(
+        'NameRegistry has no field entry for "$schemaName/$propertyName". '
+        'Ensure "$schemaName" was registered and "$propertyName" is a property.',
+      ));
 }
 
 /// Builds an immutable [NameRegistry] from [document].
@@ -214,49 +211,50 @@ NameRegistry buildNameRegistry(
     for (final specName in classSpecNames.keys)
       specName: toClassIdentifier(specName),
   };
+  // Two classes also must not share a file: a model lives in the file named
+  // after its class (`Ab2` and `AB2` would both be `ab2.dart`).
+  final takenFiles = <String>{};
+  bool claim(String name) {
+    if (taken.contains(name) || takenFiles.contains(toSnakeCase(name))) {
+      return false;
+    }
+    taken.add(name);
+    takenFiles.add(toSnakeCase(name));
+    return true;
+  }
+
   // A name nobody else converts to wins over a suffix another name needs: the
   // first claim on a natural name is made before any suffix is picked.
   final deferred = <String>[];
   for (final entry in natural.entries) {
-    if (taken.add(entry.value)) {
+    if (claim(entry.value)) {
       classNames[entry.key] = entry.value;
     } else {
       deferred.add(entry.key);
     }
   }
   for (final specName in deferred) {
-    classNames[specName] = _uniqueName(natural[specName]!, taken);
+    final base = natural[specName]!;
+    var n = 1;
+    var candidate = base;
+    while (!claim(candidate)) {
+      n++;
+      candidate = '$base$n';
+    }
+    classNames[specName] = candidate;
   }
 
-  // Field names: 'specName/propName' → Dart field name, unique per class.
-  final fieldNames = <String, String>{};
+  // Field names: schema → property → Dart field name, unique per class.
+  final fieldNames = <String, Map<String, String>>{};
   fieldSpecNames.forEach((owner, props) {
-    final used = <String>{};
-    final deferredProps = <String>[];
-    final base = {for (final prop in props) prop: toMemberIdentifier(prop)};
-    for (final prop in props) {
-      if (used.add(base[prop]!)) {
-        fieldNames['$owner/$prop'] = base[prop]!;
-      } else {
-        deferredProps.add(prop);
-      }
-    }
-    for (final prop in deferredProps) {
-      fieldNames['$owner/$prop'] = _uniqueName(base[prop]!, used);
-    }
+    final propList = props.toList();
+    final allocated = allocateUniqueNames([
+      for (final prop in propList) toMemberIdentifier(prop),
+    ]);
+    fieldNames[owner] = {
+      for (var i = 0; i < propList.length; i++) propList[i]: allocated[i],
+    };
   });
 
   return NameRegistry._internal(classNames, fieldNames);
-}
-
-/// [base] with the smallest numeric suffix (from 2) that is not in [taken];
-/// the result is added to [taken].
-String _uniqueName(String base, Set<String> taken) {
-  var candidate = base;
-  var n = 1;
-  while (!taken.add(candidate)) {
-    n++;
-    candidate = '$base$n';
-  }
-  return candidate;
 }

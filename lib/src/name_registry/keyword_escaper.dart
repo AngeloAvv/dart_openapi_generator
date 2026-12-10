@@ -61,9 +61,32 @@ String escapeMember(String identifier) =>
 /// exports of `package:dio` are not among them: every generated file imports
 /// it with a prefix (see `dio_prefix.dart`).
 const Set<String> kReservedClassNames = {
-  // dart:core and dart:convert, as used by the generated code
-  'BigInt', 'Comparable', 'DateTime', 'Duration', 'Enum', 'Error',
-  'Exception', 'Future', 'Iterable', 'List', 'Map', 'Never', 'Null', 'Object',
-  'Set', 'Stream', 'String', 'Type', 'Uri', 'bool', 'double', 'dynamic', 'int',
-  'num', 'void',
+  // dart:core, dart:typed_data and dart:convert, as used by the generated code
+  'ArgumentError', 'BigInt', 'Comparable', 'DateTime', 'Duration', 'Enum',
+  'Error', 'Exception', 'FormatException', 'Future', 'Iterable', 'List', 'Map',
+  'MapEntry', 'Never', 'Null', 'Object', 'RegExp', 'Set', 'StateError',
+  'Stream', 'String', 'StringBuffer', 'Type', 'TypeError', 'Uint8List', 'Uri',
+  'bool', 'double', 'dynamic', 'int', 'num', 'void',
 };
+
+/// Members an enum has (or that `Object` has) and that the generated enum
+/// declares itself: a value of the same name would clash with them.
+///
+/// `copyWith` is not among them: unlike a model class, an enum has none.
+const Set<String> kReservedEnumValues = {
+  'values',
+  'index',
+  'hashCode',
+  'runtimeType',
+  'toString',
+  'noSuchMethod',
+  'fromJson',
+  'toJson',
+};
+
+/// Escapes [identifier] if it is a Dart keyword or one of
+/// [kReservedEnumValues] (`values` → `values_`).
+String escapeEnumValue(String identifier) =>
+    kReservedEnumValues.contains(identifier)
+        ? '${identifier}_'
+        : escapeKeyword(identifier);
