@@ -1605,6 +1605,227 @@ void main() {
   // -------------------------------------------------------------------------
   // Inline anonymous response schema (Pitfall 6 / _schemaToType fallback)
   // -------------------------------------------------------------------------
+  group('ServiceGenerator — nullable response body', () {
+    const user = ObjectSchema(name: 'User', properties: [], required: []);
+
+    String sourceFor(SchemaObject response) => _source(
+      _makeDocWithSchemas(
+        schemas: {'User': user},
+        operations: [
+          OperationItem(
+            path: '/user',
+            method: 'get',
+            operationId: 'getUser',
+            tags: const ['user'],
+            parameters: const [],
+            responses: {
+              '200': ResponseObject(statusCode: '200', schema: response),
+            },
+            security: const [],
+            additionalMethods: const [],
+          ),
+        ],
+      ),
+      'services/user_api.dart',
+    );
+
+    test('a nullable named body is Future<X?> and returns null', () {
+      // What the parser makes of anyOf: [{$ref: User}, {type: 'null'}].
+      final src = sourceFor(
+        const AllOfSchema(name: 'User', schemas: [user], isNullable: true),
+      );
+      expect(src, contains('Future<User?> getUser('));
+      expect(src, contains('if (data == null) {\n      return null;\n    }'));
+      expect(src, isNot(contains('Expected JSON response body')));
+    });
+
+    test('a nullable inline body is Future<XResponse?> and returns null', () {
+      final src = sourceFor(
+        const ObjectSchema(
+          properties: [
+            SchemaProperty(
+              specName: 'text',
+              schema: PrimitiveSchema(primitiveType: 'string'),
+              isRequired: true,
+            ),
+          ],
+          required: ['text'],
+          isNullable: true,
+        ),
+      );
+      expect(src, contains('Future<GetUserResponse?> getUser('));
+      expect(src, contains('return null;'));
+    });
+
+    test('a nullable list body is Future<List<X>?> and returns null', () {
+      final src = sourceFor(const ArraySchema(items: user, isNullable: true));
+      expect(src, contains('Future<List<User>?> getUser('));
+      expect(src, contains('return null;'));
+    });
+
+    test('nullable items are List<X?> and decode null as null', () {
+      final src = sourceFor(
+        const ArraySchema(
+          items: AllOfSchema(name: 'User', schemas: [user], isNullable: true),
+        ),
+      );
+      expect(src, contains('Future<List<User?>> getUser('));
+      expect(
+        src,
+        contains(
+          'e == null ? null : User.fromJson((e as Map<String, dynamic>))',
+        ),
+      );
+      // The list itself is not nullable.
+      expect(src, contains('Expected JSON list response body'));
+    });
+
+    test('a nullable inline primitive body is Future<T?>', () {
+      final src = sourceFor(
+        const PrimitiveSchema(primitiveType: 'string', isNullable: true),
+      );
+      expect(src, contains('Future<String?> getUser('));
+      expect(src, contains('_dio.get<dynamic>('));
+      expect(src, contains('return null;'));
+      expect(src, contains('return data as String;'));
+    });
+
+    test('a num typedef body is decoded as num, not with fromJson', () {
+      const score = PrimitiveSchema(
+        name: 'Score',
+        primitiveType: numericPrimitiveType,
+      );
+      final src = sourceFor(score);
+      expect(src, contains('Future<num> getUser('));
+      expect(src, contains('return data as num;'));
+      expect(src, isNot(contains('Score.fromJson')));
+    });
+
+    test('a list of nullable primitives is List<T?>', () {
+      final src = sourceFor(
+        const ArraySchema(
+          items: PrimitiveSchema(primitiveType: 'string', isNullable: true),
+        ),
+      );
+      expect(src, contains('Future<List<String?>> getUser('));
+      expect(src, contains('e == null ? null : e as String'));
+      expect(src, isNot(contains('.fromJson(')));
+    });
+
+    test('a list of inline objects is a list of JSON maps', () {
+      final src = sourceFor(
+        const ArraySchema(items: ObjectSchema(properties: [], required: [])),
+      );
+      expect(src, contains('Future<List<Map<String, dynamic>>> getUser('));
+      expect(src, contains('Map<String, dynamic>.from((e as Map))'));
+      expect(src, isNot(contains('Map<String, dynamic>.fromJson')));
+    });
+
+    test('a non-nullable body still throws on null', () {
+      final src = sourceFor(user);
+      expect(src, contains('Future<User> getUser('));
+      expect(src, contains('Expected JSON response body but received null.'));
+    });
+  });
+
+  group('ServiceGenerator — scalar request body', () {
+    String postSource(SchemaObject body, {bool required = true}) => _source(
+      _makeDocWithSchemas(
+        schemas: {if (body.name != null) body.name!: body},
+        operations: [
+          OperationItem(
+            path: '/score',
+            method: 'post',
+            operationId: 'postScore',
+            tags: const ['score'],
+            parameters: const [],
+            requestBody: RequestBodyObject(
+              required: required,
+              schema: body,
+              mediaType: 'application/json',
+            ),
+            responses: const {'204': ResponseObject(statusCode: '204')},
+            security: const [],
+            additionalMethods: const [],
+          ),
+        ],
+      ),
+      'services/score_api.dart',
+    );
+
+    // Dio only sends a Map, a List<Map> or a String as JSON: anything else
+    // goes out through toString(), and a String unquoted. So a scalar body is
+    // JSON-encoded by the generated code.
+    test('a num typedef body is JSON-encoded, without toJson', () {
+      final src = postSource(
+        const PrimitiveSchema(
+          name: 'Score',
+          primitiveType: numericPrimitiveType,
+        ),
+      );
+      expect(src, contains('num body'));
+      expect(src, contains('data: jsonEncode(body),'));
+      expect(src, contains("import 'dart:convert';"));
+      expect(src, isNot(contains('toJson')));
+      expect(src, isNot(contains('score.dart')));
+    });
+
+    test('a string body is JSON-encoded, so it is sent quoted', () {
+      final src = postSource(const PrimitiveSchema(primitiveType: 'string'));
+      expect(src, contains('String body'));
+      expect(src, contains('data: jsonEncode(body),'));
+    });
+
+    test('an optional date-time body is sent as ISO-8601 when given', () {
+      final src = postSource(
+        const PrimitiveSchema(primitiveType: 'string', format: 'date-time'),
+        required: false,
+      );
+      expect(src, contains('DateTime? body'));
+      expect(
+        src,
+        contains(
+          'data: body == null ? null : jsonEncode(body.toIso8601String()),',
+        ),
+      );
+    });
+
+    test('a required nullable body takes null and sends a JSON null', () {
+      final src = postSource(
+        const PrimitiveSchema(primitiveType: 'integer', isNullable: true),
+      );
+      expect(src, contains('int? body'));
+      expect(src, contains('data: jsonEncode(body),'));
+    });
+
+    test('a list of nullable scalars is typed with its items', () {
+      final src = postSource(
+        const ArraySchema(
+          items: PrimitiveSchema(primitiveType: 'string', isNullable: true),
+        ),
+      );
+      expect(src, contains('List<String?> body'));
+      expect(src, contains('data: jsonEncode(body),'));
+    });
+
+    test('a list of date-times is sent as their wire values', () {
+      final src = postSource(
+        const ArraySchema(
+          items: PrimitiveSchema(
+            primitiveType: 'string',
+            format: 'date-time',
+            isNullable: true,
+          ),
+        ),
+      );
+      expect(src, contains('List<DateTime?> body'));
+      expect(
+        src,
+        contains('jsonEncode(body.map((e) => e?.toIso8601String()).toList())'),
+      );
+    });
+  });
+
   group('ServiceGenerator — inline anonymous response schema fallback', () {
     test(
       'inline response schema registered in registry → emitted return type is computed class name',

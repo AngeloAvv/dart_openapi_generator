@@ -52,7 +52,7 @@ targets:
 </Property>
 
 <Property name="unknown_discriminator" type="String">
-  What the generated `fromJson` of a `oneOf` with a `discriminator` does with a value it has no
+  What the generated `fromJson` of a `oneOf` (or `anyOf`) with a `discriminator` does with a value it has no
   variant for — `'strict'` (default) or `'lenient'`. See
   [unknown_discriminator](#unknown_discriminator-1) below.
 </Property>
@@ -139,7 +139,7 @@ setUpAll(() {
 
 ## unknown_discriminator
 
-Controls what the generated `fromJson` of a `oneOf` with a `discriminator` does when the
+Controls what the generated `fromJson` of a `oneOf` (or `anyOf`) with a `discriminator` does when the
 discriminator value is not one it has a variant for. Applied to **every** such union; use
 [`lenient_unions`](#lenient_unions-1) to choose them one by one.
 
@@ -182,7 +182,7 @@ targets:
           lenient_unions: [Market]
 ```
 
-A name that is not a schema of the spec, or that is not a `oneOf` with a `discriminator`, fails the
+A name that is not a schema of the spec, or that is not a `oneOf` or `anyOf` with a `discriminator`, fails the
 build with an error that names it and lists the unions it could have meant. It is never ignored
 silently, so a typo cannot leave a union strict.
 

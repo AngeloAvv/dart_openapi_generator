@@ -8,7 +8,7 @@ import 'source_map.dart';
 ///
 /// Implements the discrimination rules from OpenAPI 3.x § Schema Object:
 ///   1. `$ref` key → delegate to [RefResolver] (FIRST; overrides all sibling keys in 3.0)
-///   2. `anyOf` key → throw [OpenApiParseException] (unsupported; deferred to v0.2.x)
+///   2. `anyOf` key → [OneOfSchema] without a discriminator (see [_parseAnyOf])
 ///   3. `allOf` key → [AllOfSchema]
 ///   4. `oneOf` key → [OneOfSchema] (with optional discriminator validation)
 ///   5. `enum` key → [EnumSchema]
@@ -90,14 +90,9 @@ final class SchemaParser {
       return _refResolver.resolve(ref, jsonPointer);
     }
 
-    // 2. anyOf → reject (unsupported in v0.1.0)
+    // 2. anyOf → OneOfSchema (see _parseAnyOf)
     if (raw.containsKey('anyOf')) {
-      throw OpenApiParseException(
-        '"anyOf" is not supported in v0.1.0 (planned for v0.2.x). '
-        'Use "oneOf" with a discriminator instead.',
-        jsonPointer: '$jsonPointer/anyOf',
-        sourceSpan: _sourceMap.spanAt('$jsonPointer/anyOf'),
-      );
+      return _parseAnyOf(raw, jsonPointer, name);
     }
 
     // 3. allOf → AllOfSchema
@@ -163,9 +158,12 @@ final class SchemaParser {
       return _parseObject(raw, jsonPointer, name, isNullable, owner);
     }
 
-    // 9. Primitive types
+    // 9. Primitive types (and `type: [integer, number]`, see
+    // _normalizeTypeArray)
     const primitives = {'string', 'integer', 'number', 'boolean'};
-    if (effectiveType != null && primitives.contains(effectiveType)) {
+    if (effectiveType != null &&
+        (primitives.contains(effectiveType) ||
+            (type is List && effectiveType == numericPrimitiveType))) {
       return PrimitiveSchema(
         name: name,
         description: raw['description'] as String?,
@@ -180,7 +178,7 @@ final class SchemaParser {
     throw OpenApiParseException(
       'Unknown or unsupported schema type: "$effectiveType". '
       'Expected one of: object, array, string, integer, number, boolean, null, '
-      'or a composition keyword (allOf, oneOf).',
+      'or a composition keyword (allOf, oneOf, anyOf).',
       jsonPointer: '$jsonPointer/type',
       sourceSpan: _sourceMap.spanAt('$jsonPointer/type'),
     );
@@ -299,39 +297,168 @@ final class SchemaParser {
         sourceSpan: _sourceMap.spanAt('$pointer/oneOf'),
       );
     }
+    final variants = _parseBranches(oneOfList, '$pointer/oneOf');
+    return _buildUnion(raw, pointer, name, variants, keyword: 'oneOf');
+  }
 
-    final variants = <SchemaObject>[];
-    for (var i = 0; i < oneOfList.length; i++) {
-      variants.add(
-        parseWithName(
-          Map<String, dynamic>.from(oneOfList[i] as Map),
-          '$pointer/oneOf/$i',
-          null,
-        ),
+  /// Parses an `anyOf` schema.
+  ///
+  /// `anyOf` means "valid against at least one branch". A client decoding a
+  /// payload only needs one matching shape, so an `anyOf` is generated
+  /// exactly like a `oneOf`: a sealed class whose `fromJson` dispatches on a
+  /// `discriminator`, when one is declared, and otherwise tries the branches
+  /// most specific first and returns the first that decodes. A payload
+  /// matching several branches is therefore not an error: the most specific
+  /// branch wins.
+  ///
+  /// `{type: 'null'}` branches are not variants: they make the result
+  /// nullable. That covers the OpenAPI 3.1 spelling of an optional reference,
+  /// `anyOf: [{$ref: Foo}, {type: 'null'}]` (what Pydantic and FastAPI emit
+  /// for `Foo | None`), which becomes a nullable `Foo` rather than a union.
+  SchemaObject _parseAnyOf(
+    Map<String, dynamic> raw,
+    String pointer,
+    String? name,
+  ) {
+    final anyOfList = raw['anyOf'] as List?;
+    if (anyOfList == null || anyOfList.isEmpty) {
+      throw OpenApiParseException(
+        '"anyOf" must be a non-empty list of schemas.',
+        jsonPointer: '$pointer/anyOf',
+        sourceSpan: _sourceMap.spanAt('$pointer/anyOf'),
+      );
+    }
+    final all = _parseBranches(anyOfList, '$pointer/anyOf');
+    // Index of each kept branch in the spec, for diagnostics.
+    final sourceIndices = [
+      for (var i = 0; i < all.length; i++)
+        if (all[i] is! NullSchema) i,
+    ];
+    final variants = [for (final i in sourceIndices) all[i]];
+    final hasNullBranch = variants.length != all.length;
+    // `null` is valid when any branch accepts it: a `{type: 'null'}` branch,
+    // `nullable: true` on the anyOf, or a branch that is nullable itself
+    // (`{type: [string, 'null']}`, `{nullable: true}`, a nullable `$ref`) —
+    // unless a `type` next to the anyOf rules it out (`type: object`).
+    final isNullable =
+        raw['nullable'] == true ||
+        (_siblingTypeAllowsNull(raw) &&
+            (hasNullBranch || variants.any((v) => v.isNullable)));
+
+    if (variants.isEmpty) {
+      // anyOf: [{type: null}] — only null is valid, unless a `type` beside the
+      // anyOf rules null out too, and then nothing is.
+      if (!isNullable) {
+        throw OpenApiParseException(
+          '"anyOf" only allows null, which the "type" beside it excludes: no '
+          'value is valid.',
+          jsonPointer: pointer,
+          sourceSpan: _sourceMap.spanAt(pointer),
+        );
+      }
+      return NullSchema(name: name, description: raw['description'] as String?);
+    }
+
+    return _buildUnion(
+      raw,
+      pointer,
+      name,
+      variants,
+      keyword: 'anyOf',
+      isNullable: isNullable,
+      sourceIndices: sourceIndices,
+    );
+  }
+
+  /// Whether the `type` next to a composition keyword lets `null` through:
+  /// true when there is none, or when it is `'null'` or a type array that
+  /// lists `'null'`. A value must match both the `type` and the composition.
+  bool _siblingTypeAllowsNull(Map<String, dynamic> raw) =>
+      switch (raw['type']) {
+        null => true,
+        final List<dynamic> types => types.contains('null'),
+        final type => type == 'null',
+      };
+
+  List<SchemaObject> _parseBranches(List<dynamic> branches, String pointer) {
+    return [
+      for (var i = 0; i < branches.length; i++)
+        switch (branches[i]) {
+          final Map<dynamic, dynamic> branch => parseWithName(
+            Map<String, dynamic>.from(branch),
+            '$pointer/$i',
+            null,
+          ),
+          final branch =>
+            throw OpenApiParseException(
+              'A branch must be a schema object, not ${branch is bool ? 'the '
+                      'boolean schema `$branch`' : '`$branch`'}.',
+              jsonPointer: '$pointer/$i',
+              sourceSpan: _sourceMap.spanAt('$pointer/$i'),
+            ),
+        },
+    ];
+  }
+
+  /// Builds the [OneOfSchema] for a `oneOf` or `anyOf` ([keyword]) whose
+  /// branches are [variants].
+  SchemaObject _buildUnion(
+    Map<String, dynamic> raw,
+    String pointer,
+    String? name,
+    List<SchemaObject> variants, {
+    required String keyword,
+    bool isNullable = false,
+    List<int>? sourceIndices,
+  }) {
+    // A single-branch union in an inline position (a parameter, a body) is
+    // just that branch with extra ceremony: collapse it instead of generating
+    // a sealed wrapper with one case. Named schemas are left alone —
+    // collapsing '#/components/schemas/Foo: {oneOf: [Bar]}' would make Foo
+    // disappear — except a nullable `$ref`, which is the OpenAPI 3.1 spelling
+    // of the 3.0 idiom `Foo: {allOf: [{$ref: Bar}], nullable: true}` and is
+    // generated the same way (see [_parseAllOf]).
+    //
+    // The wrapper's nullability survives the collapse (see [_collapseBranch]),
+    // and so does its `description`, when the branch is inline and has none
+    // of its own, so the documentation the spec author wrote on the wrapper
+    // still reaches the generated code. A `$ref` branch IS the shared
+    // component instance and keeps the component's own description; a branch
+    // with a description of its own keeps it, as the more specific text.
+    if (variants.length == 1 &&
+        raw['discriminator'] == null &&
+        (name == null || (isNullable && variants.single.name != null))) {
+      return _collapseBranch(
+        variants.single,
+        raw['description'] as String?,
+        isNullable,
+        // An anyOf has already weighed its branch against the `type` beside
+        // it (see [_parseAnyOf]); a oneOf keeps a nullable branch nullable.
+        exact: keyword == 'anyOf',
       );
     }
 
-    // A single-branch oneOf in an inline position (a parameter, a body) is just
-    // that branch with extra ceremony: collapse it instead of generating a
-    // sealed wrapper with one case. Named schemas are left alone — collapsing
-    // '#/components/schemas/Foo: {oneOf: [Bar]}' would make Foo disappear.
-    //
-    // The wrapper's own keywords do not survive the collapse, with one
-    // exception: its `description` is carried onto the branch when the branch
-    // is inline and has none of its own (see [_withDescription]), so the
-    // documentation the spec author wrote on the wrapper still reaches the
-    // generated code. Deliberately NOT carried over:
-    //   - `description` onto a `$ref` branch — that branch IS the shared
-    //     component instance, and the component's own description wins;
-    //   - `description` when the branch already declares one — the more
-    //     specific text wins;
-    //   - `nullable` / `type: [T, 'null']` on the wrapper — [OneOfSchema] has
-    //     no nullability of its own today (the parser never populates
-    //     `isNullable` for `oneOf`), so nothing is lost relative to the
-    //     non-collapsed path. If `oneOf` ever gains nullability support, it
-    //     must be propagated here too.
-    if (variants.length == 1 && name == null && raw['discriminator'] == null) {
-      return _withDescription(variants.first, raw['description'] as String?);
+    // `int | float`: a union of `integer` and `number` branches is a `num`,
+    // whichever keyword spells it. Dart has the union built in, so it needs no
+    // sealed wrapper (see [numericPrimitiveType]).
+    // A `oneOf` keeps its `{type: 'null'}` branches as variants (an anyOf has
+    // already dropped them), so they are set aside here: `int | float | None`
+    // is a `num?` with either keyword.
+    final nonNull = variants.where((v) => v is! NullSchema).toList();
+    if (raw['discriminator'] == null && _isIntegerOrNumber(nonNull)) {
+      return PrimitiveSchema(
+        name: name,
+        description: raw['description'] as String?,
+        primitiveType: numericPrimitiveType,
+        // An anyOf has already weighed its branches against the `type` beside
+        // it (see [_parseAnyOf]).
+        isNullable:
+            keyword == 'anyOf'
+                ? isNullable
+                : isNullable ||
+                    nonNull.length != variants.length ||
+                    nonNull.any((v) => v.isNullable),
+      );
     }
 
     // Discriminator (optional)
@@ -357,12 +484,20 @@ final class SchemaParser {
 
       // Validate discriminator: every resolved variant must have the property
       // Run AFTER resolution (variants list is now resolved) — Pitfall 7
-      _validateDiscriminator(variants, discriminatorPropertyName, pointer);
+      _validateDiscriminator(
+        variants,
+        discriminatorPropertyName,
+        pointer,
+        keyword,
+        sourceIndices,
+      );
     }
 
     return OneOfSchema(
       name: name,
       description: raw['description'] as String?,
+      isNullable: isNullable,
+      isAnyOf: keyword == 'anyOf',
       variants: variants,
       discriminatorPropertyName: discriminatorPropertyName,
       discriminatorMapping: discriminatorMapping,
@@ -396,39 +531,87 @@ final class SchemaParser {
     };
   }
 
-  /// Returns [schema] carrying [description], or [schema] unchanged when the
-  /// description cannot be applied.
+  /// Whether [variants] are primitives that are each an `integer`, a
+  /// `number`, or already both ([numericPrimitiveType]), covering both
+  /// `integer` and `number` between them.
+  bool _isIntegerOrNumber(List<SchemaObject> variants) {
+    const numeric = {'integer', 'number', numericPrimitiveType};
+    final types = <String>{};
+    for (final v in variants) {
+      if (v is! PrimitiveSchema || !numeric.contains(v.primitiveType)) {
+        return false;
+      }
+      types.add(v.primitiveType);
+    }
+    return types.contains(numericPrimitiveType) ||
+        _numericTypeOf(types.toList()) != null;
+  }
+
+  /// The schema a single-branch union collapses to: [branch], carrying the
+  /// union's [description] and [nullable] flag.
+  ///
+  /// A named [branch] (a `$ref`) is the instance shared by every reference to
+  /// that component and is never changed: a nullable one is wrapped the same
+  /// way as the OpenAPI 3.0 idiom `{allOf: [{$ref}], nullable: true}` (see
+  /// [_parseAllOf]), and [description] is dropped in favor of the component's
+  /// own. An inline [branch] is rebuilt with the [description] (unless it
+  /// declares one of its own) and nullability: [nullable] when [exact],
+  /// otherwise nullable when either the union or [branch] is.
+  SchemaObject _collapseBranch(
+    SchemaObject branch,
+    String? description,
+    bool nullable, {
+    bool exact = false,
+  }) {
+    if (branch.name != null) {
+      if (!nullable || branch.isNullable) return branch;
+      return AllOfSchema(
+        name: branch.name,
+        description: description,
+        schemas: [branch],
+        isNullable: true,
+      );
+    }
+    return _rebuild(
+      branch,
+      description: branch.description ?? description,
+      isNullable: exact ? nullable : branch.isNullable || nullable,
+    );
+  }
+
+  /// [schema] rebuilt with [description] and [isNullable].
   ///
   /// [SchemaObject] and its subtypes are immutable and have no `copyWith`, so
-  /// the carrier is a rebuild of the same subtype with the same fields. It is
-  /// applied only to inline schemas (`name == null`) that declare no
-  /// description of their own; a named schema is the instance shared by every
-  /// `$ref` to that component, and overwriting its description here would leak
-  /// one call site's wording into all the others. The cyclic-ref sentinel is
-  /// private to the model library and is returned untouched.
-  SchemaObject _withDescription(SchemaObject schema, String? description) {
-    if (description == null ||
-        schema.name != null ||
-        schema.description != null) {
+  /// this is a rebuild of the same subtype with the same fields. Only for an
+  /// inline schema (`name == null`): a named schema is the instance shared by
+  /// every `$ref` to that component. The cyclic-ref sentinel is private to the
+  /// model library and is returned untouched.
+  SchemaObject _rebuild(
+    SchemaObject schema, {
+    required String? description,
+    required bool isNullable,
+  }) {
+    assert(schema.name == null, 'Rebuilding shared component ${schema.name}');
+    if (description == schema.description && isNullable == schema.isNullable) {
       return schema;
     }
     return switch (schema) {
       ObjectSchema() => ObjectSchema(
         description: description,
-        isNullable: schema.isNullable,
+        isNullable: isNullable,
         properties: schema.properties,
         required: schema.required,
         additionalProperties: schema.additionalProperties,
       ),
       EnumSchema() => EnumSchema(
         description: description,
-        isNullable: schema.isNullable,
+        isNullable: isNullable,
         enumType: schema.enumType,
         values: schema.values,
       ),
       PrimitiveSchema() => PrimitiveSchema(
         description: description,
-        isNullable: schema.isNullable,
+        isNullable: isNullable,
         primitiveType: schema.primitiveType,
         format: schema.format,
         contentMediaType: schema.contentMediaType,
@@ -436,17 +619,18 @@ final class SchemaParser {
       ),
       ArraySchema() => ArraySchema(
         description: description,
-        isNullable: schema.isNullable,
+        isNullable: isNullable,
         items: schema.items,
       ),
       AllOfSchema() => AllOfSchema(
         description: description,
-        isNullable: schema.isNullable,
+        isNullable: isNullable,
         schemas: schema.schemas,
       ),
       OneOfSchema() => OneOfSchema(
         description: description,
-        isNullable: schema.isNullable,
+        isNullable: isNullable,
+        isAnyOf: schema.isAnyOf,
         variants: schema.variants,
         discriminatorPropertyName: schema.discriminatorPropertyName,
         discriminatorMapping: schema.discriminatorMapping,
@@ -465,15 +649,20 @@ final class SchemaParser {
     List<SchemaObject> variants,
     String discriminatorProperty,
     String pointer,
+    String keyword,
+    List<int>? sourceIndices,
   ) {
-    for (var i = 0; i < variants.length; i++) {
-      final variant = variants[i];
+    for (var v = 0; v < variants.length; v++) {
+      final variant = variants[v];
+      // The branch's index in the spec: an anyOf has dropped its null
+      // branches from [variants].
+      final i = sourceIndices?[v] ?? v;
       if (!_hasDiscriminatorProperty(variant, discriminatorProperty)) {
         throw OpenApiParseException(
-          'oneOf variant at index $i is missing the discriminator property '
+          '$keyword variant at index $i is missing the discriminator property '
           '"$discriminatorProperty". Every variant must declare this property.',
-          jsonPointer: '$pointer/oneOf/$i',
-          sourceSpan: _sourceMap.spanAt('$pointer/oneOf/$i'),
+          jsonPointer: '$pointer/$keyword/$i',
+          sourceSpan: _sourceMap.spanAt('$pointer/$keyword/$i'),
         );
       }
     }
@@ -684,16 +873,28 @@ final class SchemaParser {
       );
     }
 
+    final nonNullTypes = typeArray.where((t) => t != 'null').toList();
+    final numeric = _numericTypeOf(nonNullTypes);
+    if (numeric != null) return (numeric, hasTypeNull);
+
     if (!hasTypeNull) {
       // Type array without null (unusual but valid) — use first type
       return (typeArray.isNotEmpty ? typeArray.first as String? : null, false);
     }
 
-    final nonNullTypes = typeArray.where((t) => t != 'null').toList();
     final effective =
         nonNullTypes.length == 1
             ? nonNullTypes.first as String?
             : (nonNullTypes.isEmpty ? null : 'object');
     return (effective, true);
+  }
+
+  /// [numericPrimitiveType] when [types] (a type array without `null`) is
+  /// `integer` and `number`, in either order; null otherwise.
+  String? _numericTypeOf(List<dynamic> types) {
+    final set = types.toSet();
+    return set.length == 2 && set.containsAll(['integer', 'number'])
+        ? numericPrimitiveType
+        : null;
   }
 }

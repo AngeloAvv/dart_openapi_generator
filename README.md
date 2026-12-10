@@ -158,9 +158,8 @@ final class User {
 | `enum` | Dart `enum` with `static Name fromJson(T v)` and `T toJson()` methods |
 | `allOf` | Flat-merged `final class` (properties from all `object` members combined, through any depth of inheritance) |
 | `oneOf` | `sealed class` parent; each `$ref` branch stays a standalone class that `implements` it, declared in the same file as the parent. With a `discriminator`, `fromJson` dispatches via switch expression; without one, it tries each variant in turn |
+| `anyOf` | Same as `oneOf`. `{type: 'null'}` branches make the result nullable, so `anyOf: [{$ref: Foo}, {type: 'null'}]` is a nullable `Foo`. A union of `integer` and `number` (`int \| float`) is a `num` |
 | `additionalProperties` | `Map<String, V>` field named `additionalProperties` |
-
-`anyOf` is not supported and causes a build error.
 
 ## Generated service classes
 
@@ -290,7 +289,7 @@ final client = MyApiClient(
 | `allOf` | Flat merge of all `object` members, recursively through members that are `allOf` themselves; a member that is not an object (e.g. a `oneOf`) is reported as a warning |
 | `oneOf` with `discriminator` | Sealed class + switch expression dispatch; opt-in `Unknown<Name>` variant for values the client does not know |
 | `oneOf` without `discriminator` | Sealed class + `fromJson` that tries each variant, most specific first |
-| `anyOf` | Not supported; causes a build error |
+| `anyOf` | Generated like `oneOf` (without a `discriminator`, variants are tried most specific first); `{type: 'null'}` branches make the result nullable — a property, an array item, a map value or a response body |
 | `securitySchemes` | `bearer`, `basic`, `apiKey` (header and query) |
 | `security` (document and operation level) | Supported: each operation's requirements (override, `security: []`, alternatives, optional `{}`, combined schemes) decide which auth interceptors apply |
 | Path parameters | Supported; URI-encoded via `Uri.encodeComponent` |

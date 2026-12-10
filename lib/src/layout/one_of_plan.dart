@@ -154,7 +154,8 @@ final class OneOfPlan {
           branches.add(
             SkippedBranch(
               i,
-              'oneOf variant $i of "$wrapper" is a cyclic reference; skipped.',
+              '${schema.keyword} variant $i of "$wrapper" is a cyclic reference; '
+              'skipped.',
             ),
           );
           continue;
@@ -168,7 +169,8 @@ final class OneOfPlan {
             branches.add(
               SkippedBranch(
                 i,
-                'oneOf variant $i of "$wrapper" resolves to "$refName", which '
+                '${schema.keyword} variant $i of "$wrapper" resolves to "$refName", '
+                'which '
                 'is not a schema under #/components/schemas; the branch is '
                 'skipped and will not be decodable. Move the referenced schema '
                 'into components/schemas.',
@@ -183,7 +185,8 @@ final class OneOfPlan {
               ? '${wrapper}Variant$i'
               : '$wrapper${_typeSuffix(variant, i)}',
         );
-        synthesizedSources[specName] = '#/components/schemas/$wrapper/oneOf/$i';
+        synthesizedSources[specName] =
+            '#/components/schemas/$wrapper/${schema.keyword}/$i';
         branches.add(
           variant is ObjectSchema
               ? InlineObjectBranch(i, specName, variant)
@@ -265,6 +268,7 @@ String _typeSuffix(SchemaObject schema, int index) {
       'string' => schema.format == 'date-time' ? 'DateTime' : 'String',
       'integer' => 'Int',
       'number' => 'Double',
+      numericPrimitiveType => 'Num',
       'boolean' => 'Bool',
       _ => 'Variant$index',
     },

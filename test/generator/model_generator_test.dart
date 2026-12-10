@@ -1071,6 +1071,237 @@ void main() {
     });
   });
 
+  group('ModelGenerator — nullable list items and map values', () {
+    // anyOf: [{$ref: Circle}, {type: 'null'}] as an item, as the parser
+    // builds it.
+    const nullableCircle = AllOfSchema(
+      name: 'Circle',
+      schemas: [_circle],
+      isNullable: true,
+    );
+
+    String sourceWith(SchemaProperty property) => _source(
+      _makeDoc(
+        schemas: {
+          'Circle': _circle,
+          'Holder': ObjectSchema(
+            name: 'Holder',
+            properties: [property],
+            required: [property.specName],
+          ),
+        },
+      ),
+      'models/holder.dart',
+    );
+
+    test(
+      'nullable model items are List<X?>, decoded and encoded null-safe',
+      () {
+        final src = sourceWith(
+          const SchemaProperty(
+            specName: 'circles',
+            schema: ArraySchema(items: nullableCircle),
+            isRequired: true,
+          ),
+        );
+        expect(src, contains('final List<Circle?> circles;'));
+        expect(
+          src.replaceAll(RegExp(r'\s+'), ' '),
+          contains(
+            'e == null ? null : Circle.fromJson(e as Map<String, dynamic>)',
+          ),
+        );
+        expect(src, contains('circles.map((e) => e?.toJson()).toList()'));
+      },
+    );
+
+    test('nullable primitive items are List<T?>', () {
+      final src = sourceWith(
+        const SchemaProperty(
+          specName: 'labels',
+          schema: ArraySchema(
+            items: PrimitiveSchema(primitiveType: 'string', isNullable: true),
+          ),
+          isRequired: true,
+        ),
+      );
+      expect(src, contains('final List<String?> labels;'));
+      expect(src, contains('e == null ? null : e as String'));
+    });
+
+    test('nullable additionalProperties values are Map<String, X?>', () {
+      final src = _source(
+        _makeDoc(
+          schemas: {
+            'Circle': _circle,
+            'Rooms': const ObjectSchema(
+              name: 'Rooms',
+              properties: [
+                SchemaProperty(
+                  specName: 'home',
+                  schema: PrimitiveSchema(primitiveType: 'string'),
+                  isRequired: false,
+                ),
+              ],
+              required: [],
+              additionalProperties: nullableCircle,
+            ),
+          },
+        ),
+        'models/rooms.dart',
+      );
+      expect(src, contains('final Map<String, Circle?> additionalProperties;'));
+      expect(
+        src.replaceAll(RegExp(r'\s+'), ' '),
+        contains(
+          'v == null ? null : Circle.fromJson(v as Map<String, dynamic>)',
+        ),
+      );
+      expect(src, contains('MapEntry(k, v?.toJson())'));
+    });
+
+    test('non-nullable items are unchanged', () {
+      final src = sourceWith(
+        const SchemaProperty(
+          specName: 'circles',
+          schema: ArraySchema(items: _circle),
+          isRequired: true,
+        ),
+      );
+      expect(src, contains('final List<Circle> circles;'));
+      expect(src, contains('circles.map((e) => e.toJson()).toList()'));
+      expect(src, isNot(contains('e == null')));
+    });
+  });
+
+  group('ModelGenerator — wrapped union with a non-object branch', () {
+    test('a nullable \$ref to it decodes the value uncast', () {
+      const tag = OneOfSchema(
+        name: 'Tag',
+        isAnyOf: true,
+        variants: [PrimitiveSchema(primitiveType: 'string'), _circle],
+      );
+      // anyOf: [{$ref: Tag}, {type: 'null'}], as the parser builds it.
+      const nullableTag = AllOfSchema(
+        name: 'Tag',
+        schemas: [tag],
+        isNullable: true,
+      );
+      final doc = _makeDoc(
+        schemas: {
+          'Circle': _circle,
+          'Tag': tag,
+          'Note': const ObjectSchema(
+            name: 'Note',
+            properties: [
+              SchemaProperty(
+                specName: 'tag',
+                schema: nullableTag,
+                isRequired: true,
+              ),
+            ],
+            required: ['tag'],
+          ),
+        },
+      );
+      final src =
+          _makeGen(doc)
+              .generate(doc)
+              .entries
+              .firstWhere((e) => e.key.endsWith('note.dart'))
+              .value;
+      expect(src, contains("Tag.fromJson(json['tag'])"));
+      expect(src, isNot(contains("Tag.fromJson(json['tag'] as Map")));
+    });
+  });
+
+  group('ModelGenerator — integer | number as num', () {
+    const numeric = PrimitiveSchema(primitiveType: numericPrimitiveType);
+
+    test('a property is num and decodes without converting', () {
+      final src = _source(
+        _makeDoc(
+          schemas: {
+            'Reading': const ObjectSchema(
+              name: 'Reading',
+              properties: [
+                SchemaProperty(
+                  specName: 'value',
+                  schema: numeric,
+                  isRequired: true,
+                ),
+                SchemaProperty(
+                  specName: 'samples',
+                  schema: ArraySchema(items: numeric),
+                  isRequired: true,
+                ),
+              ],
+              required: ['value', 'samples'],
+            ),
+          },
+        ),
+        'models/reading.dart',
+      );
+      expect(src, contains('final num value;'));
+      expect(src, contains("json['value'] as num"));
+      expect(src, isNot(contains('toDouble()')));
+      expect(src, contains('final List<num> samples;'));
+      expect(src, contains('.map((e) => e as num)'));
+    });
+
+    test('an allOf around a num typedef is encoded as the number', () {
+      const score = PrimitiveSchema(
+        name: 'Score',
+        primitiveType: numericPrimitiveType,
+      );
+      // What the parser makes of allOf: [{$ref: Score}] (and of a nullable
+      // $ref to Score).
+      const wrapped = AllOfSchema(name: 'Score', schemas: [score]);
+      final src = _source(
+        _makeDoc(
+          schemas: {
+            'Score': score,
+            'Board': const ObjectSchema(
+              name: 'Board',
+              properties: [
+                SchemaProperty(
+                  specName: 'best',
+                  schema: wrapped,
+                  isRequired: true,
+                ),
+                SchemaProperty(
+                  specName: 'all',
+                  schema: ArraySchema(items: wrapped),
+                  isRequired: true,
+                ),
+              ],
+              required: ['best', 'all'],
+            ),
+          },
+        ),
+        'models/board.dart',
+      );
+      expect(src, contains("'best': best,"));
+      expect(src, contains("'all': all,"));
+      expect(src, isNot(contains('.toJson()')));
+    });
+
+    test('a named component is a typedef of num', () {
+      final src = _source(
+        _makeDoc(
+          schemas: {
+            'Score': const PrimitiveSchema(
+              name: 'Score',
+              primitiveType: numericPrimitiveType,
+            ),
+          },
+        ),
+        'models/score.dart',
+      );
+      expect(src, contains('typedef Score = num;'));
+    });
+  });
+
   group('ModelGenerator — model_class_modifier', () {
     SpecDocument mixedDoc() => _makeDoc(
       schemas: {
@@ -1760,7 +1991,7 @@ void main() {
             'message',
             allOf(
               contains('"Football"'),
-              contains('not a oneOf with a discriminator'),
+              contains('not a oneOf or anyOf with a discriminator'),
             ),
           ),
         ),
@@ -1776,7 +2007,7 @@ void main() {
             'message',
             allOf(
               contains('"Plain"'),
-              contains('not a oneOf with a discriminator'),
+              contains('is a oneOf without a discriminator'),
             ),
           ),
         ),

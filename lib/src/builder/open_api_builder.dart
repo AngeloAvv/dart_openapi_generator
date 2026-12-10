@@ -119,8 +119,8 @@ final class OpenApiBuilder implements Builder {
   /// Spec names of the unions whose `fromJson` returns an `Unknown<Name>`
   /// variant for an unrecognised discriminator value.
   ///
-  /// With `unknown_discriminator: lenient` that is every `oneOf` with a
-  /// `discriminator`; otherwise only the ones `lenient_unions` lists. A listed
+  /// With `unknown_discriminator: lenient` that is every `oneOf` (or `anyOf`)
+  /// with a `discriminator`; otherwise only the ones `lenient_unions` lists. A listed
   /// name that is not such a union fails the build, whatever the global mode:
   /// ignoring it would leave the client strict while its owner believes it is
   /// not.
@@ -136,9 +136,14 @@ final class OpenApiBuilder implements Builder {
     for (final name in config.lenientUnions) {
       if (eligible.contains(name)) continue;
       final known = document.schemas[name];
+      final reason = switch (known) {
+        null => 'is not a schema of the spec',
+        OneOfSchema() => 'is a ${known.keyword} without a discriminator',
+        _ => 'is not a oneOf or anyOf with a discriminator',
+      };
       throw ArgumentError(
         'dart_openapi_generator: "lenient_unions" lists "$name", which '
-        '${known == null ? 'is not a schema of the spec' : 'is not a oneOf with a discriminator'}. '
+        '$reason. '
         'Eligible unions: '
         '${eligible.isEmpty ? '(none)' : (eligible.toList()..sort()).join(', ')}',
       );

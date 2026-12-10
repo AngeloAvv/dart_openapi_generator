@@ -1,11 +1,8 @@
 import 'dart:convert';
-import 'dart:io';
-import 'dart:isolate';
 
-import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
-import '../support/fixtures.dart';
+import '../support/e2e.dart';
 
 /// Runs the code generated from the form fixtures against a recording Dio
 /// adapter (see `driver/forms_driver.dart`) and checks what goes on the wire:
@@ -15,43 +12,13 @@ void main() {
   late Map<String, Object?> results;
 
   setUpAll(() async {
-    final dir = await Directory.systemTemp.createTemp('form_bodies_e2e');
-    addTearDown(() => dir.delete(recursive: true));
-
-    for (final (fixture, folder) in [
-      ('form_urlencoded.yaml', 'form'),
-      ('multipart.yaml', 'multipart'),
-      ('multipart_files.yaml', 'files'),
-    ]) {
-      final generated = await generateFixture(fixture);
-      for (final MapEntry(:key, :value) in generated.files.entries) {
-        File(p.join(dir.path, folder, key))
-          ..createSync(recursive: true)
-          ..writeAsStringSync(value);
-      }
-    }
-    final driver = p.join(p.dirname(await fixturePath('')), 'e2e', 'driver');
-    final main = File(
-      p.join(driver, 'forms_driver.dart'),
-    ).copySync(p.join(dir.path, 'main.dart'));
-
-    final port = ReceivePort();
-    final errors = ReceivePort();
-    await Isolate.spawnUri(
-      main.uri,
-      const [],
-      port.sendPort,
-      // Resolves `package:dio` with this package's configuration.
-      packageConfig: await Isolate.packageConfig,
-      onError: errors.sendPort,
-    );
-    final message = await Future.any([
-      port.first,
-      errors.first.then((error) => throw StateError('Driver failed: $error')),
-    ]);
-    port.close();
-    errors.close();
-    final recording = message as Map;
+    final recording =
+        await runDriver('forms_driver.dart', const [
+              DriverFixture('form_urlencoded.yaml', 'form'),
+              DriverFixture('multipart.yaml', 'multipart'),
+              DriverFixture('multipart_files.yaml', 'files'),
+            ])
+            as Map;
     requests = [
       for (final request in recording['requests'] as List)
         Map<String, Object?>.from(request as Map),

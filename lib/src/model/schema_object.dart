@@ -69,14 +69,24 @@ final class EnumSchema extends SchemaObject {
   });
 }
 
-/// An OpenAPI primitive schema: `string`, `integer`, `number`, or `boolean`.
+/// [PrimitiveSchema.primitiveType] of a value that is an integer or a number.
+///
+/// Not an OpenAPI type: the parser gives it to the union of `integer` and
+/// `number` (`anyOf: [{type: integer}, {type: number}]`, the same with
+/// `oneOf`, or `type: [integer, number]`), which is what Pydantic and FastAPI
+/// emit for `int | float`. Dart has that union built in: `num`.
+const numericPrimitiveType = 'integer|number';
+
+/// An OpenAPI primitive schema: `string`, `integer`, `number`, or `boolean`,
+/// or the union of `integer` and `number` ([numericPrimitiveType]).
 ///
 /// [format] captures `format: date-time`, `format: int64`, etc. May be null.
 /// [contentMediaType] and [contentEncoding] are the OpenAPI 3.1 keywords
 /// describing string content (`contentMediaType: image/png`).
 @immutable
 final class PrimitiveSchema extends SchemaObject {
-  final String primitiveType; // 'string' | 'integer' | 'number' | 'boolean'
+  /// 'string' | 'integer' | 'number' | 'boolean' | [numericPrimitiveType]
+  final String primitiveType;
   final String? format;
   final String? contentMediaType;
   final String? contentEncoding;
@@ -131,7 +141,8 @@ final class AllOfSchema extends SchemaObject {
   });
 }
 
-/// An OpenAPI `oneOf` composition schema with optional discriminator.
+/// An OpenAPI `oneOf` (or `anyOf`, see [isAnyOf]) composition schema with an
+/// optional discriminator.
 ///
 /// [variants] is the list of resolved variant schemas (after `$ref` resolution).
 /// [discriminatorPropertyName] is the value of `discriminator.propertyName`.
@@ -141,6 +152,15 @@ final class AllOfSchema extends SchemaObject {
 @immutable
 final class OneOfSchema extends SchemaObject {
   final List<SchemaObject> variants;
+
+  /// Whether the spec declared this union with `anyOf` rather than `oneOf`.
+  /// Both generate the same code; only the wording of its documentation
+  /// differs.
+  final bool isAnyOf;
+
+  /// The composition keyword the spec used: `anyOf` or `oneOf`.
+  String get keyword => isAnyOf ? 'anyOf' : 'oneOf';
+
   final String? discriminatorPropertyName;
   final Map<String, String>? discriminatorMapping;
 
@@ -148,6 +168,7 @@ final class OneOfSchema extends SchemaObject {
     super.name,
     super.description,
     super.isNullable,
+    this.isAnyOf = false,
     required this.variants,
     this.discriminatorPropertyName,
     this.discriminatorMapping,

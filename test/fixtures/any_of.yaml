@@ -1,0 +1,455 @@
+# Feature: anyOf, as emitted by Pydantic/FastAPI for OpenAPI 3.1.
+#   - anyOf: [{$ref}, {type: null}]   → nullable reference (Foo | None)
+#   - anyOf: [{type: T}, {type: null}] → nullable primitive
+#   - anyOf: [A, B, {type: null}]      → nullable sealed union
+#   - anyOf: [list<A>, list<B>]        → union response body
+#   - anyOf: [{$ref}, {type: null}] as array items, a map value, a response
+#     body, array items of a response, and a named component
+#   - anyOf: [{type: integer}, {type: number}] → num (int | float)
+#   - a property referencing a named union with a non-object branch
+#   - anyOf with a discriminator, listed in lenient_unions → UnknownAnimal
+#   - a union whose nullability comes from a branch, not a {type: null}
+#   - inline nullable response bodies: a union, an object and a list
+#   - scalar bodies: a nullable inline string, a num typedef response and
+#     request, a list of nullable strings
+#   - a nullable $ref / allOf wrapper around a union with a string branch,
+#     and an allOf wrapper around a num typedef
+#   - oneOf [integer, number, null] → num?
+openapi: "3.1.0"
+info:
+  title: "anyOf Fixture"
+  version: "1.0.0"
+paths:
+  /readings:
+    get:
+      operationId: listReadings
+      responses:
+        "200":
+          description: Full or summarized readings
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: array
+                    items:
+                      $ref: "#/components/schemas/Reading"
+                  - type: array
+                    items:
+                      $ref: "#/components/schemas/ReadingSummary"
+  /readings/{id}:
+    get:
+      operationId: getReading
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: The reading, or null when it was deleted
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: "#/components/schemas/Reading"
+                  - type: "null"
+  /devices:
+    get:
+      operationId: listDevices
+      responses:
+        "200":
+          description: Devices, null for a slot with none paired
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  anyOf:
+                    - $ref: "#/components/schemas/Device"
+                    - type: "null"
+  /devices/primary:
+    get:
+      operationId: getPrimaryDevice
+      responses:
+        "200":
+          description: The primary device, or null
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MaybeDevice"
+  /readings/latest:
+    get:
+      operationId: getLatestReading
+      responses:
+        "200":
+          description: The latest reading in either form, or null
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: "#/components/schemas/Reading"
+                  - $ref: "#/components/schemas/ReadingSummary"
+                  - type: "null"
+  /notes/today:
+    get:
+      operationId: getTodayNote
+      responses:
+        "200":
+          description: Today's note, or null
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    properties:
+                      text:
+                        type: string
+                    required: [text]
+                  - type: "null"
+  /devices/spare:
+    get:
+      operationId: listSpareDevices
+      responses:
+        "200":
+          description: Spare devices, or null when unknown
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: array
+                    items:
+                      $ref: "#/components/schemas/Device"
+                  - type: "null"
+  /notes/latest-text:
+    get:
+      operationId: getLatestNoteText
+      responses:
+        "200":
+          description: The latest note's text, or null
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: string
+                  - type: "null"
+  /scores/top:
+    get:
+      operationId: getTopScore
+      responses:
+        "200":
+          description: The top score
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Score"
+    post:
+      operationId: postScore
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Score"
+      responses:
+        "204":
+          description: Stored
+  /labels:
+    get:
+      operationId: listLabels
+      responses:
+        "200":
+          description: Labels, null for an unlabelled slot
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  anyOf:
+                    - type: string
+                    - type: "null"
+  /notes/text:
+    post:
+      operationId: postNoteText
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: string
+      responses:
+        "204":
+          description: Stored
+  /counts/maybe:
+    post:
+      operationId: postMaybeCount
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              anyOf:
+                - type: integer
+                - type: "null"
+      responses:
+        "204":
+          description: Stored
+  /labels/bulk:
+    post:
+      operationId: postLabels
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                anyOf:
+                  - type: string
+                  - type: "null"
+      responses:
+        "204":
+          description: Stored
+  /flags:
+    post:
+      operationId: postFlag
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: boolean
+      responses:
+        "204":
+          description: Stored
+  /names/current:
+    get:
+      operationId: getCurrentName
+      responses:
+        "200":
+          description: An alias of an alias of a string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NameAlias2"
+  /nothing:
+    get:
+      operationId: getNothing
+      responses:
+        "200":
+          description: Always null
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: "null"
+components:
+  schemas:
+    MaybeDevice:
+      anyOf:
+        - $ref: "#/components/schemas/Device"
+        - type: "null"
+    Pairing:
+      type: object
+      properties:
+        slots:
+          type: array
+          items:
+            anyOf:
+              - $ref: "#/components/schemas/Device"
+              - type: "null"
+        labels:
+          type: array
+          items:
+            anyOf:
+              - type: string
+              - type: "null"
+        backup:
+          $ref: "#/components/schemas/MaybeDevice"
+      required: [slots, labels, backup]
+    Score:
+      anyOf:
+        - type: integer
+        - type: number
+        - type: "null"
+    IntOrDevice:
+      anyOf:
+        - type: integer
+        - $ref: "#/components/schemas/Device"
+        - type: "null"
+    Measurement:
+      type: object
+      properties:
+        value:
+          anyOf:
+            - type: integer
+            - type: number
+            - type: "null"
+        samples:
+          type: array
+          items:
+            anyOf:
+              - type: number
+              - type: integer
+        typeArray:
+          type: [integer, number, "null"]
+        score:
+          $ref: "#/components/schemas/Score"
+        source:
+          $ref: "#/components/schemas/IntOrDevice"
+        owner:
+          # Nullable through a branch, with no {type: null} branch.
+          anyOf:
+            - $ref: "#/components/schemas/Device"
+            - type: [string, "null"]
+        holder:
+          $ref: "#/components/schemas/Owner"
+        tag:
+          anyOf:
+            - $ref: "#/components/schemas/Tag"
+            - type: "null"
+        tagCopy:
+          allOf:
+            - $ref: "#/components/schemas/Tag"
+        tags:
+          type: array
+          items:
+            anyOf:
+              - $ref: "#/components/schemas/Tag"
+              - type: "null"
+        scoreCopy:
+          allOf:
+            - $ref: "#/components/schemas/Score"
+        scores:
+          type: array
+          items:
+            allOf:
+              - $ref: "#/components/schemas/Score"
+        oneOfNum:
+          oneOf:
+            - type: integer
+            - type: number
+            - type: "null"
+      required: [value, samples, typeArray, score, source, owner, holder, tag,
+        tagCopy, tags, scoreCopy, scores, oneOfNum]
+    Tag:
+      anyOf:
+        - type: string
+        - $ref: "#/components/schemas/Device"
+    Owner:
+      anyOf:
+        - $ref: "#/components/schemas/Device"
+        - type: string
+          nullable: true
+    Cat:
+      type: object
+      properties:
+        kind:
+          type: string
+        lives:
+          type: integer
+      required: [kind, lives]
+    Dog:
+      type: object
+      properties:
+        kind:
+          type: string
+        good:
+          type: boolean
+      required: [kind, good]
+    Animal:
+      anyOf:
+        - $ref: "#/components/schemas/Cat"
+        - $ref: "#/components/schemas/Dog"
+      discriminator:
+        propertyName: kind
+        mapping:
+          cat: "#/components/schemas/Cat"
+          dog: "#/components/schemas/Dog"
+    Rooms:
+      type: object
+      properties:
+        home:
+          type: string
+      additionalProperties:
+        anyOf:
+          - $ref: "#/components/schemas/Device"
+          - type: "null"
+    # allOf members that are an anyOf: [$ref, null] is merged like the $ref;
+    # a union is reported and skipped.
+    Badge:
+      allOf:
+        - anyOf:
+            - $ref: "#/components/schemas/Device"
+            - type: "null"
+        - type: object
+          properties:
+            level:
+              type: integer
+    PetBadge:
+      allOf:
+        - anyOf:
+            - $ref: "#/components/schemas/Cat"
+            - $ref: "#/components/schemas/Dog"
+        - type: object
+          properties:
+            level:
+              type: integer
+    Name:
+      type: string
+    NameAlias:
+      allOf:
+        - $ref: "#/components/schemas/Name"
+    NameAlias2:
+      allOf:
+        - $ref: "#/components/schemas/NameAlias"
+    Names:
+      type: object
+      properties:
+        current:
+          $ref: "#/components/schemas/NameAlias2"
+        past:
+          type: array
+          items:
+            $ref: "#/components/schemas/NameAlias2"
+    Stamps:
+      type: object
+      additionalProperties:
+        anyOf:
+          - type: string
+            format: date-time
+          - type: "null"
+    Kind:
+      type: string
+      enum: [blood_pressure, weight]
+    Device:
+      type: object
+      properties:
+        serial:
+          type: string
+      required: [serial]
+    ReadingSummary:
+      type: object
+      properties:
+        count:
+          type: integer
+      required: [count]
+    Reading:
+      type: object
+      properties:
+        id:
+          type: integer
+        kind:
+          anyOf:
+            - $ref: "#/components/schemas/Kind"
+            - type: string
+            - type: "null"
+        device:
+          anyOf:
+            - $ref: "#/components/schemas/Device"
+            - type: "null"
+        note:
+          anyOf:
+            - type: string
+            - type: "null"
+      required: [id, kind, device, note]

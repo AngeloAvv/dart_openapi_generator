@@ -15,7 +15,7 @@ final class GeneratorConfig {
   final DateTimeConverter dateTimeConverter;
   final ModelClassModifier modelClassModifier;
 
-  /// Applies to every `oneOf` with a `discriminator`; see [lenientUnions] to
+  /// Applies to every `oneOf` or `anyOf` with a `discriminator`; see [lenientUnions] to
   /// opt in one union at a time.
   final UnknownDiscriminator unknownDiscriminator;
 
