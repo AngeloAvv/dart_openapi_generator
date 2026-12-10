@@ -556,6 +556,7 @@ final class ServiceGenerator {
         final pathExpr = _requestPath(
           op,
           op.parameters.where((p) => p.location == 'path').toList(),
+          servers: op.additionalMethodServers[verb] ?? const [],
         );
 
         methods.add(
@@ -1660,10 +1661,15 @@ final class ServiceGenerator {
   /// The path argument of the Dio call: the interpolated path, made absolute
   /// with the first of the operation's own `servers` (declared on the
   /// operation or its path item) so it does not follow the client's base URL.
-  String _requestPath(OperationItem op, List<ParameterObject> pathParams) {
+  String _requestPath(
+    OperationItem op,
+    List<ParameterObject> pathParams, {
+    List<ServerObject>? servers,
+  }) {
     final path = _interpolatePath(op.path, pathParams);
-    if (op.servers.isEmpty) return path;
-    var server = op.servers.first.defaultUrl;
+    final own = servers ?? op.servers;
+    if (own.isEmpty) return path;
+    var server = own.first.defaultUrl;
     while (server.endsWith('/')) {
       server = server.substring(0, server.length - 1);
     }

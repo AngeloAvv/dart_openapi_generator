@@ -96,6 +96,10 @@ final class ServerVariable {
 ///   this path item (stored as-is; empty for 3.0/3.1 specs).
 /// [additionalMethodSecurity] maps each of [additionalMethods] to the effective
 ///   security of that operation (its own `security`, else the document's).
+/// [additionalMethodServers] maps each of [additionalMethods] to the `servers`
+///   that apply to that operation alone: its own, else its path item's; empty
+///   when the top-level servers apply. Independent of [servers], which belong
+///   to the standard verb.
 @immutable
 final class OperationItem {
   final String path;
@@ -111,6 +115,7 @@ final class OperationItem {
   final List<String> additionalMethods;
   final Map<String, List<SecurityRequirement>> additionalMethodSecurity;
   final List<ServerObject> servers;
+  final Map<String, List<ServerObject>> additionalMethodServers;
 
   const OperationItem({
     required this.path,
@@ -126,6 +131,7 @@ final class OperationItem {
     required this.additionalMethods,
     this.additionalMethodSecurity = const {},
     this.servers = const [],
+    this.additionalMethodServers = const {},
   });
 }
 

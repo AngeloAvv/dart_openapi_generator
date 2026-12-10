@@ -671,7 +671,19 @@ final client = ApiClient(
 
 `servers` declared on a path item or an operation (the operation's wins) are not part of the
 client: the generated method sends its request to the first of them, with variable defaults
-substituted, whatever `baseUrl` is. Further servers of such an entry are ignored.
+substituted. Further servers of such an entry are ignored. A 3.2 additional operation uses its own
+`servers`, else those of its path item, never those of another verb.
+
+An absolute server URL (`https://files.example.com`) is sent there whatever `baseUrl` is. A
+relative one (`/api`) is resolved by Dio against the `baseUrl` of the client: the caller's
+`baseUrl` keeps controlling the host and its path prefix is kept, so `/api` with
+`baseUrl: 'https://caller.example.com/v1'` is requested at
+`https://caller.example.com/v1/api/files`. Give `baseUrl` the host (and prefix) the relative
+server is meant for.
+
+A service field, enum type or enum constant whose name would clash with another generated member
+(a tag called `servers`, variables `base-path` and `base_path`, an enum value `value`) gets a
+number or a `v` prefix instead.
 
 Constructor parameters:
 

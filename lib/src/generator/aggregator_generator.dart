@@ -86,8 +86,9 @@ final class AggregatorGenerator {
       c.fields.add(_buildDioField());
       c.fields.add(_buildBaseUrlField(doc));
       c.fields.add(_buildServersField(doc));
+      final fieldNames = _serviceFieldNames(doc, sortedTags);
       for (final tag in sortedTags) {
-        c.fields.add(_buildServiceField(tag));
+        c.fields.add(_buildServiceField(tag, fieldNames[tag]!));
       }
       c.constructors.add(_buildMainConstructor());
       c.methods.addAll(_buildServerMethods(doc, config));
@@ -127,9 +128,33 @@ final class AggregatorGenerator {
         ]).code;
   });
 
-  Field _buildServiceField(String tag) {
+  /// The service field of each tag, by tag. A name another member of the
+  /// client already has (`servers`, `serverN`, `_dio`, the auth factories) is
+  /// numbered; every other tag keeps the name it always had.
+  Map<String, String> _serviceFieldNames(
+    SpecDocument doc,
+    List<String> sortedTags,
+  ) {
+    final used = <String>{
+      '_dio',
+      '_defaultBaseUrl',
+      '_requires',
+      'servers',
+      for (var i = 0; i < doc.servers.length; i++)
+        if (doc.servers[i].variables.isNotEmpty) 'server$i',
+      'bearerAuth',
+      'basicAuth',
+      'apiKeyAuth',
+      'apiKeyQueryAuth',
+    };
+    return {
+      for (final tag in sortedTags)
+        tag: _unique(escapeKeyword(toLowerCamelCase(tag)), used, 'v'),
+    };
+  }
+
+  Field _buildServiceField(String tag, String fieldName) {
     final className = tagToServiceClassName(tag);
-    final fieldName = escapeKeyword(toLowerCamelCase(tag));
     return Field((f) {
       f.name = fieldName;
       f.type = refer(className);
@@ -148,18 +173,20 @@ final class AggregatorGenerator {
     final used = <String>{};
     return {
       for (final name in server.variables.keys)
-        name: _unique(escapeKeyword(toLowerCamelCase(name)), used, 'value'),
+        name: _unique(toLowerCamelCase(name), used, 'value'),
     };
   }
 
-  /// [candidate], or a numbered variant of it when [used] has it already.
-  /// Not a valid identifier (empty, leading digit) → prefixed with [prefix].
+  /// [candidate] made a valid identifier (invalid characters dropped, then a
+  /// keyword escaped), or a numbered variant of it when [used] has it already.
+  /// Empty or starting with a digit → prefixed with [prefix].
   String _unique(String candidate, Set<String> used, String prefix) {
     var name = candidate.replaceAll(RegExp(r'[^A-Za-z0-9_$]'), '');
     if (name.isEmpty || RegExp(r'^[0-9]').hasMatch(name)) {
       name =
           '$prefix${name.isEmpty ? '' : name[0].toUpperCase() + name.substring(1)}';
     }
+    name = escapeKeyword(name);
     var unique = name;
     for (var i = 2; !used.add(unique); i++) {
       unique = '$name$i';
@@ -167,26 +194,65 @@ final class AggregatorGenerator {
     return unique;
   }
 
-  String _enumName(
-    SpecDocument doc,
-    GeneratorConfig config,
-    int index,
-    String variable,
-  ) =>
-      '${toPascalCase(escapeKeyword(config.clientName))}Server$index'
-      '${toPascalCase(variable)}';
+  /// The enum type of each variable that declares `enum`, keyed by
+  /// [_variableKey]. Distinct variables get distinct types even when their
+  /// names convert alike (`base-path`, `base_path`).
+  Map<String, String> _enumNames(SpecDocument doc, GeneratorConfig config) {
+    final client = toPascalCase(escapeKeyword(config.clientName));
+    final used = <String>{escapeKeyword(config.clientName)};
+    final names = <String, String>{};
+    for (var i = 0; i < doc.servers.length; i++) {
+      doc.servers[i].variables.forEach((name, variable) {
+        if (variable.enumValues.isEmpty) return;
+        var candidate = '${client}Server$i${toPascalCase(name)}'.replaceAll(
+          RegExp(r'[^A-Za-z0-9_$]'),
+          '',
+        );
+        var unique = candidate;
+        for (var n = 2; !used.add(unique); n++) {
+          unique = '$candidate$n';
+        }
+        names[_variableKey(i, name)] = unique;
+      });
+    }
+    return names;
+  }
+
+  String _variableKey(int server, String variable) => '$server:$variable';
+
+  /// Members every generated enum already has, which a constant may not take.
+  static const _reservedEnumMembers = {
+    'value',
+    'values',
+    'index',
+    'name',
+    'hashCode',
+    'runtimeType',
+    'toString',
+    'noSuchMethod',
+  };
+
+  /// The constant of each of the `enum` values of [variable], in order.
+  List<String> _enumConstants(ServerVariable variable) {
+    final used = {..._reservedEnumMembers};
+    return [
+      for (final value in variable.enumValues)
+        _unique(toLowerCamelCase(value), used, 'v'),
+    ];
+  }
 
   /// One enum per server variable that declares `enum`.
   List<Spec> _buildServerEnums(SpecDocument doc, GeneratorConfig config) {
     final enums = <Spec>[];
+    final enumNames = _enumNames(doc, config);
     for (var i = 0; i < doc.servers.length; i++) {
       final server = doc.servers[i];
       server.variables.forEach((name, variable) {
         if (variable.enumValues.isEmpty) return;
-        final used = <String>{};
+        final constants = _enumConstants(variable);
         enums.add(
           Enum((e) {
-            e.name = _enumName(doc, config, i, name);
+            e.name = enumNames[_variableKey(i, name)];
             e.docs.add('/// Values of the `$name` variable of `servers[$i]`.');
             e.fields.add(
               Field((f) {
@@ -206,15 +272,11 @@ final class AggregatorGenerator {
                 );
               }),
             );
-            for (final value in variable.enumValues) {
+            for (var k = 0; k < constants.length; k++) {
               e.values.add(
                 EnumValue((v) {
-                  v.name = _unique(
-                    escapeKeyword(toLowerCamelCase(value)),
-                    used,
-                    'v',
-                  );
-                  v.arguments.add(literalString(value));
+                  v.name = constants[k];
+                  v.arguments.add(literalString(variable.enumValues[k]));
                 }),
               );
             }
@@ -229,6 +291,7 @@ final class AggregatorGenerator {
   /// variable replaceable (typed by an enum when it declares `enum`).
   List<Method> _buildServerMethods(SpecDocument doc, GeneratorConfig config) {
     final methods = <Method>[];
+    final enumNames = _enumNames(doc, config);
     for (var i = 0; i < doc.servers.length; i++) {
       final server = doc.servers[i];
       if (server.variables.isEmpty) continue;
@@ -241,7 +304,7 @@ final class AggregatorGenerator {
       server.variables.forEach((name, variable) {
         final dartName = names[name]!;
         final isEnum = variable.enumValues.isNotEmpty;
-        final enumName = _enumName(doc, config, i, name);
+        final enumName = enumNames[_variableKey(i, name)] ?? 'String';
         final defaultValue =
             isEnum
                 ? '$enumName.${_enumDefault(variable)}'
@@ -252,7 +315,7 @@ final class AggregatorGenerator {
           Parameter((p) {
             p.name = dartName;
             p.named = true;
-            p.type = refer(isEnum ? enumName : 'String');
+            p.type = refer(enumName);
             p.defaultTo = Code(defaultValue);
           }),
         );
@@ -284,12 +347,9 @@ final class AggregatorGenerator {
 
   /// Name of the enum value that carries the default of [variable].
   String _enumDefault(ServerVariable variable) {
-    final used = <String>{};
-    for (final value in variable.enumValues) {
-      final name = _unique(escapeKeyword(toLowerCamelCase(value)), used, 'v');
-      if (value == variable.defaultValue) return name;
-    }
-    return _unique('value', used, 'v');
+    final constants = _enumConstants(variable);
+    final index = variable.enumValues.indexOf(variable.defaultValue);
+    return constants[index < 0 ? 0 : index];
   }
 
   // ---------------------------------------------------------------------------

@@ -273,6 +273,8 @@ void main() {
       List<String> additionalMethods = const [],
       Map<String, List<SecurityRequirement>> additionalMethodSecurity =
           const {},
+      List<ServerObject> servers = const [],
+      Map<String, List<ServerObject>> additionalMethodServers = const {},
     }) => OperationItem(
       path: '/resource',
       method: method,
@@ -283,7 +285,41 @@ void main() {
       security: const [],
       additionalMethods: additionalMethods,
       additionalMethodSecurity: additionalMethodSecurity,
+      servers: servers,
+      additionalMethodServers: additionalMethodServers,
     );
+
+    test('an additional method does not take the servers of the host verb', () {
+      final doc = _makeDoc(
+        operations: [
+          makeOp(
+            'get',
+            additionalMethods: ['QUERY'],
+            servers: const [ServerObject(url: 'https://get.example.com')],
+          ),
+        ],
+      );
+      final src = _source(doc, 'services/resource_api.dart');
+      expect(src, contains("'https://get.example.com/resource'"));
+      expect(src.split('get.example.com'), hasLength(2));
+    });
+
+    test('an additional method is sent to its resolved servers', () {
+      final doc = _makeDoc(
+        operations: [
+          makeOp(
+            'get',
+            additionalMethods: ['QUERY'],
+            servers: const [ServerObject(url: 'https://get.example.com')],
+            additionalMethodServers: const {
+              'QUERY': [ServerObject(url: 'https://query.example.com/')],
+            },
+          ),
+        ],
+      );
+      final src = _source(doc, 'services/resource_api.dart');
+      expect(src, contains("'https://query.example.com/resource'"));
+    });
 
     test('an additional method carries its own security requirements', () {
       final doc = _makeDoc(

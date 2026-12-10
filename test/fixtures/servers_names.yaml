@@ -1,0 +1,34 @@
+openapi: 3.0.3
+info:
+  title: Server names
+  version: "1"
+servers:
+  - url: https://example.com/{base-path}/{base_path}/{kind}/{mode}
+    variables:
+      base-path:
+        default: a
+        enum: [a, b]
+      base_path:
+        default: c
+        enum: [c, d]
+      kind:
+        default: value
+        enum: [value, in!, values, name]
+      mode:
+        default: x
+        enum: [x, y]
+paths:
+  /one:
+    get:
+      operationId: one
+      tags: [servers]
+      responses:
+        "204":
+          description: ok
+  /two:
+    get:
+      operationId: two
+      tags: [server0]
+      responses:
+        "204":
+          description: ok

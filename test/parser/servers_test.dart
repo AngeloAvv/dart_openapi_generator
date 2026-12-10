@@ -111,4 +111,47 @@ paths:
       expect(servers.map((s) => s.url), ['https://upload.example.com']);
     });
   });
+
+  group('additional operation servers (3.2)', () {
+    final spec = '''
+openapi: 3.2.0
+info: {title: T, version: "1"}
+paths:
+  /a:
+    servers: [{url: https://path.example.com}]
+    get:
+      servers: [{url: https://get.example.com}]
+      $_ok
+    query:
+      servers: [{url: https://query.example.com}]
+      $_ok
+    purge: {$_ok}
+  /b:
+    get: {$_ok}
+    query: {$_ok}
+''';
+
+    OperationItem op(SpecDocument doc, String path) =>
+        doc.operations.singleWhere((o) => o.path == path);
+
+    test('an additional operation keeps its own servers', () {
+      final servers = op(_parse(spec), '/a').additionalMethodServers['query']!;
+      expect(servers.map((s) => s.url), ['https://query.example.com']);
+    });
+
+    test('without its own, it takes the path item servers, not the verb', () {
+      final doc = _parse(spec);
+      expect(op(doc, '/a').servers.map((s) => s.url), [
+        'https://get.example.com',
+      ]);
+      expect(
+        op(doc, '/a').additionalMethodServers['purge']!.map((s) => s.url),
+        ['https://path.example.com'],
+      );
+    });
+
+    test('with no servers anywhere it has none', () {
+      expect(op(_parse(spec), '/b').additionalMethodServers['query'], isEmpty);
+    });
+  });
 }

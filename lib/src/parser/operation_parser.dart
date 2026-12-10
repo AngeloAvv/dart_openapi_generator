@@ -81,6 +81,8 @@ final class OperationParser {
       // and not a PathItem metadata key)
       final additionalMethods = <String>[];
       final additionalMethodSecurity = <String, List<SecurityRequirement>>{};
+      final pathServers = parseServers(pathItem['servers']);
+      final additionalMethodServers = <String, List<ServerObject>>{};
       if (specVersion.startsWith('3.2')) {
         for (final key in pathItem.keys) {
           if (!_kPathItemMetadataKeys.contains(key)) {
@@ -89,6 +91,12 @@ final class OperationParser {
             additionalMethodSecurity[key.toString()] =
                 (raw is Map ? parseSecurity(raw['security']) : null) ??
                 documentSecurity;
+            final own =
+                raw is Map
+                    ? parseServers(raw['servers'])
+                    : const <ServerObject>[];
+            additionalMethodServers[key.toString()] =
+                own.isNotEmpty ? own : pathServers;
           }
         }
       }
@@ -111,7 +119,8 @@ final class OperationParser {
             pathLevelParams,
             additionalMethods,
             additionalMethodSecurity,
-            parseServers(pathItem['servers']),
+            additionalMethodServers,
+            pathServers,
             documentSecurity,
           ),
         );
@@ -129,6 +138,7 @@ final class OperationParser {
     List<ParameterObject> pathLevelParams,
     List<String> additionalMethods,
     Map<String, List<SecurityRequirement>> additionalMethodSecurity,
+    Map<String, List<ServerObject>> additionalMethodServers,
     List<ServerObject> pathServers,
     List<SecurityRequirement> documentSecurity,
   ) {
@@ -193,6 +203,7 @@ final class OperationParser {
       security: security,
       additionalMethods: additionalMethods,
       additionalMethodSecurity: additionalMethodSecurity,
+      additionalMethodServers: additionalMethodServers,
       servers: opServers.isNotEmpty ? opServers : pathServers,
     );
   }
