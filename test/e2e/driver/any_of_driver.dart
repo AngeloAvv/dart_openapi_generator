@@ -93,6 +93,11 @@ Future<void> main(List<String> args, SendPort port) async {
     'labels': ['kitchen', null],
     'backup': null,
   });
+  final badge = Badge.fromJson({'serial': 'b1', 'level': 2});
+  final petBadge = PetBadge.fromJson({'kind': 'cat', 'level': 3});
+  final stamps = Stamps.fromJson({
+    'additionalProperties': {'start': '2026-01-02T03:04:05.000Z', 'end': null},
+  });
   final rooms = Rooms.fromJson({
     'additionalProperties': {
       'hall': {'serial': 'h'},
@@ -223,6 +228,9 @@ Future<void> main(List<String> args, SendPort port) async {
     'pairingToJson': pairing.toJson(),
     'rooms': rooms.additionalProperties.map((k, v) => MapEntry(k, v?.serial)),
     'roomsToJson': rooms.toJson(),
+    'stampsToJson': stamps.toJson(),
+    'badge': badge.toJson(),
+    'petBadge': petBadge.toJson(),
     'found': found?.id,
     'deleted': deleted == null,
     'devices': devices.map((d) => d?.serial).toList(),

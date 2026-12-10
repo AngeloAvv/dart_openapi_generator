@@ -605,10 +605,14 @@ final class ModelGenerator {
             if (p.schema != null && _isGeneratedType(p.schema!)) {
               final v = p.schema!.isNullable ? 'v?' : 'v';
               return "  if (${p.fieldName}.isNotEmpty) 'additionalProperties': ${p.fieldName}.map((k, v) => MapEntry(k, $v.toJson())),";
-            } else if (p.schema case final PrimitiveSchema prim
+            } else if (_primitiveOf(p.schema) case final prim?
                 when prim.primitiveType == 'string' &&
                     prim.format == 'date-time') {
-              final encode = _primitiveToJson(prim, 'v', false);
+              final v = p.schema!.isNullable ? 'v?' : 'v';
+              final encode =
+                  _dateTimeConverter == DateTimeConverter.timestamp
+                      ? '$v.millisecondsSinceEpoch'
+                      : '$v.toIso8601String()';
               return "  if (${p.fieldName}.isNotEmpty) 'additionalProperties': ${p.fieldName}.map((k, v) => MapEntry(k, $encode)),";
             } else {
               return "  if (${p.fieldName}.isNotEmpty) 'additionalProperties': ${p.fieldName},";
@@ -968,7 +972,8 @@ final class ModelGenerator {
   }
 
   static String _memberKind(SchemaObject member) => switch (member) {
-    OneOfSchema() => 'a oneOf/anyOf',
+    OneOfSchema(isAnyOf: true) => 'an anyOf',
+    OneOfSchema() => 'a oneOf',
     ArraySchema() => 'an array',
     EnumSchema() => 'an enum',
     PrimitiveSchema() => 'a primitive',
@@ -1550,6 +1555,14 @@ final class ModelGenerator {
   /// The primitive an `allOf` wraps, when it wraps a single one: a `$ref` to a
   /// primitive component (a `typedef`), possibly made nullable
   /// (`anyOf: [{$ref: Score}, {type: 'null'}]`). Null otherwise.
+  /// [schema] itself when it is a primitive, the primitive it only wraps
+  /// when it is a one-member allOf (see [_primitiveMember]), or `null`.
+  PrimitiveSchema? _primitiveOf(SchemaObject? schema) => switch (schema) {
+    final PrimitiveSchema prim => prim,
+    final AllOfSchema wrapper => _primitiveMember(wrapper),
+    _ => null,
+  };
+
   PrimitiveSchema? _primitiveMember(AllOfSchema schema) =>
       schema.schemas.length == 1 && schema.schemas.single is PrimitiveSchema
           ? schema.schemas.single as PrimitiveSchema
@@ -1908,12 +1921,7 @@ final class ModelGenerator {
     if (_isGeneratedType(schema.items)) {
       return '$access.map((e) => $e.toJson()).toList()';
     }
-    final items = schema.items;
-    final prim = switch (items) {
-      PrimitiveSchema() => items,
-      AllOfSchema() => _primitiveMember(items),
-      _ => null,
-    };
+    final prim = _primitiveOf(schema.items);
     if (prim != null) {
       if (prim.primitiveType == 'string' && prim.format == 'date-time') {
         if (_dateTimeConverter == DateTimeConverter.timestamp) {
