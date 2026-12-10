@@ -2,6 +2,7 @@ import '../model/media_type.dart';
 import '../model/openapi_parse_exception.dart';
 import '../model/schema_object.dart';
 import '../model/spec_document.dart';
+import '../name_registry/unique_names.dart';
 import 'operation_naming.dart';
 import 'ref_resolver.dart';
 import 'schema_parser.dart';
@@ -63,6 +64,9 @@ final class OperationParser {
     List<SecurityRequirement> documentSecurity = const [],
   }) {
     final operations = <OperationItem>[];
+    // Base names handed out so far: two operations that convert to the same
+    // one would share their inline schema names.
+    final baseNames = <String>{};
 
     paths.forEach((pathKey, pathItemRaw) {
       if (pathItemRaw is! Map) return;
@@ -122,6 +126,7 @@ final class OperationParser {
             additionalMethodServers,
             pathServers,
             documentSecurity,
+            baseNames,
           ),
         );
       }
@@ -141,8 +146,13 @@ final class OperationParser {
     Map<String, List<ServerObject>> additionalMethodServers,
     List<ServerObject> pathServers,
     List<SecurityRequirement> documentSecurity,
+    Set<String> baseNames,
   ) {
     final operationId = op['operationId'] as String?;
+    final naturalBase = operationBaseName(operationId, method, path);
+    // An empty base is left alone: the name registry reports it.
+    final baseName =
+        naturalBase.isEmpty ? naturalBase : uniqueName(naturalBase, baseNames);
     final summary = op['summary'] as String?;
     final description = op['description'] as String?;
     final tags = (op['tags'] as List? ?? []).cast<String>();
@@ -164,11 +174,7 @@ final class OperationParser {
         '$pointer/requestBody',
         'request body',
       );
-      requestBody = _parseRequestBody(
-        body,
-        bodyPointer,
-        '${operationBaseName(operationId, method, path)}Request',
-      );
+      requestBody = _parseRequestBody(body, bodyPointer, '${baseName}Request');
     }
 
     // Responses
@@ -185,8 +191,7 @@ final class OperationParser {
         response,
         statusCode.toString(),
         responsePointer,
-        '${operationBaseName(operationId, method, path)}'
-        '${responseSuffix(statusCode.toString())}',
+        '$baseName${responseSuffix(statusCode.toString())}',
       );
     });
 
@@ -205,6 +210,7 @@ final class OperationParser {
       additionalMethodSecurity: additionalMethodSecurity,
       additionalMethodServers: additionalMethodServers,
       servers: opServers.isNotEmpty ? opServers : pathServers,
+      baseName: baseName,
     );
   }
 

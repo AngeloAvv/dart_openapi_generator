@@ -1,5 +1,6 @@
 import 'package:meta/meta.dart';
 
+import '../parser/operation_naming.dart';
 import 'media_type.dart';
 import 'schema_object.dart';
 
@@ -117,6 +118,18 @@ final class OperationItem {
   final List<ServerObject> servers;
   final Map<String, List<ServerObject>> additionalMethodServers;
 
+  /// The unique base name of the operation's methods and inline schemas
+  /// (`<base>Request`, `<base>Response`); null until the parser allocates it.
+  final String? _baseName;
+
+  /// What the generated code names this operation's inline schemas after.
+  ///
+  /// Derived from the `operationId`, or the method and path. Operations whose
+  /// names convert alike (`$fetch` and `fetch`) get distinct ones: the parser
+  /// allocates them in document order, so every consumer reads this one name.
+  String get baseName =>
+      _baseName ?? operationBaseName(operationId, method, path);
+
   const OperationItem({
     required this.path,
     required this.method,
@@ -132,7 +145,8 @@ final class OperationItem {
     this.additionalMethodSecurity = const {},
     this.servers = const [],
     this.additionalMethodServers = const {},
-  });
+    String? baseName,
+  }) : _baseName = baseName;
 }
 
 /// An OpenAPI Parameter Object.

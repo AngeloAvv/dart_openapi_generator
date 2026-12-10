@@ -22,10 +22,12 @@ SpecDocument _doc(List<String> tags) => SpecDocument(
   securitySchemes: const {},
 );
 
+const client = 'ApiClient';
+
 void main() {
   group('ServiceNames (#47)', () {
     test('a tag keeps its natural names', () {
-      final names = ServiceNames.forDocument(_doc(['pet store']));
+      final names = ServiceNames.forDocument(_doc(['pet store']), client);
       expect(names.of('pet store'), (
         className: 'PetStoreApi',
         fileName: 'services/pet_store_api.dart',
@@ -34,13 +36,14 @@ void main() {
     });
 
     test('untagged operations belong to Default', () {
-      final names = ServiceNames.forDocument(_doc(['']));
+      final names = ServiceNames.forDocument(_doc(['']), client);
       expect(names.of('Default').className, 'DefaultApi');
     });
 
     test('tags that convert alike get a class, a file and a field each', () {
       final names = ServiceNames.forDocument(
         _doc([r'$foo', 'foo', 'pet.store', 'pet/store']),
+        client,
       );
       expect(names.of(r'$foo').className, 'FooApi');
       expect(names.of('foo').className, 'Foo2Api');
@@ -53,15 +56,31 @@ void main() {
     });
 
     test('a field never takes the name of an auth helper', () {
-      final names = ServiceNames.forDocument(_doc(['bearerAuth']));
+      final names = ServiceNames.forDocument(_doc(['bearerAuth']), client);
       expect(names.of('bearerAuth').fieldName, 'bearerAuth2');
+    });
+
+    test('a service never takes the name of the client', () {
+      final names = ServiceNames.forDocument(_doc([r'$foo', 'foo']), 'Foo2Api');
+      expect(names.of(r'$foo').className, 'FooApi');
+      expect(names.of('foo').className, 'Foo3Api');
+      expect(names.of('foo').fileName, 'services/foo3_api.dart');
+      expect(names.of('foo').fieldName, 'foo3');
+    });
+
+    test('a tag starting with a digit gets a valid class name', () {
+      final names = ServiceNames.forDocument(_doc([r'$2fa']), client);
+      expect(names.of(r'$2fa').className, 'N2faApi');
     });
 
     test('the same document always gets the same names', () {
       final tags = ['b', 'a_b', 'a-b', 'A B'];
       expect(
-        ServiceNames.forDocument(_doc(tags)).classNames,
-        ServiceNames.forDocument(_doc(tags.reversed.toList())).classNames,
+        ServiceNames.forDocument(_doc(tags), client).classNames,
+        ServiceNames.forDocument(
+          _doc(tags.reversed.toList()),
+          client,
+        ).classNames,
       );
     });
   });

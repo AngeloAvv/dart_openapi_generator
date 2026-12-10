@@ -28,7 +28,10 @@ final class AggregatorGenerator {
   /// Returns `{'api_client.dart': source}`.
   Map<String, String> generate(SpecDocument doc, GeneratorConfig config) {
     final tags = _collectSortedTags(doc);
-    final services = ServiceNames.forDocument(doc);
+    final services = ServiceNames.forDocument(
+      doc,
+      escapeKeyword(config.clientName),
+    );
     return {
       'api_client.dart': emitLibrary(
         _buildLibrary(doc, tags, services, config),

@@ -69,6 +69,8 @@ Future<Map<String, Object?>> runGeneratedDriver(
   String driver,
 ) async {
   final dir = await Directory.systemTemp.createTemp('generated_driver');
+  final port = ReceivePort();
+  final errors = ReceivePort();
   try {
     for (final MapEntry(:key, :value) in files.entries) {
       File(p.join(dir.path, 'generated', key))
@@ -79,8 +81,6 @@ Future<Map<String, Object?>> runGeneratedDriver(
       p.join(p.dirname(await fixturePath('')), 'e2e', 'driver', driver),
     ).copySync(p.join(dir.path, 'main.dart'));
 
-    final port = ReceivePort();
-    final errors = ReceivePort();
     await Isolate.spawnUri(
       main.uri,
       const [],
@@ -92,10 +92,10 @@ Future<Map<String, Object?>> runGeneratedDriver(
       port.first,
       errors.first.then((error) => throw StateError('Driver failed: $error')),
     ]);
-    port.close();
-    errors.close();
     return Map<String, Object?>.from(message as Map);
   } finally {
+    port.close();
+    errors.close();
     await dir.delete(recursive: true);
   }
 }

@@ -8,6 +8,10 @@ import 'keyword_escaper.dart';
 import 'name_converter.dart';
 import 'unique_names.dart';
 
+/// Core functions the generated model code calls unprefixed (`copyWith` and
+/// `==`): a field must not take their names and shadow them.
+const Set<String> kReservedMemberNames = {'identical'};
+
 /// Immutable registry mapping OpenAPI spec names to valid Dart identifiers.
 ///
 /// Built once by [buildNameRegistry] from a [SpecDocument]. Never mutated
@@ -113,7 +117,7 @@ NameRegistry buildNameRegistry(
           schema is AllOfSchema);
 
   for (final op in document.operations) {
-    final base = operationBaseName(op.operationId, op.method, op.path);
+    final base = op.baseName;
     if (base.isEmpty) {
       throw OpenApiParseException(
         'Could not derive a non-empty base name for operation '
@@ -250,7 +254,7 @@ NameRegistry buildNameRegistry(
     final propList = props.toList();
     final allocated = allocateUniqueNames([
       for (final prop in propList) toMemberIdentifier(prop),
-    ]);
+    ], reserved: kReservedMemberNames);
     fieldNames[owner] = {
       for (var i = 0; i < propList.length; i++) propList[i]: allocated[i],
     };

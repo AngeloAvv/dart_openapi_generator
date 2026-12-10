@@ -60,7 +60,7 @@ String? requestBodySchemaName(OperationItem op) {
       schema is OneOfSchema ||
       schema is AllOfSchema;
   if (!nameable) return null;
-  return '${operationBaseName(op.operationId, op.method, op.path)}Request';
+  return '${op.baseName}Request';
 }
 
 /// Spec names of the models sent as a `multipart/form-data` body by at least

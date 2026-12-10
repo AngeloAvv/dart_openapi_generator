@@ -35,8 +35,14 @@ final class ServiceNames {
 
   /// Allocates the names of the services of [document], in the alphabetical
   /// order of their tags.
-  factory ServiceNames.forDocument(SpecDocument document) {
-    final classes = <String>{};
+  ///
+  /// [clientClassName] is the (escaped) class name of the client that holds
+  /// the services: no service may take it.
+  factory ServiceNames.forDocument(
+    SpecDocument document,
+    String clientClassName,
+  ) {
+    final classes = <String>{clientClassName};
     final files = <String>{};
     final fields = <String>{
       ...kClientMemberNames,
@@ -46,7 +52,7 @@ final class ServiceNames {
     };
     final byTag = <String, ServiceName>{};
     for (final tag in tagsOf(document).toList()..sort()) {
-      final pascal = toPascalCase(tag);
+      final pascal = toClassIdentifier(tag);
       final snake = tagToSnake(tag);
       final member = toMemberIdentifier(tag);
       var n = 1;

@@ -9,6 +9,7 @@ import '../model/spec_document.dart';
 import '../unknown_discriminator.dart';
 import '../layout/model_layout.dart';
 import '../layout/one_of_plan.dart';
+import '../name_registry/keyword_escaper.dart';
 import '../name_registry/name_converter.dart';
 import '../name_registry/name_registry.dart';
 import '../name_registry/service_names.dart';
@@ -68,7 +69,10 @@ final class OpenApiBuilder implements Builder {
     // stay clear of them, as all are exported from the same barrel.
     final reservedNames = {
       config.clientName,
-      ...ServiceNames.forDocument(parseResult.document).classNames,
+      ...ServiceNames.forDocument(
+        parseResult.document,
+        escapeKeyword(config.clientName),
+      ).classNames,
     };
     final oneOfPlan = OneOfPlan.build(
       parseResult.document,
@@ -97,6 +101,7 @@ final class OpenApiBuilder implements Builder {
       layout,
       onWarning: onWarning,
       dateTimeConverter: config.dateTimeConverter,
+      clientClassName: escapeKeyword(config.clientName),
     ).generate(parseResult.document);
     final aggregatorFiles = AggregatorGenerator(
       onWarning: onWarning,

@@ -39,6 +39,9 @@ final class ServiceGenerator {
   /// matching the `toJson()` of the models.
   final DateTimeConverter _dateTimeConverter;
 
+  /// The (escaped) class name of the client: no service may take it.
+  final String _clientClassName;
+
   static const _getLikeMethods = {'get', 'head', 'options'};
   static const _deleteLikeMethods = {'delete'};
   static const _namedDioMethods = {
@@ -59,7 +62,9 @@ final class ServiceGenerator {
     this._layout, {
     this.onWarning,
     DateTimeConverter dateTimeConverter = DateTimeConverter.iso8601,
-  }) : _dateTimeConverter = dateTimeConverter;
+    String clientClassName = 'ApiClient',
+  }) : _dateTimeConverter = dateTimeConverter,
+       _clientClassName = clientClassName;
 
   /// Generates one Dart source file per tag in [document].
   ///
@@ -88,7 +93,7 @@ final class ServiceGenerator {
     // as text or bytes.
     final untypedPrimary = <String>[];
 
-    final services = ServiceNames.forDocument(document);
+    final services = ServiceNames.forDocument(document, _clientClassName);
     final result = <String, String>{};
     for (final tag in sortedTags) {
       final ops = tagGroups[tag]!;
@@ -1861,8 +1866,7 @@ final class ServiceGenerator {
   // ---------------------------------------------------------------------------
 
   /// Derives the PascalCase base name for an operation.
-  String _methodBaseName(OperationItem op) =>
-      operationBaseName(op.operationId, op.method, op.path);
+  String _methodBaseName(OperationItem op) => op.baseName;
 
   /// Names the generated code gives to the parameters it declares itself and
   /// to its locals: a spec parameter must not take any of them.
@@ -1881,6 +1885,10 @@ final class ServiceGenerator {
     'formData',
     'formFields',
     'item',
+    // Top-level functions the generated code calls unprefixed.
+    'jsonEncode',
+    'jsonDecode',
+    'identical',
   };
 
   /// The Dart name of each parameter of [op] that the method takes (path,

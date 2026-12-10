@@ -93,4 +93,17 @@ void main() {
     expect(dioResults['client'], 'dio_');
     expect(generated.files['api_client.dart'], contains('as dio__'));
   });
+
+  test('a client named like a suffixed service keeps its name', () async {
+    final generated = await generateFixture(
+      'colliding_names.yaml',
+      clientName: 'Foo2Api',
+    );
+    final named = await runGeneratedDriver(
+      generated.files,
+      'named_client_driver.dart',
+    );
+    expect(named['client'], 'Foo2Api');
+    expect(named['services'], ['FooApi', 'Foo3Api']);
+  });
 }

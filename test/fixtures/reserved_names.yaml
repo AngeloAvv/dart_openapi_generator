@@ -1,0 +1,77 @@
+openapi: 3.0.3
+info: {title: Reserved names, version: "1"}
+servers:
+  - url: https://api.example.com
+paths:
+  /upload:
+    post:
+      tags: [files]
+      operationId: upload
+      parameters:
+        - {name: json.Encode, in: query, schema: {type: string}}
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                meta:
+                  type: object
+                  properties: {title: {type: string}}
+      responses:
+        '204': {description: ok}
+  /fetch/a:
+    get:
+      tags: [files]
+      operationId: $fetch
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: {a: {type: string}}
+  /fetch/b:
+    get:
+      tags: [files]
+      operationId: fetch
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: {b: {type: string}}
+  /a:
+    post:
+      tags: [files]
+      operationId: '@@@'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties: {first: {type: string}}
+      responses:
+        '204': {description: ok}
+  /other:
+    post:
+      tags: [files]
+      operationId: postA
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties: {second: {type: string}}
+      responses:
+        '204': {description: ok}
+components:
+  schemas:
+    Doc:
+      type: object
+      properties:
+        '@identical': {type: string}
+        name: {type: string}
