@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`oauth2` and `openIdConnect` security schemes generate an `oauth2Auth` helper.** They only produced an "unsupported auth scheme" warning. `ApiClient.oauth2Auth(Future<String> Function(List<String> scopes) tokenProvider, {String scheme})` returns an interceptor that adds `Authorization: Bearer <token>` with a token obtained asynchronously (so it can be refreshed), on the operations that require the scheme, like the other helpers. The provider receives the scopes the operation requires; if it throws, the request fails with a `DioException` carrying the error. Login flows are not generated. `mutualTLS` still generates nothing (the build warning stays); the docs now explain how to configure the client certificate on the `Dio` HTTP client adapter. ([#63](https://github.com/AngeloAvv/dart_openapi_generator/issues/63))
 - **The validation keywords of a property are rendered as a doc comment on its generated field.** `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `multipleOf`, `minLength`, `maxLength`, `pattern`, `minItems`, `maxItems`, `uniqueItems`, `minProperties` and `maxProperties` now produce a line such as `/// Constraints: minimum 0, maximum 100.` above the field. Documentation only: nothing is enforced, and a field whose schema declares none of them generates exactly as before. ([#68](https://github.com/AngeloAvv/dart_openapi_generator/issues/68))
 
 ### Changed (breaking)

@@ -140,6 +140,59 @@ HTTP Basic auth transmits credentials on every request. Always use HTTPS and con
 secure scheme (Bearer, OAuth) for production APIs.
 </Warning>
 
+### OAuth 2.0 and OpenID Connect
+
+Emitted when the spec declares `type: oauth2` or `type: openIdConnect` (a single `oauth2Auth`
+serves both; its `scheme` defaults to the first of them in the spec). The factory takes an
+asynchronous token provider and sets `Authorization: Bearer <token>` on the requests that require
+the scheme. Getting the token (login, authorization code, refresh) is not generated: the
+provider is yours.
+
+The provider is called for every request that requires the scheme, so it can hand out a cached
+token and refresh it when it expires. It receives the scopes the operation requires, the union
+of the scopes of every `security` requirement that names the scheme:
+
+```dart
+ExampleApiClient(
+  interceptors: [
+    ExampleApiClient.oauth2Auth((scopes) => tokenStore.accessToken(scopes)),
+  ],
+);
+```
+
+If the provider throws, the request is not sent and fails with a `DioException` whose `error` is
+what the provider threw. Operations with `security: []`, or that do not name the scheme, never
+call the provider. Pass `scheme:` to serve a second OAuth2 or OpenID Connect scheme with its own
+provider.
+
+### Mutual TLS
+
+`type: mutualTLS` has no factory: the client certificate is part of the TLS handshake, not of the
+request. A warning is logged at build time. Configure the certificate on the HTTP client of the
+`Dio` you inject:
+
+```dart
+import 'dart:io';
+
+import 'package:dio/dio.dart';
+import 'package:dio/io.dart';
+
+final dio = Dio(BaseOptions(baseUrl: 'https://api.example.com'));
+dio.httpClientAdapter = IOHttpClientAdapter(
+  createHttpClient: () {
+    final context = SecurityContext()
+      ..useCertificateChain('client.crt')
+      ..usePrivateKey('client.key');
+    return HttpClient(context: context);
+  },
+);
+
+final client = ExampleApiClient(dio: dio);
+```
+
+This works on the Dart VM and Flutter mobile/desktop. Browsers do not let code pick a client
+certificate, so on Flutter web it is up to the browser.
+
 ---
 
 ## date_time_converter
@@ -383,6 +436,8 @@ Every generated multipart method states this in its dartdoc.
 | `type: http, scheme: basic` | `basicAuth(String username, String password)` |
 | `type: apiKey, in: header` | `apiKeyAuth(String apiKey, {String headerName})` |
 | `type: apiKey, in: query` | `apiKeyQueryAuth(String apiKey, {String paramName})` |
+| `type: oauth2` or `type: openIdConnect` | `oauth2Auth(Future<String> Function(List<String> scopes) tokenProvider, {String scheme})` |
+| `type: mutualTLS` | No factory; configure the HTTP client, see [Mutual TLS](#mutual-tls) |
 | Any other type/scheme | No factory; a warning is logged |
 
 ### Keywords that are not enforced
