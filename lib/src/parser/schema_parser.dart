@@ -346,7 +346,16 @@ final class SchemaParser {
             (hasNullBranch || variants.any((v) => v.isNullable)));
 
     if (variants.isEmpty) {
-      // anyOf: [{type: null}] — only null is valid.
+      // anyOf: [{type: null}] — only null is valid, unless a `type` beside the
+      // anyOf rules null out too, and then nothing is.
+      if (!isNullable) {
+        throw OpenApiParseException(
+          '"anyOf" only allows null, which the "type" beside it excludes: no '
+          'value is valid.',
+          jsonPointer: pointer,
+          sourceSpan: _sourceMap.spanAt(pointer),
+        );
+      }
       return NullSchema(name: name, description: raw['description'] as String?);
     }
 
@@ -374,11 +383,20 @@ final class SchemaParser {
   List<SchemaObject> _parseBranches(List<dynamic> branches, String pointer) {
     return [
       for (var i = 0; i < branches.length; i++)
-        parseWithName(
-          Map<String, dynamic>.from(branches[i] as Map),
-          '$pointer/$i',
-          null,
-        ),
+        switch (branches[i]) {
+          final Map<dynamic, dynamic> branch => parseWithName(
+            Map<String, dynamic>.from(branch),
+            '$pointer/$i',
+            null,
+          ),
+          final branch =>
+            throw OpenApiParseException(
+              'A branch must be a schema object, not ${branch is bool ? 'the '
+                      'boolean schema `$branch`' : '`$branch`'}.',
+              jsonPointer: '$pointer/$i',
+              sourceSpan: _sourceMap.spanAt('$pointer/$i'),
+            ),
+        },
     ];
   }
 
@@ -414,6 +432,9 @@ final class SchemaParser {
         variants.single,
         raw['description'] as String?,
         isNullable,
+        // An anyOf has already weighed its branch against the `type` beside
+        // it (see [_parseAnyOf]); a oneOf keeps a nullable branch nullable.
+        exact: keyword == 'anyOf',
       );
     }
 
@@ -429,10 +450,14 @@ final class SchemaParser {
         name: name,
         description: raw['description'] as String?,
         primitiveType: numericPrimitiveType,
+        // An anyOf has already weighed its branches against the `type` beside
+        // it (see [_parseAnyOf]).
         isNullable:
-            isNullable ||
-            nonNull.length != variants.length ||
-            nonNull.any((v) => v.isNullable),
+            keyword == 'anyOf'
+                ? isNullable
+                : isNullable ||
+                    nonNull.length != variants.length ||
+                    nonNull.any((v) => v.isNullable),
       );
     }
 
@@ -530,12 +555,14 @@ final class SchemaParser {
   /// way as the OpenAPI 3.0 idiom `{allOf: [{$ref}], nullable: true}` (see
   /// [_parseAllOf]), and [description] is dropped in favor of the component's
   /// own. An inline [branch] is rebuilt with the [description] (unless it
-  /// declares one of its own) and nullability.
+  /// declares one of its own) and nullability: [nullable] when [exact],
+  /// otherwise nullable when either the union or [branch] is.
   SchemaObject _collapseBranch(
     SchemaObject branch,
     String? description,
-    bool nullable,
-  ) {
+    bool nullable, {
+    bool exact = false,
+  }) {
     if (branch.name != null) {
       if (!nullable || branch.isNullable) return branch;
       return AllOfSchema(
@@ -548,7 +575,7 @@ final class SchemaParser {
     return _rebuild(
       branch,
       description: branch.description ?? description,
-      isNullable: branch.isNullable || nullable,
+      isNullable: exact ? nullable : branch.isNullable || nullable,
     );
   }
 

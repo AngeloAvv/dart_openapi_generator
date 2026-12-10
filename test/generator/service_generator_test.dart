@@ -1753,7 +1753,10 @@ void main() {
       'services/score_api.dart',
     );
 
-    test('a num typedef body is sent as is, without toJson', () {
+    // Dio only sends a Map, a List<Map> or a String as JSON: anything else
+    // goes out through toString(), and a String unquoted. So a scalar body is
+    // JSON-encoded by the generated code.
+    test('a num typedef body is JSON-encoded, without toJson', () {
       final src = postSource(
         const PrimitiveSchema(
           name: 'Score',
@@ -1761,17 +1764,65 @@ void main() {
         ),
       );
       expect(src, contains('num body'));
-      expect(src, contains('data: body,'));
+      expect(src, contains('data: jsonEncode(body),'));
+      expect(src, contains("import 'dart:convert';"));
       expect(src, isNot(contains('toJson')));
+      expect(src, isNot(contains('score.dart')));
     });
 
-    test('a date-time body is sent as ISO-8601', () {
+    test('a string body is JSON-encoded, so it is sent quoted', () {
+      final src = postSource(const PrimitiveSchema(primitiveType: 'string'));
+      expect(src, contains('String body'));
+      expect(src, contains('data: jsonEncode(body),'));
+    });
+
+    test('an optional date-time body is sent as ISO-8601 when given', () {
       final src = postSource(
         const PrimitiveSchema(primitiveType: 'string', format: 'date-time'),
         required: false,
       );
       expect(src, contains('DateTime? body'));
-      expect(src, contains('data: body?.toIso8601String(),'));
+      expect(
+        src,
+        contains(
+          'data: body == null ? null : jsonEncode(body.toIso8601String()),',
+        ),
+      );
+    });
+
+    test('a required nullable body takes null and sends a JSON null', () {
+      final src = postSource(
+        const PrimitiveSchema(primitiveType: 'integer', isNullable: true),
+      );
+      expect(src, contains('int? body'));
+      expect(src, contains('data: jsonEncode(body),'));
+    });
+
+    test('a list of nullable scalars is typed with its items', () {
+      final src = postSource(
+        const ArraySchema(
+          items: PrimitiveSchema(primitiveType: 'string', isNullable: true),
+        ),
+      );
+      expect(src, contains('List<String?> body'));
+      expect(src, contains('data: jsonEncode(body),'));
+    });
+
+    test('a list of date-times is sent as their wire values', () {
+      final src = postSource(
+        const ArraySchema(
+          items: PrimitiveSchema(
+            primitiveType: 'string',
+            format: 'date-time',
+            isNullable: true,
+          ),
+        ),
+      );
+      expect(src, contains('List<DateTime?> body'));
+      expect(
+        src,
+        contains('jsonEncode(body.map((e) => e?.toIso8601String()).toList())'),
+      );
     });
   });
 

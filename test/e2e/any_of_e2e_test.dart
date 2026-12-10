@@ -199,4 +199,26 @@ void main() {
     expect(results['postedScore'], '2.5');
     expect(results['labelList'], ['a', null]);
   });
+
+  test('scalar bodies are sent as JSON with a JSON content type', () {
+    expect(results['sentBodies'], {
+      'POST /scores/top': ['application/json', '2.5'],
+      'POST /notes/text': ['application/json', r'"say \"hi\""'],
+      'POST /counts/maybe': ['application/json', 'null'],
+      'POST /labels/bulk': ['application/json', '["a",null]'],
+      'POST /flags': ['application/json', 'true'],
+    });
+  });
+
+  test('an alias of an alias of a primitive is that primitive', () {
+    expect(results['currentName'], 'ada');
+    expect(results['names'], [
+      'ada',
+      ['bob'],
+      {
+        'current': 'ada',
+        'past': ['bob'],
+      },
+    ]);
+  });
 }

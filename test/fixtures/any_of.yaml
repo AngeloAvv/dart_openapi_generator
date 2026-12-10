@@ -168,6 +168,81 @@ paths:
                   anyOf:
                     - type: string
                     - type: "null"
+  /notes/text:
+    post:
+      operationId: postNoteText
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: string
+      responses:
+        "204":
+          description: Stored
+  /counts/maybe:
+    post:
+      operationId: postMaybeCount
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              anyOf:
+                - type: integer
+                - type: "null"
+      responses:
+        "204":
+          description: Stored
+  /labels/bulk:
+    post:
+      operationId: postLabels
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                anyOf:
+                  - type: string
+                  - type: "null"
+      responses:
+        "204":
+          description: Stored
+  /flags:
+    post:
+      operationId: postFlag
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: boolean
+      responses:
+        "204":
+          description: Stored
+  /names/current:
+    get:
+      operationId: getCurrentName
+      responses:
+        "200":
+          description: An alias of an alias of a string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NameAlias2"
+  /nothing:
+    get:
+      operationId: getNothing
+      responses:
+        "200":
+          description: Always null
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: "null"
 components:
   schemas:
     MaybeDevice:
@@ -320,6 +395,23 @@ components:
           properties:
             level:
               type: integer
+    Name:
+      type: string
+    NameAlias:
+      allOf:
+        - $ref: "#/components/schemas/Name"
+    NameAlias2:
+      allOf:
+        - $ref: "#/components/schemas/NameAlias"
+    Names:
+      type: object
+      properties:
+        current:
+          $ref: "#/components/schemas/NameAlias2"
+        past:
+          type: array
+          items:
+            $ref: "#/components/schemas/NameAlias2"
     Stamps:
       type: object
       additionalProperties:

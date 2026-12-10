@@ -925,6 +925,75 @@ void main() {
         );
       });
 
+      test('anyOf [null] beside a type that excludes null → throws', () {
+        expect(
+          () => _makeParser().parse({
+            'type': 'string',
+            'anyOf': [
+              {'type': 'null'},
+            ],
+          }, '#'),
+          throwsA(
+            isA<OpenApiParseException>()
+                .having((e) => e.jsonPointer, 'jsonPointer', '#')
+                .having((e) => e.message, 'message', contains('no value')),
+          ),
+        );
+      });
+
+      test('a boolean branch → error at the branch, for anyOf and oneOf', () {
+        for (final keyword in ['anyOf', 'oneOf']) {
+          expect(
+            () => _makeParser().parse({
+              keyword: [
+                {'type': 'string'},
+                true,
+              ],
+            }, '#'),
+            throwsA(
+              isA<OpenApiParseException>()
+                  .having((e) => e.jsonPointer, 'jsonPointer', '#/$keyword/1')
+                  .having((e) => e.message, 'message', contains('`true`')),
+            ),
+          );
+        }
+      });
+
+      test('a type that excludes null keeps a collapsed branch non-null', () {
+        final result = _makeParser().parse({
+          'type': 'string',
+          'anyOf': [
+            {
+              'type': ['string', 'null'],
+            },
+            {'type': 'null'},
+          ],
+        }, '#');
+        expect(result, isA<PrimitiveSchema>());
+        expect(result.isNullable, isFalse);
+      });
+
+      test('a type that excludes null keeps a num non-null', () {
+        final result = _makeParser().parse({
+          'type': ['integer', 'number'],
+          'anyOf': [
+            {
+              'type': ['integer', 'null'],
+            },
+            {'type': 'number'},
+          ],
+        }, '#');
+        expect(
+          result,
+          isA<PrimitiveSchema>().having(
+            (s) => s.primitiveType,
+            'primitiveType',
+            numericPrimitiveType,
+          ),
+        );
+        expect(result.isNullable, isFalse);
+      });
+
       test('empty anyOf → throws', () {
         expect(
           () => _makeParser().parse({'anyOf': []}, '#'),
