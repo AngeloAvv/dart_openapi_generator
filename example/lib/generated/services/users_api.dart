@@ -444,7 +444,7 @@ class UsersApi {
       options: Options(
         method: 'QUERY',
         headers: headers,
-        extra: extra,
+        extra: {'security': const <Map<String, List<String>>>[], ...?extra},
         validateStatus: validateStatus,
       ),
       cancelToken: cancelToken,

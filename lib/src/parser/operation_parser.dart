@@ -79,10 +79,15 @@ final class OperationParser {
       // 3.2: additionalOperations (any string key not in the standard method set
       // and not a PathItem metadata key)
       final additionalMethods = <String>[];
+      final additionalMethodSecurity = <String, List<SecurityRequirement>>{};
       if (specVersion.startsWith('3.2')) {
         for (final key in pathItem.keys) {
           if (!_kPathItemMetadataKeys.contains(key)) {
             additionalMethods.add(key.toString());
+            final raw = pathItem[key];
+            additionalMethodSecurity[key.toString()] =
+                (raw is Map ? parseSecurity(raw['security']) : null) ??
+                documentSecurity;
           }
         }
       }
@@ -104,6 +109,7 @@ final class OperationParser {
             opPointer,
             pathLevelParams,
             additionalMethods,
+            additionalMethodSecurity,
             documentSecurity,
           ),
         );
@@ -120,6 +126,7 @@ final class OperationParser {
     String pointer,
     List<ParameterObject> pathLevelParams,
     List<String> additionalMethods,
+    Map<String, List<SecurityRequirement>> additionalMethodSecurity,
     List<SecurityRequirement> documentSecurity,
   ) {
     final operationId = op['operationId'] as String?;
@@ -181,6 +188,7 @@ final class OperationParser {
       responses: responses,
       security: security,
       additionalMethods: additionalMethods,
+      additionalMethodSecurity: additionalMethodSecurity,
     );
   }
 

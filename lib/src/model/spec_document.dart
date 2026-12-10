@@ -50,6 +50,8 @@ final class SpecDocument {
 ///   with no schemes (`{}`) makes the security optional.
 /// [additionalMethods] captures 3.2 `additionalOperations` extra verb strings for
 ///   this path item (stored as-is; empty for 3.0/3.1 specs).
+/// [additionalMethodSecurity] maps each of [additionalMethods] to the effective
+///   security of that operation (its own `security`, else the document's).
 @immutable
 final class OperationItem {
   final String path;
@@ -63,6 +65,7 @@ final class OperationItem {
   final Map<String, ResponseObject> responses;
   final List<SecurityRequirement> security;
   final List<String> additionalMethods;
+  final Map<String, List<SecurityRequirement>> additionalMethodSecurity;
 
   const OperationItem({
     required this.path,
@@ -76,6 +79,7 @@ final class OperationItem {
     required this.responses,
     required this.security,
     required this.additionalMethods,
+    this.additionalMethodSecurity = const {},
   });
 }
 

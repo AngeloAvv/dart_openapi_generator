@@ -609,7 +609,9 @@ final class ServiceGenerator {
                       'options': refer('Options').call([], {
                         'method': literalString(verb.toUpperCase()),
                         'headers': refer('headers'),
-                        'extra': refer('extra'),
+                        'extra': _buildExtraExpr(
+                          op.additionalMethodSecurity[verb] ?? const [],
+                        ),
                         'validateStatus': refer('validateStatus'),
                       }),
                       'cancelToken': refer('cancelToken'),

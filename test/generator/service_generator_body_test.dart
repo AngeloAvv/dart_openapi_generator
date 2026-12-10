@@ -927,12 +927,12 @@ void main() {
     test('scheme names and scopes are escaped', () {
       final source = method(const [
         SecurityRequirement({
-          r'o$auth': [r'read$items'],
+          r'o$auth': [r'read$items', 'admin\rviewer'],
         }),
       ]);
       expect(
         source.replaceAll(RegExp(r'\s+'), ''),
-        contains(r"{'o\$auth':<String>['read\$items']}"),
+        contains(r"{'o\$auth':<String>['read\$items','admin\rviewer']}"),
       );
     });
   });

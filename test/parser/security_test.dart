@@ -100,5 +100,45 @@ void main() {
       expect(security, hasLength(1));
       expect(security.single.schemes.keys, ['a', 'b']);
     });
+
+    test('a 3.2 additional operation has its own security', () {
+      final document = const OpenApiParser().parse({
+        'openapi': '3.2.0',
+        'info': {'title': 'Test', 'version': '1.0.0'},
+        'security': [
+          {'doc': []},
+        ],
+        'paths': {
+          '/things': {
+            'get': {
+              'operationId': 'getThings',
+              'responses': {
+                '204': {'description': 'ok'},
+              },
+            },
+            'QUERY': {
+              'security': [
+                {'own': []},
+              ],
+              'responses': {
+                '204': {'description': 'ok'},
+              },
+            },
+            'PURGE': {
+              'responses': {
+                '204': {'description': 'ok'},
+              },
+            },
+          },
+        },
+      }, const SourceMap({}));
+      final op = document.operations.single;
+      expect(op.additionalMethodSecurity['QUERY']!.single.schemes.keys, [
+        'own',
+      ]);
+      expect(op.additionalMethodSecurity['PURGE']!.single.schemes.keys, [
+        'doc',
+      ]);
+    });
   });
 }
