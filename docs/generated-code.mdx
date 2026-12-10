@@ -649,10 +649,10 @@ Auth factories are generated based on `securitySchemes` in the spec:
 
 | Scheme type | Factory method |
 |-------------|----------------|
-| `type: http, scheme: bearer` | `static Interceptor bearerAuth(String token)` |
-| `type: http, scheme: basic` | `static Interceptor basicAuth(String username, String password)` |
-| `type: apiKey, in: header` | `static Interceptor apiKeyAuth(String apiKey, {String headerName})` |
-| `type: apiKey, in: query` | `static Interceptor apiKeyQueryAuth(String apiKey, {String paramName})` |
+| `type: http, scheme: bearer` | `static Interceptor bearerAuth(String token, {String scheme})` |
+| `type: http, scheme: basic` | `static Interceptor basicAuth(String username, String password, {String scheme})` |
+| `type: apiKey, in: header` | `static Interceptor apiKeyAuth(String apiKey, {String headerName, String scheme})` |
+| `type: apiKey, in: query` | `static Interceptor apiKeyQueryAuth(String apiKey, {String paramName, String scheme})` |
 
 See [Advanced — Authentication](/advanced#authentication) for usage examples of each factory.
 

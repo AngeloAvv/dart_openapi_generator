@@ -186,19 +186,28 @@ if (interceptors != null) {
     final emitted = <String>{};
     for (final scheme in doc.securitySchemes.values) {
       if (scheme.type == 'http' && scheme.scheme?.toLowerCase() == 'bearer') {
-        if (emitted.add('bearer')) methods.add(_buildBearerMethod());
+        if (emitted.add('bearer')) {
+          methods.add(_buildBearerMethod(scheme.name));
+        }
       } else if (scheme.type == 'http' &&
           scheme.scheme?.toLowerCase() == 'basic') {
-        if (emitted.add('basic')) methods.add(_buildBasicAuthMethod());
+        if (emitted.add('basic')) {
+          methods.add(_buildBasicAuthMethod(scheme.name));
+        }
       } else if (scheme.type == 'apiKey' && scheme.location == 'header') {
         if (emitted.add('apiKeyHeader')) {
           methods.add(
-            _buildApiKeyHeaderMethod(scheme.paramName ?? 'X-Api-Key'),
+            _buildApiKeyHeaderMethod(
+              scheme.name,
+              scheme.paramName ?? 'X-Api-Key',
+            ),
           );
         }
       } else if (scheme.type == 'apiKey' && scheme.location == 'query') {
         if (emitted.add('apiKeyQuery')) {
-          methods.add(_buildApiKeyQueryMethod(scheme.paramName ?? 'api_key'));
+          methods.add(
+            _buildApiKeyQueryMethod(scheme.name, scheme.paramName ?? 'api_key'),
+          );
         }
       } else {
         onWarning?.call(
@@ -208,12 +217,44 @@ if (interceptors != null) {
         );
       }
     }
+    if (methods.isNotEmpty) methods.add(_buildRequiresMethod());
     return methods;
   }
 
-  Method _buildBearerMethod() => Method((m) {
+  /// The check every auth interceptor makes: does the operation being sent
+  /// require [scheme]? The requirements are the `security` entry of the
+  /// request's `extra`, written by the service of the operation. A request
+  /// that carries none (public operation, or not sent by a generated service)
+  /// gets no credentials.
+  Method _buildRequiresMethod() => Method((m) {
     m.docs.add(
-      '/// Returns an [Interceptor] that adds a Bearer token to every request.',
+      '/// Whether the operation behind [options] requires the security scheme '
+      '[scheme].',
+    );
+    m.static = true;
+    m.name = '_requires';
+    m.returns = refer('bool');
+    m.requiredParameters.addAll([
+      Parameter((p) {
+        p.name = 'options';
+        p.type = refer('RequestOptions');
+      }),
+      Parameter((p) {
+        p.name = 'scheme';
+        p.type = refer('String');
+      }),
+    ]);
+    m.body = Code(r'''final security = options.extra['security'];
+    return security is List &&
+        security.any(
+          (requirement) => requirement is Map && requirement.containsKey(scheme),
+        );''');
+  });
+
+  Method _buildBearerMethod(String schemeName) => Method((m) {
+    m.docs.add(
+      '/// Returns an [Interceptor] that adds a Bearer token to the requests of the\n'
+      '/// operations that require the security scheme [scheme].',
     );
     m.static = true;
     m.lambda = true;
@@ -225,17 +266,24 @@ if (interceptors != null) {
         p.type = refer('String');
       }),
     );
+    m.optionalParameters.add(_schemeParameter(schemeName));
     m.body = Code(r"""InterceptorsWrapper(
     onRequest: (RequestOptions options, RequestInterceptorHandler handler) {
-      options.headers['Authorization'] = 'Bearer $token';
+      if (_requires(options, scheme)) {
+        options.headers['Authorization'] = 'Bearer $token';
+      }
       handler.next(options);
     },
   )""");
   });
 
-  Method _buildApiKeyHeaderMethod(String defaultHeaderName) => Method((m) {
+  Method _buildApiKeyHeaderMethod(
+    String schemeName,
+    String defaultHeaderName,
+  ) => Method((m) {
     m.docs.add(
-      '/// Returns an [Interceptor] that adds an API key header to every request.',
+      '/// Returns an [Interceptor] that adds an API key header to the requests of\n'
+      '/// the operations that require the security scheme [scheme].',
     );
     m.static = true;
     m.lambda = true;
@@ -255,17 +303,24 @@ if (interceptors != null) {
         p.defaultTo = Code("'$defaultHeaderName'");
       }),
     );
+    m.optionalParameters.add(_schemeParameter(schemeName));
     m.body = Code(r"""InterceptorsWrapper(
     onRequest: (RequestOptions options, RequestInterceptorHandler handler) {
-      options.headers[headerName] = apiKey;
+      if (_requires(options, scheme)) {
+        options.headers[headerName] = apiKey;
+      }
       handler.next(options);
     },
   )""");
   });
 
-  Method _buildApiKeyQueryMethod(String defaultParamName) => Method((m) {
+  Method _buildApiKeyQueryMethod(
+    String schemeName,
+    String defaultParamName,
+  ) => Method((m) {
     m.docs.add(
-      '/// Returns an [Interceptor] that adds an API key query parameter to every request.',
+      '/// Returns an [Interceptor] that adds an API key query parameter to the\n'
+      '/// requests of the operations that require the security scheme [scheme].',
     );
     m.static = true;
     m.lambda = true;
@@ -285,17 +340,21 @@ if (interceptors != null) {
         p.defaultTo = Code("'$defaultParamName'");
       }),
     );
+    m.optionalParameters.add(_schemeParameter(schemeName));
     m.body = Code(r"""InterceptorsWrapper(
     onRequest: (RequestOptions options, RequestInterceptorHandler handler) {
-      options.queryParameters[paramName] = apiKey;
+      if (_requires(options, scheme)) {
+        options.queryParameters[paramName] = apiKey;
+      }
       handler.next(options);
     },
   )""");
   });
 
-  Method _buildBasicAuthMethod() => Method((m) {
+  Method _buildBasicAuthMethod(String schemeName) => Method((m) {
     m.docs.add(
-      '/// Returns an [Interceptor] that adds HTTP Basic auth to every request.',
+      '/// Returns an [Interceptor] that adds HTTP Basic auth to the requests of the\n'
+      '/// operations that require the security scheme [scheme].',
     );
     m.static = true;
     m.lambda = true;
@@ -311,12 +370,24 @@ if (interceptors != null) {
         p.type = refer('String');
       }),
     ]);
+    m.optionalParameters.add(_schemeParameter(schemeName));
     m.body = Code(r"""InterceptorsWrapper(
     onRequest: (RequestOptions options, RequestInterceptorHandler handler) {
-      final credentials = base64.encode(utf8.encode('$username:$password'));
-      options.headers['Authorization'] = 'Basic $credentials';
+      if (_requires(options, scheme)) {
+        final credentials = base64.encode(utf8.encode('$username:$password'));
+        options.headers['Authorization'] = 'Basic $credentials';
+      }
       handler.next(options);
     },
   )""");
+  });
+
+  /// The `scheme` parameter every helper takes: the name of the security
+  /// scheme it serves, defaulting to the one declared in the spec.
+  Parameter _schemeParameter(String schemeName) => Parameter((p) {
+    p.name = 'scheme';
+    p.type = refer('String');
+    p.named = true;
+    p.defaultTo = literalString(schemeName).code;
   });
 }

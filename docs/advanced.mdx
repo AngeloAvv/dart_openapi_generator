@@ -14,10 +14,39 @@ The generator reads `securitySchemes` from your OpenAPI spec and emits static fa
 on the aggregator class — one factory per scheme type found. Pass the factory's return value
 via the `interceptors:` constructor parameter.
 
+### Which requests carry credentials
+
+The factories do not add credentials to every request. Each generated method writes the
+security requirements of its operation to `Options.extra['security']`, and an interceptor only
+adds credentials when the operation requires its scheme:
+
+- The operation's own `security` wins; without one, the document-level `security` applies.
+- `security: []` marks the operation as public: it is sent without credentials, whatever
+  interceptors are installed.
+- Alternative requirements (`[{a: []}, {b: []}]`) and optional security (`[{}, {a: []}]`) both
+  send the credentials of every scheme named in any alternative, for the interceptors you
+  installed. Install only the ones you can satisfy.
+- A requirement combining schemes (`{a: [], b: []}`) sends all of them.
+- A scheme declared in `components/securitySchemes` but never listed in a `security` field sends
+  nothing.
+
+Each factory takes a named `scheme` parameter, the name of the security scheme it serves
+(defaulting to the name of the first scheme of its kind in the spec; the generated factories
+below come from a spec whose schemes are named `bearer`, `apiKey` and so on). Pass it when a spec
+declares several schemes of the same kind. It must match a scheme name exactly, otherwise the
+interceptor sends no credentials:
+
+```dart
+ExampleApiClient.bearerAuth(partnerToken, scheme: 'partnerBearer'),
+```
+
+The `extra` you pass to a method is merged over the generated one, so it can override
+`security` for a single call.
+
 ### Bearer Token
 
 Emitted when the spec declares `type: http, scheme: bearer`. The factory returns a Dio
-`Interceptor` that sets `Authorization: Bearer <token>` on every request.
+`Interceptor` that sets `Authorization: Bearer <token>` on the requests that require the scheme.
 
 ```dart
 final client = ExampleApiClient(
@@ -30,9 +59,12 @@ final client = ExampleApiClient(
 Generated factory:
 
 ```dart
-static Interceptor bearerAuth(String token) => InterceptorsWrapper(
+static Interceptor bearerAuth(String token, {String scheme = 'bearer'}) =>
+    InterceptorsWrapper(
       onRequest: (RequestOptions options, RequestInterceptorHandler handler) {
-        options.headers['Authorization'] = 'Bearer $token';
+        if (_requires(options, scheme)) {
+          options.headers['Authorization'] = 'Bearer $token';
+        }
         handler.next(options);
       },
     );
@@ -60,10 +92,12 @@ Generated factory:
 
 ```dart
 static Interceptor apiKeyAuth(String apiKey,
-        {String headerName = 'X-Api-Key'}) =>
+        {String headerName = 'X-Api-Key', String scheme = 'apiKey'}) =>
     InterceptorsWrapper(
       onRequest: (RequestOptions options, RequestInterceptorHandler handler) {
-        options.headers[headerName] = apiKey;
+        if (_requires(options, scheme)) {
+          options.headers[headerName] = apiKey;
+        }
         handler.next(options);
       },
     );
@@ -90,7 +124,7 @@ API keys or Bearer tokens when possible.
 ### HTTP Basic Auth
 
 Emitted when the spec declares `type: http, scheme: basic`. The factory base64-encodes
-`username:password` and sets `Authorization: Basic <credentials>` on every request. The
+`username:password` and sets `Authorization: Basic <credentials>` on the requests that require the scheme. The
 aggregator file automatically imports `dart:convert` when this factory is emitted.
 
 ```dart

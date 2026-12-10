@@ -32,7 +32,7 @@ class AuthApi {
       options: Options(
         contentType: Headers.formUrlEncodedContentType,
         headers: headers,
-        extra: extra,
+        extra: {'security': const <Map<String, List<String>>>[], ...?extra},
         validateStatus: validateStatus,
       ),
       cancelToken: cancelToken,
@@ -63,7 +63,12 @@ class AuthApi {
       data: body.toJson(),
       options: Options(
         headers: headers,
-        extra: extra,
+        extra: {
+          'security': const <Map<String, List<String>>>[
+            {'basicAuth': <String>[]}
+          ],
+          ...?extra
+        },
         validateStatus: validateStatus,
       ),
       cancelToken: cancelToken,

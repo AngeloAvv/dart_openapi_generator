@@ -609,7 +609,9 @@ final class ServiceGenerator {
                       'options': refer('Options').call([], {
                         'method': literalString(verb.toUpperCase()),
                         'headers': refer('headers'),
-                        'extra': refer('extra'),
+                        'extra': _buildExtraExpr(
+                          op.additionalMethodSecurity[verb] ?? const [],
+                        ),
                         'validateStatus': refer('validateStatus'),
                       }),
                       'cancelToken': refer('cancelToken'),
@@ -967,6 +969,7 @@ final class ServiceGenerator {
       headerParams.isNotEmpty,
       needsMethodOption,
       contentType: isGetLike ? null : body.contentType,
+      security: op.security,
       responseType: switch (responseKind) {
         _ResponseKind.text => refer('ResponseType').property('plain'),
         _ResponseKind.bytes => refer('ResponseType').property('bytes'),
@@ -1096,14 +1099,35 @@ final class ServiceGenerator {
     bool needsMethodOption, {
     Expression? contentType,
     Expression? responseType,
+    List<SecurityRequirement> security = const [],
   }) => refer('Options').call([], {
     if (needsMethodOption) 'method': literalString(method.toUpperCase()),
     if (contentType != null) 'contentType': contentType,
     if (responseType != null) 'responseType': responseType,
     'headers': hasHeaderParams ? refer('specHeaders') : refer('headers'),
-    'extra': refer('extra'),
+    'extra': _buildExtraExpr(security),
     'validateStatus': refer('validateStatus'),
   });
+
+  /// The `extra` of a request. The security requirements of the operation are
+  /// written under `security` for the auth interceptors to read (see
+  /// `AggregatorGenerator`); the caller's `extra` is merged last, so it can
+  /// still override them.
+  Expression _buildExtraExpr(List<SecurityRequirement> security) {
+    // An empty requirement list is still written: it replaces a `security`
+    // entry the caller's BaseOptions may carry into every request.
+    const quote = dartStringLiteral;
+    final requirements = [
+      for (final requirement in security)
+        '{${[for (final MapEntry(:key, :value) in requirement.schemes.entries) '${quote(key)}: <String>[${value.map(quote).join(', ')}]'].join(', ')}}',
+    ];
+    return CodeExpression(
+      Code(
+        "{'security': const <Map<String, List<String>>>[${requirements.join(', ')}], "
+        '...?extra}',
+      ),
+    );
+  }
 
   Expression _buildBodyExpr(String bodyType, bool bodyRequired) {
     final needsToJson =

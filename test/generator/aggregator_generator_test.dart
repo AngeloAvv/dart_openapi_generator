@@ -197,7 +197,32 @@ void main() {
           },
         );
         final source = _generate(doc);
-        expect(source, contains('static Interceptor bearerAuth(String token)'));
+        expect(source, contains('static Interceptor bearerAuth('));
+        expect(source, contains("String scheme = 'bearerAuth'"));
+      },
+    );
+
+    test(
+      'the interceptor only adds the token when the operation requires it',
+      () {
+        final doc = _makeDoc(
+          securitySchemes: {
+            'bearerAuth': const SecurityScheme(
+              name: 'bearerAuth',
+              type: 'http',
+              scheme: 'bearer',
+            ),
+          },
+        );
+        final source = _generate(doc);
+        expect(source, contains('static bool _requires('));
+        expect(
+          source.replaceAll(RegExp(r'\s+'), ''),
+          contains(
+            "if(_requires(options,scheme)){"
+            "options.headers['Authorization']='Bearer\$token';",
+          ),
+        );
       },
     );
 

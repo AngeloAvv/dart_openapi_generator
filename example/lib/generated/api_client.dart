@@ -41,48 +41,81 @@ class ExampleApiClient {
 
   late final UsersApi users = UsersApi(_dio);
 
-  /// Returns an [Interceptor] that adds an API key header to every request.
+  /// Returns an [Interceptor] that adds an API key header to the requests of
+  /// the operations that require the security scheme [scheme].
   static Interceptor apiKeyAuth(
     String apiKey, {
     String headerName = 'X-Api-Key',
+    String scheme = 'apiKeyHeader',
   }) =>
       InterceptorsWrapper(
         onRequest: (RequestOptions options, RequestInterceptorHandler handler) {
-          options.headers[headerName] = apiKey;
+          if (_requires(options, scheme)) {
+            options.headers[headerName] = apiKey;
+          }
           handler.next(options);
         },
       );
 
-  /// Returns an [Interceptor] that adds an API key query parameter to every request.
+  /// Returns an [Interceptor] that adds an API key query parameter to the
+  /// requests of the operations that require the security scheme [scheme].
   static Interceptor apiKeyQueryAuth(
     String apiKey, {
     String paramName = 'api_key',
+    String scheme = 'apiKeyQuery',
   }) =>
       InterceptorsWrapper(
         onRequest: (RequestOptions options, RequestInterceptorHandler handler) {
-          options.queryParameters[paramName] = apiKey;
+          if (_requires(options, scheme)) {
+            options.queryParameters[paramName] = apiKey;
+          }
           handler.next(options);
         },
       );
 
-  /// Returns an [Interceptor] that adds HTTP Basic auth to every request.
+  /// Returns an [Interceptor] that adds HTTP Basic auth to the requests of the
+  /// operations that require the security scheme [scheme].
   static Interceptor basicAuth(
     String username,
-    String password,
-  ) =>
+    String password, {
+    String scheme = 'basicAuth',
+  }) =>
       InterceptorsWrapper(
         onRequest: (RequestOptions options, RequestInterceptorHandler handler) {
-          final credentials = base64.encode(utf8.encode('$username:$password'));
-          options.headers['Authorization'] = 'Basic $credentials';
+          if (_requires(options, scheme)) {
+            final credentials =
+                base64.encode(utf8.encode('$username:$password'));
+            options.headers['Authorization'] = 'Basic $credentials';
+          }
           handler.next(options);
         },
       );
 
-  /// Returns an [Interceptor] that adds a Bearer token to every request.
-  static Interceptor bearerAuth(String token) => InterceptorsWrapper(
+  /// Returns an [Interceptor] that adds a Bearer token to the requests of the
+  /// operations that require the security scheme [scheme].
+  static Interceptor bearerAuth(
+    String token, {
+    String scheme = 'bearerAuth',
+  }) =>
+      InterceptorsWrapper(
         onRequest: (RequestOptions options, RequestInterceptorHandler handler) {
-          options.headers['Authorization'] = 'Bearer $token';
+          if (_requires(options, scheme)) {
+            options.headers['Authorization'] = 'Bearer $token';
+          }
           handler.next(options);
         },
       );
+
+  /// Whether the operation behind [options] requires the security scheme [scheme].
+  static bool _requires(
+    RequestOptions options,
+    String scheme,
+  ) {
+    final security = options.extra['security'];
+    return security is List &&
+        security.any(
+          (requirement) =>
+              requirement is Map && requirement.containsKey(scheme),
+        );
+  }
 }

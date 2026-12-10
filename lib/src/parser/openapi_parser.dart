@@ -90,6 +90,7 @@ final class OpenApiParser {
     final operations = operationParser.parseOperations(
       Map<String, dynamic>.from(pathsRaw),
       specVersion,
+      documentSecurity: parseSecurity(rawMap['security']) ?? const [],
     );
 
     // Register inline (non-$ref) request/response body schemas so

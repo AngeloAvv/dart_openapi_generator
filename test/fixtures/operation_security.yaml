@@ -1,0 +1,54 @@
+openapi: 3.0.3
+info: {title: Security, version: "1"}
+servers:
+  - url: https://api.example.com
+security:
+  - bearer: []
+paths:
+  /login:
+    post:
+      operationId: login
+      tags: [auth]
+      security: []
+      responses: {'204': {description: ok}}
+  /me:
+    get:
+      operationId: getMe
+      tags: [auth]
+      responses: {'204': {description: ok}}
+  /reports:
+    get:
+      operationId: getReports
+      tags: [auth]
+      security:
+        - apiKey: []
+      responses: {'204': {description: ok}}
+  /audit:
+    get:
+      operationId: getAudit
+      tags: [auth]
+      security:
+        - bearer: []
+          apiKey: []
+      responses: {'204': {description: ok}}
+  /feed:
+    get:
+      operationId: getFeed
+      tags: [auth]
+      security:
+        - {}
+        - bearer: []
+      responses: {'204': {description: ok}}
+  /legacy:
+    get:
+      operationId: getLegacy
+      tags: [auth]
+      security:
+        - basic: []
+        - apiKey: []
+      responses: {'204': {description: ok}}
+components:
+  securitySchemes:
+    bearer: {type: http, scheme: bearer}
+    basic: {type: http, scheme: basic}
+    apiKey: {type: apiKey, in: header, name: X-Api-Key}

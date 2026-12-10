@@ -271,6 +271,8 @@ void main() {
     OperationItem makeOp(
       String method, {
       List<String> additionalMethods = const [],
+      Map<String, List<SecurityRequirement>> additionalMethodSecurity =
+          const {},
     }) => OperationItem(
       path: '/resource',
       method: method,
@@ -280,7 +282,36 @@ void main() {
       responses: const {'200': _ok200},
       security: const [],
       additionalMethods: additionalMethods,
+      additionalMethodSecurity: additionalMethodSecurity,
     );
+
+    test('an additional method carries its own security requirements', () {
+      final doc = _makeDoc(
+        operations: [
+          makeOp(
+            'get',
+            additionalMethods: ['QUERY'],
+            additionalMethodSecurity: const {
+              'QUERY': [
+                SecurityRequirement({'bearer': []}),
+              ],
+            },
+          ),
+        ],
+      );
+      final src = _source(
+        doc,
+        'services/resource_api.dart',
+      ).replaceAll(RegExp(r'\s+'), '');
+      expect(src, contains("method:'QUERY'"));
+      expect(
+        src,
+        contains(
+          "extra:{'security':const<Map<String,List<String>>>["
+          "{'bearer':<String>[]}],...?extra}",
+        ),
+      );
+    });
 
     test('method=get → source contains _dio.get<', () {
       final doc = _makeDoc(operations: [makeOp('get')]);
