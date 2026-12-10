@@ -1104,7 +1104,8 @@ final class ModelGenerator {
   }
 
   static String _memberKind(SchemaObject member) => switch (member) {
-    OneOfSchema() => 'a oneOf/anyOf',
+    OneOfSchema(isAnyOf: true) => 'an anyOf',
+    OneOfSchema() => 'a oneOf',
     ArraySchema() => 'an array',
     EnumSchema() => 'an enum',
     PrimitiveSchema() => 'a primitive',

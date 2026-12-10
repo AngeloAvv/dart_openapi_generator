@@ -1,6 +1,7 @@
 import 'package:test/test.dart';
 
 import '../support/e2e.dart';
+import '../support/fixtures.dart';
 
 /// Compiles the code generated from `any_of.yaml` and decodes payloads with
 /// it (see `driver/any_of_driver.dart`).
@@ -53,6 +54,28 @@ void main() {
 
   test('anyOf [\$ref, null] map values decode to nullable values', () {
     expect(results['rooms'], {'hall': 'h', 'attic': null});
+  });
+
+  test('an allOf member anyOf [\$ref, null] is merged like the \$ref', () {
+    expect(results['badge'], {'serial': 'b1', 'level': 2});
+  });
+
+  test('an allOf member anyOf union is reported and skipped', () async {
+    final generated = await generateFixture('any_of.yaml');
+    expect(
+      generated.warnings,
+      contains(allOf(contains('PetBadge'), contains('an anyOf'))),
+    );
+    expect(results['petBadge'], {'level': 3});
+  });
+
+  test('nullable date-time map values round-trip through toJson', () {
+    expect(results['stampsToJson'], {
+      'additionalProperties': {
+        'start': '2026-01-02T03:04:05.000Z',
+        'end': null,
+      },
+    });
   });
 
   test('a named anyOf [\$ref, null] component is a nullable reference', () {

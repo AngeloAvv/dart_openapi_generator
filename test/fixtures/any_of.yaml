@@ -300,6 +300,33 @@ components:
         anyOf:
           - $ref: "#/components/schemas/Device"
           - type: "null"
+    # allOf members that are an anyOf: [$ref, null] is merged like the $ref;
+    # a union is reported and skipped.
+    Badge:
+      allOf:
+        - anyOf:
+            - $ref: "#/components/schemas/Device"
+            - type: "null"
+        - type: object
+          properties:
+            level:
+              type: integer
+    PetBadge:
+      allOf:
+        - anyOf:
+            - $ref: "#/components/schemas/Cat"
+            - $ref: "#/components/schemas/Dog"
+        - type: object
+          properties:
+            level:
+              type: integer
+    Stamps:
+      type: object
+      additionalProperties:
+        anyOf:
+          - type: string
+            format: date-time
+          - type: "null"
     Kind:
       type: string
       enum: [blood_pressure, weight]
