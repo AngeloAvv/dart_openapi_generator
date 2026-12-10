@@ -1,10 +1,6 @@
-import 'dart:io';
-import 'dart:isolate';
-
-import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
-import '../support/fixtures.dart';
+import '../support/e2e.dart';
 
 /// Compiles and runs the code generated from `read_write_only.yaml` (see
 /// `driver/read_write_only_driver.dart`).
@@ -12,35 +8,9 @@ void main() {
   late Map<String, Object?> results;
 
   setUpAll(() async {
-    final dir = await Directory.systemTemp.createTemp('read_write_only_e2e');
-    addTearDown(() => dir.delete(recursive: true));
-
-    final generated = await generateFixture('read_write_only.yaml');
-    for (final MapEntry(:key, :value) in generated.files.entries) {
-      File(p.join(dir.path, 'generated', key))
-        ..createSync(recursive: true)
-        ..writeAsStringSync(value);
-    }
-    final driver = p.join(p.dirname(await fixturePath('')), 'e2e', 'driver');
-    final main = File(
-      p.join(driver, 'read_write_only_driver.dart'),
-    ).copySync(p.join(dir.path, 'main.dart'));
-
-    final port = ReceivePort();
-    final errors = ReceivePort();
-    await Isolate.spawnUri(
-      main.uri,
-      const [],
-      port.sendPort,
-      packageConfig: await Isolate.packageConfig,
-      onError: errors.sendPort,
-    );
-    final message = await Future.any([
-      port.first,
-      errors.first.then((error) => throw StateError('Driver failed: $error')),
+    final message = await runDriver('read_write_only_driver.dart', const [
+      DriverFixture('read_write_only.yaml', 'generated'),
     ]);
-    port.close();
-    errors.close();
     results = Map<String, Object?>.from(message as Map);
   });
 

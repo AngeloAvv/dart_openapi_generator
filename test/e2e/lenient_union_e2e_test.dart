@@ -1,11 +1,7 @@
-import 'dart:io';
-import 'dart:isolate';
-
 import 'package:dart_openapi_generator/src/unknown_discriminator.dart';
-import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
-import '../support/fixtures.dart';
+import '../support/e2e.dart';
 
 /// Runs the code generated from `lenient_union.yaml`, in lenient mode, against
 /// a canned Dio adapter (see `driver/lenient_driver.dart`): a payload carrying
@@ -15,39 +11,13 @@ void main() {
   late Map<String, Object?> found;
 
   setUpAll(() async {
-    final dir = await Directory.systemTemp.createTemp('lenient_union_e2e');
-    addTearDown(() => dir.delete(recursive: true));
-
-    final generated = await generateFixture(
-      'lenient_union.yaml',
-      unknownDiscriminator: UnknownDiscriminator.lenient,
-    );
-    for (final MapEntry(:key, :value) in generated.files.entries) {
-      File(p.join(dir.path, 'generated', key))
-        ..createSync(recursive: true)
-        ..writeAsStringSync(value);
-    }
-    final driver = p.join(p.dirname(await fixturePath('')), 'e2e', 'driver');
-    final main = File(
-      p.join(driver, 'lenient_driver.dart'),
-    ).copySync(p.join(dir.path, 'main.dart'));
-
-    final port = ReceivePort();
-    final errors = ReceivePort();
-    await Isolate.spawnUri(
-      main.uri,
-      const [],
-      port.sendPort,
-      // Resolves `package:dio` with this package's configuration.
-      packageConfig: await Isolate.packageConfig,
-      onError: errors.sendPort,
-    );
-    final message = await Future.any([
-      port.first,
-      errors.first.then((error) => throw StateError('Driver failed: $error')),
+    final message = await runDriver('lenient_driver.dart', const [
+      DriverFixture(
+        'lenient_union.yaml',
+        'generated',
+        unknownDiscriminator: UnknownDiscriminator.lenient,
+      ),
     ]);
-    port.close();
-    errors.close();
     found = Map<String, Object?>.from(message as Map);
   });
 

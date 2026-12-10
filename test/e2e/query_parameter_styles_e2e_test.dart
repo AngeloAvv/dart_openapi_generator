@@ -1,10 +1,6 @@
-import 'dart:io';
-import 'dart:isolate';
-
-import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
-import '../support/fixtures.dart';
+import '../support/e2e.dart';
 
 /// Runs the code generated from `query_parameter_styles.yaml` against a
 /// recording Dio adapter (see `driver/query_driver.dart`) and checks the query
@@ -14,35 +10,9 @@ void main() {
   List<String> pairs(String query) => query.split('&');
 
   setUpAll(() async {
-    final dir = await Directory.systemTemp.createTemp('query_styles_e2e');
-    addTearDown(() => dir.delete(recursive: true));
-
-    final generated = await generateFixture('query_parameter_styles.yaml');
-    for (final MapEntry(:key, :value) in generated.files.entries) {
-      File(p.join(dir.path, key))
-        ..createSync(recursive: true)
-        ..writeAsStringSync(value);
-    }
-    final driver = p.join(p.dirname(await fixturePath('')), 'e2e', 'driver');
-    final main = File(
-      p.join(driver, 'query_driver.dart'),
-    ).copySync(p.join(dir.path, 'main.dart'));
-
-    final port = ReceivePort();
-    final errors = ReceivePort();
-    await Isolate.spawnUri(
-      main.uri,
-      const [],
-      port.sendPort,
-      packageConfig: await Isolate.packageConfig,
-      onError: errors.sendPort,
-    );
-    final message = await Future.any([
-      port.first,
-      errors.first.then((error) => throw StateError('Driver failed: $error')),
+    final message = await runDriver('query_driver.dart', const [
+      DriverFixture('query_parameter_styles.yaml', ''),
     ]);
-    port.close();
-    errors.close();
     queries = List<String>.from(message as List);
   });
 
