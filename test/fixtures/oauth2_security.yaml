@@ -1,0 +1,65 @@
+openapi: 3.0.3
+info: {title: OAuth2, version: "1"}
+servers:
+  - url: https://api.example.com
+security:
+  - oauth: [read]
+paths:
+  /login:
+    post:
+      operationId: login
+      tags: [auth]
+      security: []
+      responses: {'204': {description: ok}}
+  /me:
+    get:
+      operationId: getMe
+      tags: [auth]
+      responses: {'204': {description: ok}}
+  /posts:
+    post:
+      operationId: createPost
+      tags: [auth]
+      security:
+        - oauth: [read, write]
+      responses: {'204': {description: ok}}
+  /drafts:
+    get:
+      operationId: getDrafts
+      tags: [auth]
+      security:
+        - oauth: [read]
+        - oauth: [write, read]
+      responses: {'204': {description: ok}}
+  /profile:
+    get:
+      operationId: getProfile
+      tags: [auth]
+      security:
+        - oidc: []
+      responses: {'204': {description: ok}}
+  /broken:
+    get:
+      operationId: getBroken
+      tags: [auth]
+      security:
+        - flaky: []
+      responses: {'204': {description: ok}}
+components:
+  securitySchemes:
+    oauth:
+      type: oauth2
+      flows:
+        authorizationCode:
+          authorizationUrl: https://auth.example.com/authorize
+          tokenUrl: https://auth.example.com/token
+          scopes: {read: Read, write: Write}
+    oidc:
+      type: openIdConnect
+      openIdConnectUrl: https://auth.example.com/.well-known/openid-configuration
+    flaky:
+      type: oauth2
+      flows:
+        clientCredentials:
+          tokenUrl: https://auth.example.com/token
+          scopes: {}

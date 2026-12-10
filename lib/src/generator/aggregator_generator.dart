@@ -466,6 +466,10 @@ if (interceptors != null) {
             ),
           );
         }
+      } else if (scheme.type == 'oauth2' || scheme.type == 'openIdConnect') {
+        if (emitted.add('oauth2')) {
+          methods.add(_buildOAuth2Method(scheme.name, dio));
+        }
       } else {
         onWarning?.call(
           'Unknown or unsupported auth scheme type "${scheme.type}" '
@@ -475,6 +479,7 @@ if (interceptors != null) {
       }
     }
     if (methods.isNotEmpty) methods.add(_buildRequiresMethod(dio));
+    if (emitted.contains('oauth2')) methods.add(_buildScopesMethod(dio));
     return methods;
   }
 
@@ -534,6 +539,85 @@ if (interceptors != null) {
     },
   )""", dio),
     );
+  });
+
+  /// The scopes the operation behind `options` requires of a scheme: the union
+  /// of the scopes of every requirement that names it.
+  Method _buildScopesMethod(String dio) => Method((m) {
+    m.docs.add(
+      '/// The scopes the operation behind [options] requires of the security\n'
+      '/// scheme [scheme], across all its alternative requirements.',
+    );
+    m.static = true;
+    m.name = '_scopes';
+    m.returns = refer('List<String>');
+    m.requiredParameters.addAll([
+      Parameter((p) {
+        p.name = 'options';
+        p.type = refer(dioRef('RequestOptions', dio));
+      }),
+      Parameter((p) {
+        p.name = 'scheme';
+        p.type = refer('String');
+      }),
+    ]);
+    m.body = Code(r'''final security = options.extra['security'];
+    final scopes = <String>[];
+    if (security is List) {
+      for (final requirement in security) {
+        final required = requirement is Map ? requirement[scheme] : null;
+        if (required is List) {
+          for (final scope in required) {
+            if (!scopes.contains(scope)) scopes.add(scope as String);
+          }
+        }
+      }
+    }
+    return scopes;''');
+  });
+
+  Method _buildOAuth2Method(String schemeName, String dio) => Method((m) {
+    m.docs.add(
+      '/// Returns an [${dioRef('Interceptor', dio)}] that adds a Bearer token, obtained from\n'
+      '/// [tokenProvider], to the requests of the operations that require the\n'
+      '/// security scheme [scheme] (an `oauth2` or `openIdConnect` one).\n'
+      '///\n'
+      '/// [tokenProvider] is called for every such request, so it can refresh an\n'
+      '/// expired token. It receives the scopes the operation requires. If it\n'
+      '/// throws, the request is not sent and fails with a [${dioRef('DioException', dio)}] that\n'
+      '/// carries the error. Obtaining the token (login flows) is up to you.',
+    );
+    m.static = true;
+    m.lambda = true;
+    m.name = 'oauth2Auth';
+    m.returns = refer(dioRef('Interceptor', dio));
+    m.requiredParameters.add(
+      Parameter((p) {
+        p.name = 'tokenProvider';
+        p.type = refer('Future<String> Function(List<String> scopes)');
+      }),
+    );
+    m.optionalParameters.add(_schemeParameter(schemeName));
+    m.body = Code('''${dioRef('InterceptorsWrapper', dio)}(
+    onRequest: (${dioRef('RequestOptions', dio)} options, ${dioRef('RequestInterceptorHandler', dio)} handler) async {
+      if (_requires(options, scheme)) {
+        try {
+          final token = await tokenProvider(_scopes(options, scheme));
+          options.headers['Authorization'] = 'Bearer \$token';
+        } catch (error, stackTrace) {
+          handler.reject(
+            ${dioRef('DioException', dio)}(
+              requestOptions: options,
+              error: error,
+              stackTrace: stackTrace,
+            ),
+          );
+          return;
+        }
+      }
+      handler.next(options);
+    },
+  )''');
   });
 
   Method _buildApiKeyHeaderMethod(

@@ -259,6 +259,7 @@ Static factory methods are generated from `components/securitySchemes`. Each met
 | `http` + `scheme: bearer` | `bearerAuth` | `static Interceptor bearerAuth(String token, {String scheme = 'bearer'})` |
 | `http` + `scheme: basic` | `basicAuth` | `static Interceptor basicAuth(String username, String password, {String scheme = 'basic'})` |
 | `apiKey` + `in: header` | `apiKeyAuth` | `static Interceptor apiKeyAuth(String apiKey, {String headerName = 'X-Api-Key', String scheme = 'apiKey'})` |
+| `oauth2` / `openIdConnect` | `oauth2Auth` | `static Interceptor oauth2Auth(Future<String> Function(List<String> scopes) tokenProvider, {String scheme = 'oauth'})` |
 | `apiKey` + `in: query` | `apiKeyQueryAuth` | `static Interceptor apiKeyQueryAuth(String apiKey, {String paramName = 'api_key', String scheme = 'apiKey'})` |
 
 The `scheme` defaults above are examples: the generated default is the name of the first scheme of that kind in `components/securitySchemes` (a scheme named `bearerAuth` gives `scheme = 'bearerAuth'`). An explicit `scheme` must match a scheme name exactly, otherwise the interceptor sends no credentials.
@@ -302,7 +303,7 @@ final client = MyApiClient(
 | `anyOf` | Not supported; causes a build error |
 | `servers` | `servers[0]` with its variable defaults is the default base URL; every server is listed in `static const List<String> servers`, and a server with `variables` gets a `static String serverN({...})` builder (typed enum for variables with `enum`) |
 | `servers` on a path item or an operation | The operation is sent to the first of those servers (variable defaults substituted), ignoring the client's `baseUrl` |
-| `securitySchemes` | `bearer`, `basic`, `apiKey` (header and query) |
+| `securitySchemes` | `bearer`, `basic`, `apiKey` (header and query), `oauth2` and `openIdConnect` (bearer token from an async provider; no login flows); `mutualTLS` is configured on the HTTP client, see [Authentication](docs/advanced.mdx) |
 | `security` (document and operation level) | Supported: each operation's requirements (override, `security: []`, alternatives, optional `{}`, combined schemes) decide which auth interceptors apply |
 | Path parameters | Supported; URI-encoded via `Uri.encodeComponent` |
 | Query parameters | Supported (required and optional); `style` (`form`, `spaceDelimited`, `pipeDelimited`, `deepObject`) and `explode` honoured, arrays typed from `items` |
