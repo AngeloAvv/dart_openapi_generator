@@ -272,6 +272,20 @@ void main() {
       },
     );
 
+    test('a tag named like the helper gets another field name', () {
+      final source = _generate(
+        _makeDoc(
+          operations: [_op('oauth2 auth')],
+          securitySchemes: {
+            'sso': const SecurityScheme(name: 'sso', type: 'oauth2'),
+          },
+        ),
+      );
+      expect(source, contains('static Interceptor oauth2Auth('));
+      expect(source, contains('late final Oauth2AuthApi oauth2AuthApi'));
+      expect(source, isNot(contains('late final Oauth2AuthApi oauth2Auth ')));
+    });
+
     test('oauth2 and openIdConnect together generate a single oauth2Auth', () {
       final doc = _makeDoc(
         securitySchemes: {

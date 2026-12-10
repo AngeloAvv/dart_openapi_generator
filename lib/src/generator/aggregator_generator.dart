@@ -84,11 +84,15 @@ final class AggregatorGenerator {
       c.name = escaped;
       c.fields.add(_buildDioField());
       c.fields.add(_buildBaseUrlField(doc));
+      final authMethods = _buildAuthMethods(doc);
+      // A service field cannot share its name with a generated auth helper
+      // (a tag `oauth2 auth` would clash with `oauth2Auth`): it takes `Api`.
+      final taken = {for (final m in authMethods) m.name!};
       for (final tag in sortedTags) {
-        c.fields.add(_buildServiceField(tag));
+        c.fields.add(_buildServiceField(tag, taken));
       }
       c.constructors.add(_buildMainConstructor());
-      c.methods.addAll(_buildAuthMethods(doc));
+      c.methods.addAll(authMethods);
     });
   }
 
@@ -110,9 +114,17 @@ final class AggregatorGenerator {
     f.assignment = literalString(doc.baseUrl).code;
   });
 
-  Field _buildServiceField(String tag) {
+  Field _buildServiceField(String tag, Set<String> taken) {
     final className = tagToServiceClassName(tag);
-    final fieldName = escapeKeyword(toLowerCamelCase(tag));
+    var fieldName = escapeKeyword(toLowerCamelCase(tag));
+    if (taken.contains(fieldName)) {
+      final base = '${toLowerCamelCase(tag)}Api';
+      fieldName = base;
+      for (var i = 2; taken.contains(fieldName); i++) {
+        fieldName = '$base$i';
+      }
+    }
+    taken.add(fieldName);
     return Field((f) {
       f.name = fieldName;
       f.type = refer(className);
