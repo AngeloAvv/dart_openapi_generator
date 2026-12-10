@@ -1,0 +1,63 @@
+openapi: 3.0.3
+info:
+  title: allOf wrappers around primitives and unions
+  version: "1.0"
+paths: {}
+components:
+  schemas:
+    Name:
+      type: string
+    NameAlias:
+      allOf:
+        - $ref: "#/components/schemas/Name"
+    NameAlias2:
+      allOf:
+        - $ref: "#/components/schemas/NameAlias"
+    Stamp:
+      type: string
+      format: date-time
+    StampAlias:
+      allOf:
+        - $ref: "#/components/schemas/Stamp"
+    Circle:
+      type: object
+      properties:
+        radius:
+          type: number
+      required: [radius]
+    # A union with a non-object branch: its JSON value is not always a map.
+    Shape:
+      oneOf:
+        - $ref: "#/components/schemas/Circle"
+        - type: string
+    Holder:
+      type: object
+      properties:
+        name:
+          $ref: "#/components/schemas/NameAlias"
+        alias2:
+          $ref: "#/components/schemas/NameAlias2"
+        maybeName:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/Name"
+        names:
+          type: array
+          items:
+            $ref: "#/components/schemas/NameAlias2"
+        stamp:
+          $ref: "#/components/schemas/StampAlias"
+        stamps:
+          type: array
+          items:
+            $ref: "#/components/schemas/StampAlias"
+        shape:
+          $ref: "#/components/schemas/Shape"
+        maybeShape:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/Shape"
+    StampMap:
+      type: object
+      additionalProperties:
+        $ref: "#/components/schemas/StampAlias"

@@ -1683,14 +1683,34 @@ final class ModelGenerator {
     return result;
   }
 
+  /// Whether [schema] is a generated class, with `fromJson` and `toJson`.
+  ///
+  /// An `allOf` wrapping a single primitive is not: it names a `typedef` of
+  /// the primitive (see [_primitiveMember]).
   bool _isGeneratedType(SchemaObject schema) {
     return (schema is ObjectSchema && schema.name != null) ||
         (schema is EnumSchema && schema.name != null) ||
         (schema is AllOfSchema &&
             schema.name != null &&
-            !isUntypedSchema(schema)) ||
+            !isUntypedSchema(schema) &&
+            _primitiveMember(schema) == null) ||
         (schema is OneOfSchema && schema.name != null);
   }
+
+  /// [schema] itself when it is a primitive, the primitive it only wraps
+  /// when it is a one-member allOf (see [_primitiveMember]), or `null`.
+  PrimitiveSchema? _primitiveOf(SchemaObject? schema) => switch (schema) {
+    final PrimitiveSchema prim => prim,
+    final AllOfSchema wrapper => _primitiveMember(wrapper),
+    _ => null,
+  };
+
+  /// The primitive an `allOf` wraps, when it wraps a single one: a `$ref` to a
+  /// primitive component (a `typedef`), possibly made nullable
+  /// (`{allOf: [{$ref: Score}], nullable: true}`), through any chain of such
+  /// one-member wrappers (an alias of an alias). Null otherwise.
+  PrimitiveSchema? _primitiveMember(AllOfSchema schema) =>
+      schema.schemas.length == 1 ? _primitiveOf(schema.schemas.single) : null;
 
   // ---------------------------------------------------------------------------
   // Type mapping
@@ -1888,12 +1908,18 @@ final class ModelGenerator {
     // an object, so it must not be cast to a Map.
     if (schema.schemas.length == 1) {
       final member = schema.schemas.first;
-      // A primitive component is emitted as a typedef with no fromJson.
-      if (member is PrimitiveSchema) {
-        return _primitiveFromJsonVar(member, varName);
+      // A primitive component is emitted as a typedef with no fromJson, and so
+      // is an alias of one, however many wrappers deep.
+      if (_primitiveMember(schema) case final primitive?) {
+        return _primitiveFromJsonVar(primitive, varName);
       }
       if (member is EnumSchema) {
         return '$cls.fromJson(${_enumWireFromJson(member, varName)})';
+      }
+      // A union with a non-object branch takes its value uncast (a nullable
+      // `$ref` to such a union is wrapped like this, see SchemaParser).
+      if (member is OneOfSchema && member.name != null) {
+        return _oneOfFromJsonVar(member, varName);
       }
     }
     return '$cls.fromJson($varName as Map<String, dynamic>)';
@@ -1982,6 +2008,11 @@ final class ModelGenerator {
     }
 
     if (schema is AllOfSchema && schema.name != null) {
+      // A wrapped primitive is a typedef, serialized as the primitive.
+      final primitive = _primitiveMember(schema);
+      if (primitive != null) {
+        return _primitiveToJson(primitive, p.fieldName, p.isNullable);
+      }
       final access = p.isNullable ? '${p.fieldName}!' : p.fieldName;
       return '$access.toJson()';
     }
@@ -2040,8 +2071,9 @@ final class ModelGenerator {
       final inner = _wireItemToJson(item.items, name, depth + 1);
       return inner == null ? null : '$v.map(($name) => $inner).toList()';
     }
-    if (item is PrimitiveSchema && !_isGeneratedType(item)) {
-      final encoded = _primitiveToJson(item, v, false);
+    final primitive = _primitiveOf(item);
+    if (primitive != null && !_isGeneratedType(item)) {
+      final encoded = _primitiveToJson(primitive, v, false);
       return encoded == v ? null : encoded;
     }
     return null;
