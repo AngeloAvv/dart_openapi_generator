@@ -15,6 +15,7 @@ import 'any_of/generated.dart';
 /// the bodies sent.
 class _CannedAdapter implements HttpClientAdapter {
   final sent = <String, String>{};
+  final sentTypes = <String, String?>{};
 
   @override
   Future<ResponseBody> fetch(
@@ -27,6 +28,7 @@ class _CannedAdapter implements HttpClientAdapter {
       await for (final chunk in requestStream) {
         body.add(chunk);
       }
+      sentTypes['${options.method} ${options.uri.path}'] = options.contentType;
       sent['${options.method} ${options.uri.path}'] = utf8.decode(
         body.takeBytes(),
       );
@@ -58,6 +60,8 @@ const _answers = <String, Object?>{
   '/notes/latest-text': null,
   '/scores/top': 7,
   '/labels': ['a', null],
+  '/names/current': 'ada',
+  '/nothing': null,
 };
 
 Future<void> main(List<String> args, SendPort port) async {
@@ -164,6 +168,16 @@ Future<void> main(List<String> args, SendPort port) async {
   final num? top = await api.getTopScore();
   await api.postScore(2.5);
   final List<String?> labels = await api.listLabels();
+  await api.postNoteText('say "hi"');
+  await api.postMaybeCount(null);
+  await api.postLabels(['a', null]);
+  await api.postFlag(true);
+  final String currentName = await api.getCurrentName();
+  await api.getNothing();
+  final names = Names.fromJson({
+    'current': 'ada',
+    'past': ['bob'],
+  });
 
   String animal(Map<String, Object?> json) => switch (Animal.fromJson(json)) {
     Cat(:final lives) => 'cat:$lives',
@@ -242,6 +256,18 @@ Future<void> main(List<String> args, SendPort port) async {
     'top': '$top',
     'postedScore': adapter.sent['POST /scores/top'],
     'labelList': labels,
+    'sentBodies': {
+      for (final key in [
+        'POST /scores/top',
+        'POST /notes/text',
+        'POST /counts/maybe',
+        'POST /labels/bulk',
+        'POST /flags',
+      ])
+        key: [adapter.sentTypes[key], adapter.sent[key]],
+    },
+    'currentName': currentName,
+    'names': [names.current, names.past, names.toJson()],
     'nullDevice': withNulls.device == null,
     'nullNote': withNulls.note == null,
     'nullKind': withNulls.kind == null,

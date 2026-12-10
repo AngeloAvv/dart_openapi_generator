@@ -360,6 +360,9 @@ final class ServiceGenerator {
       );
       return;
     }
+    // A scalar is typed with its Dart type (`num`, not the `Score` typedef),
+    // so its component's file is not needed.
+    if (_scalarOf(schema) != null) return;
 
     final String specName;
     if (schema.name != null) {
@@ -1556,27 +1559,53 @@ final class ServiceGenerator {
     );
   }
 
-  Expression _buildBodyExpr(String bodyType, bool bodyRequired) {
-    if (bodyType == 'DateTime') {
-      final wire =
-          _dateTimeConverter == DateTimeConverter.timestamp
-              ? 'millisecondsSinceEpoch'
-              : 'toIso8601String';
-      final access = bodyRequired ? 'body.' : 'body?.';
-      return CodeExpression(
-        Code(
-          wire == 'toIso8601String'
-              ? '${access}toIso8601String()'
-              : '$access$wire',
-        ),
-      );
+  /// Whether the JSON body [schema] is a scalar or a list of scalars (see
+  /// [_scalarOf]): a value with no class and no `toJson`. A list of strong
+  /// scalars (`UuidValue`, `Decimal`) keeps the wire-array encoding instead,
+  /// which Dio converts item by item.
+  bool _isScalarJson(SchemaObject schema) =>
+      _scalarOf(schema) != null ||
+      (schema is ArraySchema &&
+          _scalarOf(schema.items) != null &&
+          !_isStrongSchema(schema.items));
+
+  /// The JSON value of the scalar (or list of scalars) [schema] held by
+  /// [name]: a strong scalar is written with its converter, a `DateTime`
+  /// becomes its wire form, anything else is unchanged.
+  /// [nullable] is whether [name] may be null.
+  String _scalarWire(
+    SchemaObject schema,
+    String name, {
+    required bool nullable,
+  }) {
+    String dateTime(String access) =>
+        _dateTimeConverter == DateTimeConverter.timestamp
+            ? '${access}millisecondsSinceEpoch'
+            : '${access}toIso8601String()';
+    bool isDateTime(PrimitiveSchema? s) =>
+        s != null && s.primitiveType == 'string' && s.format == 'date-time';
+    if (schema is ArraySchema) {
+      if (!isDateTime(_scalarOf(schema.items))) return name;
+      final list = nullable ? '$name?' : name;
+      final item = dateTime(schema.items.isNullable ? 'e?.' : 'e.');
+      return '$list.map((e) => $item).toList()';
     }
-    const scalars = {'String', 'int', 'double', 'num', 'bool'};
+    final scalar = _scalarOf(schema);
+    if (scalar != null &&
+        _scalars.isStrong(scalar.primitiveType, scalar.format)) {
+      // [isStrong] was just checked, so the converter is there; a null body
+      // is sent as a JSON null, like the nullable items of a wire array.
+      final encoded =
+          _scalars.toJson(scalar.primitiveType, scalar.format, name)!;
+      return nullable ? '$name == null ? null : $encoded' : encoded;
+    }
+    if (!isDateTime(scalar)) return name;
+    return dateTime(nullable ? '$name?.' : '$name.');
+  }
+
+  Expression _buildBodyExpr(String bodyType, bool bodyRequired) {
     final needsToJson =
-        bodyType != 'Map<String, dynamic>' &&
-        bodyType != 'Object' &&
-        !bodyType.startsWith('List<') &&
-        !scalars.contains(bodyType);
+        bodyType != 'Map<String, dynamic>' && !bodyType.startsWith('List<');
     if (!needsToJson) return refer('body');
     return bodyRequired
         ? refer('body').property('toJson').call([])
@@ -1782,6 +1811,8 @@ final class ServiceGenerator {
     final primary = _selectPrimary2xx(op.responses);
     return switch (primary?.kind) {
       null => _ResponseKind.none,
+      // A body that can only be `null` (`{type: 'null'}`, inline or as a
+      // component) carries nothing to decode.
       MediaTypeKind.json =>
         primary!.schema == null || primary.schema is NullSchema
             ? _ResponseKind.none
@@ -1843,7 +1874,9 @@ final class ServiceGenerator {
   PrimitiveSchema? _scalarOf(SchemaObject schema) {
     final primitive = switch (schema) {
       PrimitiveSchema() => schema,
-      AllOfSchema(schemas: [final PrimitiveSchema member]) => member,
+      // An alias of a primitive component, through any chain of one-member
+      // wrappers (an alias of an alias, a nullable `$ref` to an alias).
+      AllOfSchema(schemas: [final member]) => _scalarOf(member),
       _ => null,
     };
     return primitive == null || primitive.isBinary ? null : primitive;
@@ -1941,6 +1974,32 @@ final class ServiceGenerator {
           );
         }
         final type = _resolveBodyType(op);
+        // A scalar or a list of scalars is neither a Map nor a List<Map>, so
+        // Dio would neither encode it as JSON nor declare it as JSON (it calls
+        // toString, and sends a String unquoted): it is encoded here, and Dio
+        // sends the resulting String as `application/json`. A required
+        // nullable body takes `null` and sends a JSON `null`.
+        if (_isScalarJson(schema)) {
+          final sendsNull = required && schema.isNullable;
+          final wire = _scalarWire(schema, 'body', nullable: sendsNull);
+          return _BodyPlan(
+            type: sendsNull ? '$type?' : type,
+            required: required,
+            isTyped: true,
+            data: CodeExpression(
+              Code(
+                required
+                    ? 'jsonEncode($wire)'
+                    : 'body == null ? null : jsonEncode($wire)',
+              ),
+            ),
+            needsJsonEncode: true,
+            contentType:
+                mediaType == 'application/json'
+                    ? null
+                    : CodeExpression(Code(dartStringLiteral(mediaType))),
+          );
+        }
         final isScalar = schema is PrimitiveSchema || schema is EnumSchema;
         return _BodyPlan(
           type: type,

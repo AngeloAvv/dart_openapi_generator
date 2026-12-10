@@ -723,8 +723,10 @@ final class ModelGenerator {
               final v = value.isNullable ? 'v?' : 'v';
               return "  if (${p.fieldName}.isNotEmpty) 'additionalProperties': ${p.fieldName}.map((k, v) => MapEntry(k, $v.toJson())),";
             } else if (value != null &&
-                _wireItemToJson(value, 'v', 1) != null) {
-              final encode = _wireItemToJson(value, 'v', 1);
+                _wireItemToJson(value, value.isNullable ? 'v?' : 'v', 1) !=
+                    null) {
+              final v = value.isNullable ? 'v?' : 'v';
+              final encode = _wireItemToJson(value, v, 1);
               return "  if (${p.fieldName}.isNotEmpty) 'additionalProperties': ${p.fieldName}.map((k, v) => MapEntry(k, $encode)),";
             } else {
               return "  if (${p.fieldName}.isNotEmpty) 'additionalProperties': ${p.fieldName},";
