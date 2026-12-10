@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking
 
+- **A `oneOf` of `integer` and `number` is a `num`.** A named component `Score: {oneOf: [{type: integer}, {type: number}]}` was generated as a sealed class `Score` with the variants `ScoreInt` and `ScoreDouble`; it is now `typedef Score = num`. Replace `Score.fromJson(json)` with the value itself (`json as num`), pass a `num` where a `ScoreInt(1)` or `ScoreDouble(1.5)` was built, and replace a `switch` over the variants with `is int` / `is double` checks, or no check at all. An inline `oneOf` of the two changes from `dynamic` to `num`, and `type: [integer, number]` from `int` to `num`, so a value read into an `int` variable now needs `.toInt()` or an `as int` cast. `anyOf` unions are new in this release, so they need no migration.
 - **Array query parameters are typed from `items`.** `List<dynamic>? ids` is now `List<int>? ids`, and an object query parameter without `style: deepObject` is sent as top-level keys (`name=x`) instead of `filter[name]=x`. Adjust call sites passing a `List<dynamic>`, and servers relying on the bracket notation need `style: deepObject` in the spec.
 
 ## [0.7.0] - 2026-12-07
