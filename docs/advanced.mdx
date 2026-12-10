@@ -169,7 +169,7 @@ provider.
 
 `type: mutualTLS` has no factory: the client certificate is part of the TLS handshake, not of the
 request. A warning is logged at build time. Configure the certificate on the HTTP client of the
-`Dio` you inject:
+`Dio` you inject (`IOHttpClientAdapter.createHttpClient` needs `dio` 5.2 or later):
 
 ```dart
 import 'dart:io';
@@ -180,7 +180,8 @@ import 'package:dio/io.dart';
 final dio = Dio(BaseOptions(baseUrl: 'https://api.example.com'));
 dio.httpClientAdapter = IOHttpClientAdapter(
   createHttpClient: () {
-    final context = SecurityContext()
+    // Keep the system roots, so the server certificate is still verified.
+    final context = SecurityContext(withTrustedRoots: true)
       ..useCertificateChain('client.crt')
       ..usePrivateKey('client.key');
     return HttpClient(context: context);
@@ -190,8 +191,16 @@ dio.httpClientAdapter = IOHttpClientAdapter(
 final client = ExampleApiClient(dio: dio);
 ```
 
-This works on the Dart VM and Flutter mobile/desktop. Browsers do not let code pick a client
-certificate, so on Flutter web it is up to the browser.
+This works on the Dart VM and on Flutter Android, macOS, Windows and Linux. On iOS,
+`useCertificateChain` has no effect: pass a PKCS12 file holding both the key and the certificate
+chain to `usePrivateKey` instead:
+
+```dart
+final context = SecurityContext(withTrustedRoots: true)
+  ..usePrivateKey('client.p12', password: 'p12-password');
+```
+
+Browsers do not let code pick a client certificate, so on Flutter web it is up to the browser.
 
 ---
 
