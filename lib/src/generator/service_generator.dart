@@ -680,6 +680,7 @@ final class ServiceGenerator {
     final bool isVoid = returnType == 'Future<void>';
     final bool isList = returnType.startsWith('Future<List<');
     final bool isMap = returnType == 'Future<Map<String, dynamic>>';
+    final bool isAny = returnType == 'Future<Object?>';
     // For a list response the union class is the *item* type, so
     // `Future<List<X>>` has to be unwrapped twice before asking the layout —
     // otherwise a list of a polymorphic union is decoded as if every element
@@ -708,6 +709,7 @@ final class ServiceGenerator {
         isVoid: isVoid,
         isList: isList,
         isPolymorphic: isPolymorphic,
+        isAny: isAny,
         responseKind: responseKind,
         body: body,
       ),
@@ -720,6 +722,7 @@ final class ServiceGenerator {
         isUndecoded:
             responseKind == _ResponseKind.text ||
             responseKind == _ResponseKind.bytes,
+        isAny: isAny,
       ),
     ]);
   }
@@ -960,6 +963,7 @@ final class ServiceGenerator {
     required bool isVoid,
     required bool isList,
     required bool isPolymorphic,
+    required bool isAny,
     required _ResponseKind responseKind,
     required _BodyPlan body,
   }) {
@@ -986,6 +990,8 @@ final class ServiceGenerator {
             ? 'Uint8List'
             // A list of a polymorphic union is still a JSON list at the top
             // level; only its elements are untyped.
+            : isAny
+            ? 'Object?'
             : isList
             ? 'List<dynamic>'
             // A polymorphic oneOf may arrive as an object or as a list, so the
@@ -1048,8 +1054,13 @@ final class ServiceGenerator {
     required bool isMap,
     required bool isPolymorphic,
     required bool isUndecoded,
+    required bool isAny,
   }) {
     if (isVoid) return const [];
+    // An untyped response is whatever the server sent, `null` included.
+    if (isAny) {
+      return [refer('response').property('data').returned.statement];
+    }
     if (isUndecoded) {
       return [
         declareFinal(
@@ -1169,7 +1180,9 @@ final class ServiceGenerator {
 
   Expression _buildBodyExpr(String bodyType, bool bodyRequired) {
     final needsToJson =
-        bodyType != 'Map<String, dynamic>' && !bodyType.startsWith('List<');
+        bodyType != 'Map<String, dynamic>' &&
+        bodyType != 'Object' &&
+        !bodyType.startsWith('List<');
     if (!needsToJson) return refer('body');
     return bodyRequired
         ? refer('body').property('toJson').call([])
@@ -1267,6 +1280,7 @@ final class ServiceGenerator {
   }
 
   String _schemaToType(SchemaObject schema, OperationItem op) {
+    if (schema is AnySchema) return 'Object?';
     if (schema is ArraySchema) {
       final itemType = _itemType(schema.items, op);
       return 'List<$itemType>';
@@ -1290,6 +1304,7 @@ final class ServiceGenerator {
   }
 
   String _itemType(SchemaObject items, OperationItem op) {
+    if (items is AnySchema) return 'Object?';
     if (items.name != null) {
       try {
         return _registry.dartClassName(items.name!);
@@ -1341,7 +1356,7 @@ final class ServiceGenerator {
         return _BodyPlan(
           type: type,
           required: required,
-          isTyped: true,
+          isTyped: schema is! AnySchema,
           data: _buildBodyExpr(type, required),
           // Dio sends a map as `application/json` by default; any other JSON
           // media type has to be set explicitly.
@@ -1588,6 +1603,8 @@ final class ServiceGenerator {
   String _resolveBodyType(OperationItem op) {
     final schema = op.requestBody?.schema;
     if (schema == null) return 'Map<String, dynamic>';
+    // Untyped: nullable when optional, so the `?` is added by the caller.
+    if (schema is AnySchema) return 'Object';
 
     if (schema is ArraySchema) {
       final itemType = _itemType(schema.items, op);
@@ -1644,6 +1661,7 @@ final class ServiceGenerator {
       ArraySchema() =>
         'List<${_paramBaseType(schema.items)}'
             '${_isNullableItem(schema.items) ? '?' : ''}>',
+      AnySchema() => 'Object',
       ObjectSchema() when schema.name != null => _registry.dartClassName(
         schema.name!,
       ),
@@ -1672,7 +1690,9 @@ final class ServiceGenerator {
   /// Whether an array item admits `null`, directly or through the anonymous
   /// `allOf` wrapper of OpenAPI 3.0.
   bool _isNullableItem(SchemaObject items) =>
-      items.isNullable || _effectiveSchema(items).isNullable;
+      items is AnySchema ||
+      items.isNullable ||
+      _effectiveSchema(items).isNullable;
 
   /// Returns true when a query/header param needs `.toJson()` to serialize correctly.
   ///

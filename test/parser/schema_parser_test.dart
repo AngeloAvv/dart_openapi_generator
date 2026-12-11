@@ -29,9 +29,9 @@ void main() {
         }, '#');
         expect(result, isA<ObjectSchema>());
       });
-      test('empty map (no type, no properties) → ObjectSchema', () {
+      test('empty map (no type, no properties) → AnySchema', () {
         final result = _makeParser().parse({}, '#');
-        expect(result, isA<ObjectSchema>());
+        expect(result, isA<AnySchema>());
       });
     });
 

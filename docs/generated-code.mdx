@@ -253,6 +253,19 @@ items of an array (`List<TicketLabels>`). If a component already has that name, 
 appended (`TicketKind2`). An inline enum that no property can name (a parameter, an
 `additionalProperties` value) is typed with its wire type: `String`, `int` or `double`.
 
+### Untyped schemas
+
+A schema that does not constrain its type (`{}`, or one with only `title`, `description` or
+`not`) accepts any JSON value, so it is typed `Object?` and passed through unchanged by
+`fromJson` and `toJson`: a property `value: {}` is `Object? value`, an array of them is
+`List<Object?>`, and an untyped `additionalProperties` value gives `Map<String, Object?>`.
+A required untyped property is a required constructor parameter that may be `null`. An
+untyped request body is taken as `Object`, and an untyped response is returned as
+`Future<Object?>`. A component that is itself untyped becomes `typedef Name = Object?;`.
+Equality of such a field compares the values with `==`, so two equal lists held as `Object?`
+are not equal unless they are the same instance. A schema with `properties`,
+`additionalProperties` or `required` and no `type` is still an object.
+
 ## Model: allOf
 
 For an OpenAPI `allOf` schema, the generator merges all `object` members into a single flat

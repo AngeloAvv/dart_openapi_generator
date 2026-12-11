@@ -287,7 +287,8 @@ final client = MyApiClient(
 | `enum` | Supported for `string`, `integer`, `number` types |
 | `object` with `properties` | Supported |
 | `object` with `additionalProperties` | Supported (bool or typed schema) |
-| Implicit object (no `type`, no composition keyword) | Treated as `object` |
+| Implicit object (no `type`, with `properties`, `additionalProperties` or `required`) | Treated as `object` |
+| Untyped schema (`{}`, or only `title`, `description` or `not`) | `Object?`, passed through unchanged |
 | `array` with `items` | Supported |
 | `allOf` | Flat merge of all `object` members, recursively through members that are `allOf` themselves; a member that is not an object (e.g. a `oneOf`) is reported as a warning |
 | `oneOf` with `discriminator` | Sealed class + switch expression dispatch; opt-in `Unknown<Name>` variant for values the client does not know |
