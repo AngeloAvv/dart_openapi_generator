@@ -53,4 +53,13 @@ void main() {
     expect(results['server0'], 'https://example.com/b/d/in!/x');
     expect(results['default'], 'https://example.com/a/c/value/x');
   });
+
+  test('server enum types do not take the name of a service class', () {
+    expect(results['regionService'], 'ApiClientServer1RegionApi');
+  });
+
+  test('placeholders with a dollar sign are substituted', () {
+    expect(results['server1'], 'https://example.com/us/x/one/two');
+    expect(results['default1'], 'https://example.com/eu/r/p/q');
+  });
 }

@@ -15,6 +15,14 @@ Future<void> main(List<String> args, SendPort port) async {
       kind: ApiClientServer0Kind.in_,
     ),
     'default': ApiClient.server0(),
+    'server1': ApiClient.server1(
+      regionApi: ApiClientServer1RegionApi2.us,
+      region$: 'x',
+      basePath: 'one',
+      basePath2: 'two',
+    ),
+    'default1': ApiClient.server1(),
+    'regionService': client.apiClientServer1Region.runtimeType.toString(),
     'tagFields': [
       client.servers2.runtimeType.toString(),
       client.server02.runtimeType.toString(),

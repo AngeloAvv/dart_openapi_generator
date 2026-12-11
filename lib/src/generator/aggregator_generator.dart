@@ -59,7 +59,7 @@ final class AggregatorGenerator {
           Directive.import('services/${tagToSnake(tag)}_api.dart'),
         );
       }
-      lib.body.addAll(_buildServerEnums(doc, config));
+      lib.body.addAll(_buildServerEnums(doc, sortedTags, config));
       lib.body.add(_buildClass(doc, sortedTags, config));
     });
   }
@@ -91,7 +91,7 @@ final class AggregatorGenerator {
         c.fields.add(_buildServiceField(tag, fieldNames[tag]!));
       }
       c.constructors.add(_buildMainConstructor());
-      c.methods.addAll(_buildServerMethods(doc, config));
+      c.methods.addAll(_buildServerMethods(doc, sortedTags, config));
       c.methods.addAll(_buildAuthMethods(doc));
     });
   }
@@ -197,9 +197,16 @@ final class AggregatorGenerator {
   /// The enum type of each variable that declares `enum`, keyed by
   /// [_variableKey]. Distinct variables get distinct types even when their
   /// names convert alike (`base-path`, `base_path`).
-  Map<String, String> _enumNames(SpecDocument doc, GeneratorConfig config) {
+  Map<String, String> _enumNames(
+    SpecDocument doc,
+    List<String> sortedTags,
+    GeneratorConfig config,
+  ) {
     final client = toPascalCase(escapeKeyword(config.clientName));
-    final used = <String>{escapeKeyword(config.clientName)};
+    final used = <String>{
+      escapeKeyword(config.clientName),
+      for (final tag in sortedTags) tagToServiceClassName(tag),
+    };
     final names = <String, String>{};
     for (var i = 0; i < doc.servers.length; i++) {
       doc.servers[i].variables.forEach((name, variable) {
@@ -242,9 +249,13 @@ final class AggregatorGenerator {
   }
 
   /// One enum per server variable that declares `enum`.
-  List<Spec> _buildServerEnums(SpecDocument doc, GeneratorConfig config) {
+  List<Spec> _buildServerEnums(
+    SpecDocument doc,
+    List<String> sortedTags,
+    GeneratorConfig config,
+  ) {
     final enums = <Spec>[];
-    final enumNames = _enumNames(doc, config);
+    final enumNames = _enumNames(doc, sortedTags, config);
     for (var i = 0; i < doc.servers.length; i++) {
       final server = doc.servers[i];
       server.variables.forEach((name, variable) {
@@ -289,18 +300,19 @@ final class AggregatorGenerator {
 
   /// `serverN()` for every server that declares variables: its URL with each
   /// variable replaceable (typed by an enum when it declares `enum`).
-  List<Method> _buildServerMethods(SpecDocument doc, GeneratorConfig config) {
+  List<Method> _buildServerMethods(
+    SpecDocument doc,
+    List<String> sortedTags,
+    GeneratorConfig config,
+  ) {
     final methods = <Method>[];
-    final enumNames = _enumNames(doc, config);
+    final enumNames = _enumNames(doc, sortedTags, config);
     for (var i = 0; i < doc.servers.length; i++) {
       final server = doc.servers[i];
       if (server.variables.isEmpty) continue;
       final names = _variableNames(server);
-      var url = server.url
-          .replaceAll(r'\', r'\\')
-          .replaceAll("'", r"\'")
-          .replaceAll(r'$', r'\$');
       final parameters = <Parameter>[];
+      final expressions = <String, String>{};
       server.variables.forEach((name, variable) {
         final dartName = names[name]!;
         final isEnum = variable.enumValues.isNotEmpty;
@@ -319,10 +331,7 @@ final class AggregatorGenerator {
             p.defaultTo = Code(defaultValue);
           }),
         );
-        url = url.replaceAll(
-          '{$name}',
-          isEnum ? '\${$dartName.value}' : '\${$dartName}',
-        );
+        expressions[name] = isEnum ? '\${$dartName.value}' : '\${$dartName}';
       });
       methods.add(
         Method((m) {
@@ -338,11 +347,34 @@ final class AggregatorGenerator {
           m.returns = refer('String');
           m.optionalParameters.addAll(parameters);
           m.lambda = true;
-          m.body = Code("'$url'");
+          m.body = Code("'${_urlTemplate(server.url, expressions)}'");
         }),
       );
     }
     return methods;
+  }
+
+  /// [template] as the body of a single-quoted Dart string: each `{name}` with
+  /// an entry in [expressions] becomes that expression, everything else is
+  /// literal text and escaped. One pass over the original template, so an
+  /// inserted expression is never searched for placeholders.
+  String _urlTemplate(String template, Map<String, String> expressions) {
+    String escape(String text) => text
+        .replaceAll(r'\', r'\\')
+        .replaceAll("'", r"\'")
+        .replaceAll(r'$', r'\$');
+    final buffer = StringBuffer();
+    var last = 0;
+    for (final match in RegExp(r'\{([^{}]*)\}').allMatches(template)) {
+      final expression = expressions[match.group(1)];
+      if (expression == null) continue;
+      buffer
+        ..write(escape(template.substring(last, match.start)))
+        ..write(expression);
+      last = match.end;
+    }
+    buffer.write(escape(template.substring(last)));
+    return buffer.toString();
   }
 
   /// Name of the enum value that carries the default of [variable].

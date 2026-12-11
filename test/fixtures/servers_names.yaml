@@ -17,6 +17,17 @@ servers:
       mode:
         default: x
         enum: [x, y]
+  - url: https://example.com/{region-api}/{region$}/{base_path}/{basePath}
+    variables:
+      region-api:
+        default: eu
+        enum: [eu, us]
+      region$:
+        default: r
+      base_path:
+        default: p
+      basePath:
+        default: q
 paths:
   /one:
     get:
@@ -29,6 +40,13 @@ paths:
     get:
       operationId: two
       tags: [server0]
+      responses:
+        "204":
+          description: ok
+  /three:
+    get:
+      operationId: three
+      tags: [api_client_server1_region]
       responses:
         "204":
           description: ok
