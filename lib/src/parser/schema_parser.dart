@@ -57,6 +57,20 @@ final class SchemaParser {
     _refResolver.bindParser(this);
   }
 
+  /// A spec name for a schema reached through a `$ref` pointer: [base] in
+  /// PascalCase, suffixed with a counter while the name is taken.
+  String allocateClassName(String base) {
+    final pascal = toPascalCase(base);
+    var candidate = pascal;
+    var counter = 2;
+    while (_takenClassNames.contains(toPascalCase(candidate))) {
+      candidate = '$pascal$counter';
+      counter++;
+    }
+    _takenClassNames.add(toPascalCase(candidate));
+    return candidate;
+  }
+
   /// Enums hoisted out of inline property schemas so far, by spec name.
   Map<String, EnumSchema> get hoistedEnums => Map.unmodifiable(_hoisted);
 

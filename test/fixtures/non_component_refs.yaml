@@ -1,0 +1,56 @@
+openapi: 3.1.0
+info:
+  title: Non-component refs
+  version: "1"
+servers:
+  - url: https://api.example.com
+paths:
+  /orders/{id}:
+    get:
+      operationId: getOrder
+      tags: [orders]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+components:
+  schemas:
+    Order:
+      type: object
+      required: [id]
+      properties:
+        id: {type: string}
+        billing:
+          $ref: '#/components/schemas/Order/$defs/Address'
+        shipping:
+          $ref: '#/components/schemas/Order/$defs/Address'
+        contact:
+          $ref: '#/components/schemas/Order/properties/owner'
+        owner:
+          type: object
+          properties:
+            email: {type: string}
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/Order/$defs/Line'
+      $defs:
+        Address:
+          type: object
+          properties:
+            street: {type: string}
+        Line:
+          type: object
+          properties:
+            sku: {type: string}
+            next:
+              $ref: '#/components/schemas/Order/$defs/Line'
+    OrderAddress:
+      type: object
+      properties:
+        label: {type: string}
