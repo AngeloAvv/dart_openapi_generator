@@ -246,14 +246,29 @@ final class OperationParser {
       final style = paramMap['style'] as String?;
       final explode = paramMap['explode'] as bool?;
 
-      // Schema (required for parameters)
+      // A parameter is described by `schema`, or by `content` with a single
+      // media type whose schema types the value.
+      String? contentMediaType;
       SchemaObject schema;
       final schemaRaw = paramMap['schema'];
+      final contentRaw = paramMap['content'];
       if (schemaRaw is Map) {
         schema = _schemaParser.parse(
           Map<String, dynamic>.from(schemaRaw),
           '$paramPointer/schema',
         );
+      } else if (contentRaw is Map && contentRaw.isNotEmpty) {
+        contentMediaType = selectMediaType(contentRaw.keys.cast<String>());
+        final mediaRaw = contentRaw[contentMediaType];
+        final contentSchema = mediaRaw is Map ? mediaRaw['schema'] : null;
+        schema =
+            contentSchema is Map
+                ? _schemaParser.parse(
+                  Map<String, dynamic>.from(contentSchema),
+                  '$paramPointer/content/'
+                  '${_encodePointerSegment(contentMediaType!)}/schema',
+                )
+                : const PrimitiveSchema(primitiveType: 'string');
       } else {
         // Default to string schema if no schema specified
         schema = const PrimitiveSchema(primitiveType: 'string');
@@ -268,6 +283,7 @@ final class OperationParser {
           schema: schema,
           style: style,
           explode: explode,
+          contentMediaType: contentMediaType,
         ),
       );
     }
