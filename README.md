@@ -275,7 +275,7 @@ final client = MyApiClient(
 | OpenAPI version | 3.x only (3.0, 3.1, 3.2). Version 2 (Swagger) is rejected. |
 | Spec formats | YAML and JSON |
 | Spec sources | Local file only — no remote/HTTPS spec URLs |
-| `$ref` | Same-file `$ref` only: schemas, parameters, request bodies, responses and path items (`components/pathItems`, or any local pointer), chains included |
+| `$ref` | Same-file `$ref` only: schemas (a component, or any local pointer such as `#/components/schemas/Order/$defs/Address`, generated as a class named after the pointer, `OrderAddress`), parameters, request bodies, responses and path items (`components/pathItems`, or any local pointer), chains included |
 | Names | Any spec name becomes a valid, unique Dart identifier: non-identifier characters (`.`, `@`, `$`, ...) separate words, a leading digit is prefixed, collisions (with each other, with generated members, with Dart core types or with generated classes and files) get a numeric suffix or a trailing `_`; `package:dio` is imported with the prefix `dio_`, so its exports (`Response`, `Options`, ...) never collide with a schema; wire names are kept |
 | Primitive types | `string`, `integer`, `number`, `boolean` |
 | Formats | `date-time` → `DateTime` (via `date_time_converter`); in a `multipart/form-data` body, `binary` (3.0) and `contentMediaType` (3.1) → `MultipartFile`; all other formats ignored |
