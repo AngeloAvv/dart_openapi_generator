@@ -553,9 +553,10 @@ final class ServiceGenerator {
 
         final suffix = _pathToMethodSuffix(op.path);
         final methodName = escapeKeyword(toLowerCamelCase('$verb$suffix'));
-        final pathExpr = _interpolatePath(
-          op.path,
+        final pathExpr = _requestPath(
+          op,
           op.parameters.where((p) => p.location == 'path').toList(),
+          servers: op.additionalMethodServers[verb] ?? const [],
         );
 
         methods.add(
@@ -985,7 +986,7 @@ final class ServiceGenerator {
     }
 
     // pathExpr contains a Dart string interpolation literal — Code escape hatch
-    final pathExpr = _interpolatePath(op.path, pathParams);
+    final pathExpr = _requestPath(op, pathParams);
     final dioCall =
         refer('_dio')
             .property(dioMethod)
@@ -1656,6 +1657,28 @@ final class ServiceGenerator {
   // ---------------------------------------------------------------------------
   // Path interpolation
   // ---------------------------------------------------------------------------
+
+  /// The path argument of the Dio call: the interpolated path, made absolute
+  /// with the first of the operation's own `servers` (declared on the
+  /// operation or its path item) so it does not follow the client's base URL.
+  String _requestPath(
+    OperationItem op,
+    List<ParameterObject> pathParams, {
+    List<ServerObject>? servers,
+  }) {
+    final path = _interpolatePath(op.path, pathParams);
+    final own = servers ?? op.servers;
+    if (own.isEmpty) return path;
+    var server = own.first.defaultUrl;
+    while (server.endsWith('/')) {
+      server = server.substring(0, server.length - 1);
+    }
+    final escaped = server
+        .replaceAll(r'\', r'\\')
+        .replaceAll("'", r"\'")
+        .replaceAll(r'$', r'\$');
+    return "'$escaped${path.substring(1)}";
+  }
 
   String _interpolatePath(String path, List<ParameterObject> pathParams) {
     var result = path;

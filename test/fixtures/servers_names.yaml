@@ -1,0 +1,52 @@
+openapi: 3.0.3
+info:
+  title: Server names
+  version: "1"
+servers:
+  - url: https://example.com/{base-path}/{base_path}/{kind}/{mode}
+    variables:
+      base-path:
+        default: a
+        enum: [a, b]
+      base_path:
+        default: c
+        enum: [c, d]
+      kind:
+        default: value
+        enum: [value, in!, values, name]
+      mode:
+        default: x
+        enum: [x, y]
+  - url: https://example.com/{region-api}/{region$}/{base_path}/{basePath}
+    variables:
+      region-api:
+        default: eu
+        enum: [eu, us]
+      region$:
+        default: r
+      base_path:
+        default: p
+      basePath:
+        default: q
+paths:
+  /one:
+    get:
+      operationId: one
+      tags: [servers]
+      responses:
+        "204":
+          description: ok
+  /two:
+    get:
+      operationId: two
+      tags: [server0]
+      responses:
+        "204":
+          description: ok
+  /three:
+    get:
+      operationId: three
+      tags: [api_client_server1_region]
+      responses:
+        "204":
+          description: ok

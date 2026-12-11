@@ -232,6 +232,7 @@ The aggregator class (named by `client_name`) holds a `Dio` instance and one `la
 class MyApiClient {
   late Dio _dio;
   static const String _defaultBaseUrl = 'https://api.example.com/v1';
+  static const List<String> servers = ['https://api.example.com/v1'];
 
   late final UsersApi users = UsersApi(_dio);
   // ... one field per tag
@@ -291,6 +292,8 @@ final client = MyApiClient(
 | `oneOf` with `discriminator` | Sealed class + switch expression dispatch; opt-in `Unknown<Name>` variant for values the client does not know |
 | `oneOf` without `discriminator` | Sealed class + `fromJson` that tries each variant, most specific first |
 | `anyOf` | Not supported; causes a build error |
+| `servers` | `servers[0]` with its variable defaults is the default base URL; every server is listed in `static const List<String> servers`, and a server with `variables` gets a `static String serverN({...})` builder (typed enum for variables with `enum`) |
+| `servers` on a path item or an operation | The operation is sent to the first of those servers (variable defaults substituted), ignoring the client's `baseUrl` |
 | `securitySchemes` | `bearer`, `basic`, `apiKey` (header and query) |
 | `security` (document and operation level) | Supported: each operation's requirements (override, `security: []`, alternatives, optional `{}`, combined schemes) decide which auth interceptors apply |
 | Path parameters | Supported; URI-encoded via `Uri.encodeComponent` |

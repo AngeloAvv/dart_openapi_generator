@@ -5,6 +5,7 @@ import '../model/spec_document.dart';
 import 'operation_naming.dart';
 import 'ref_resolver.dart';
 import 'schema_parser.dart';
+import 'server_parser.dart';
 import 'source_map.dart';
 
 /// Standard HTTP methods defined in OpenAPI 3.0/3.1/3.2 PathItem.
@@ -80,6 +81,8 @@ final class OperationParser {
       // and not a PathItem metadata key)
       final additionalMethods = <String>[];
       final additionalMethodSecurity = <String, List<SecurityRequirement>>{};
+      final pathServers = parseServers(pathItem['servers']);
+      final additionalMethodServers = <String, List<ServerObject>>{};
       if (specVersion.startsWith('3.2')) {
         for (final key in pathItem.keys) {
           if (!_kPathItemMetadataKeys.contains(key)) {
@@ -88,6 +91,12 @@ final class OperationParser {
             additionalMethodSecurity[key.toString()] =
                 (raw is Map ? parseSecurity(raw['security']) : null) ??
                 documentSecurity;
+            final own =
+                raw is Map
+                    ? parseServers(raw['servers'])
+                    : const <ServerObject>[];
+            additionalMethodServers[key.toString()] =
+                own.isNotEmpty ? own : pathServers;
           }
         }
       }
@@ -110,6 +119,8 @@ final class OperationParser {
             pathLevelParams,
             additionalMethods,
             additionalMethodSecurity,
+            additionalMethodServers,
+            pathServers,
             documentSecurity,
           ),
         );
@@ -127,6 +138,8 @@ final class OperationParser {
     List<ParameterObject> pathLevelParams,
     List<String> additionalMethods,
     Map<String, List<SecurityRequirement>> additionalMethodSecurity,
+    Map<String, List<ServerObject>> additionalMethodServers,
+    List<ServerObject> pathServers,
     List<SecurityRequirement> documentSecurity,
   ) {
     final operationId = op['operationId'] as String?;
@@ -136,6 +149,7 @@ final class OperationParser {
     // `security: []` on the operation is an explicit "no credentials"; only a
     // missing key falls back to the document.
     final security = parseSecurity(op['security']) ?? documentSecurity;
+    final opServers = parseServers(op['servers']);
 
     // Operation-level params override path-level params with same name+location
     final opParams = _parseParameters(op['parameters'] as List? ?? [], pointer);
@@ -189,6 +203,8 @@ final class OperationParser {
       security: security,
       additionalMethods: additionalMethods,
       additionalMethodSecurity: additionalMethodSecurity,
+      additionalMethodServers: additionalMethodServers,
+      servers: opServers.isNotEmpty ? opServers : pathServers,
     );
   }
 
