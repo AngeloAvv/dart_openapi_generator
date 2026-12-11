@@ -20,6 +20,32 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Animal'
+  /animals:
+    post:
+      operationId: createAnimalForm
+      tags: [Animals]
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Animal'
+      responses:
+        "204":
+          description: created
+  /animals/upload:
+    post:
+      operationId: uploadAnimal
+      tags: [Animals]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Animal'
+      responses:
+        "204":
+          description: created
   /vehicles/{id}:
     get:
       operationId: getVehicle
@@ -46,6 +72,8 @@ components:
         mapping:
           cat: '#/components/schemas/Cat'
           dog: '#/components/schemas/Dog'
+          bird: '#/components/schemas/Bird'
+          base: '#/components/schemas/Animal'
     Cat:
       allOf:
         - $ref: '#/components/schemas/Animal'
@@ -60,6 +88,9 @@ components:
           properties:
             barks:
               type: boolean
+    Bird:
+      allOf:
+        - $ref: '#/components/schemas/Animal'
     Vehicle:
       type: object
       required: [type]

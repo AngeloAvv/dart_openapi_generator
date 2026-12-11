@@ -17,6 +17,10 @@ Map<String, SchemaObject> promoteDiscriminatedBases(
   Map<String, dynamic> rawSchemas,
 ) {
   final promoted = <String, SchemaObject>{};
+  // A composition that wraps a single schema takes that schema's name (the
+  // nullable `$ref` wrapper), so `Dog: {allOf: [{$ref: Animal}]}` is parsed as
+  // `Animal`. As a subtype it has to be `Dog`: the component key is its name.
+  final identified = <String, SchemaObject>{};
   for (final MapEntry(key: name, value: schema) in schemas.entries) {
     final raw = rawSchemas[name];
     final discriminator = raw is Map ? raw['discriminator'] : null;
@@ -26,34 +30,37 @@ Map<String, SchemaObject> promoteDiscriminatedBases(
         discriminator['propertyName'] is! String) {
       continue;
     }
-    final mapping = _mapping(discriminator['mapping']);
+    // A mapping of the base to itself is no subtype: decoding it through the
+    // base would never end, so it is left out and its value is unknown.
+    final mapping = _mapping(discriminator['mapping'], name);
     final extending = [
       for (final MapEntry(key: other, value: candidate) in schemas.entries)
         if (other != name &&
             candidate is AllOfSchema &&
-            candidate.name == other &&
-            _extends(candidate, name))
+            _extends(candidate, name, Set<SchemaObject>.identity()))
           other,
     ]..sort();
 
     // The mapped schemas decide when there is a mapping, otherwise every
     // schema extending the base is a variant named after itself.
     final targets = [
-      if (mapping != null) ...[
-        for (final target in mapping.values)
-          if (_specName(target) != name) _specName(target),
-      ] else
+      if (mapping != null)
+        for (final target in mapping.values) _specName(target)
+      else
         ...extending,
     ];
     final variants = <SchemaObject>[];
+    final named = <String, SchemaObject>{};
     for (final target in targets.toSet()) {
-      final variant = schemas[target];
+      final variant = _named(schemas[target], target);
       if (variant != null && !variants.contains(variant)) {
         variants.add(variant);
+        named[target] = variant;
       }
     }
     if (variants.isEmpty || extending.isEmpty) continue;
 
+    identified.addAll(named);
     promoted[name] = OneOfSchema(
       name: name,
       description: schema.description,
@@ -63,22 +70,45 @@ Map<String, SchemaObject> promoteDiscriminatedBases(
       discriminatorMapping: mapping,
     );
   }
-  return {for (final e in schemas.entries) e.key: promoted[e.key] ?? e.value};
+  return {
+    for (final e in schemas.entries)
+      e.key: promoted[e.key] ?? identified[e.key] ?? e.value,
+  };
 }
 
-/// Whether [schema] has the component [base] among its `allOf` members, at any
-/// depth.
-bool _extends(AllOfSchema schema, String base) => schema.schemas.any(
-  (member) => switch (member) {
-    ObjectSchema() => member.name == base,
-    AllOfSchema() => member.name == base || _extends(member, base),
-    _ => false,
-  },
-);
+/// [schema] under the name [name], when it is a composition named after
+/// something else.
+SchemaObject? _named(SchemaObject? schema, String name) => switch (schema) {
+  AllOfSchema() when schema.name != name => AllOfSchema(
+    name: name,
+    description: schema.description,
+    isNullable: schema.isNullable,
+    schemas: schema.schemas,
+  ),
+  _ => schema,
+};
 
-Map<String, String>? _mapping(Object? raw) {
+/// Whether [schema] has the component [base] among its `allOf` members, at any
+/// depth. Each schema is visited once, however many paths lead to it.
+bool _extends(AllOfSchema schema, String base, Set<SchemaObject> visited) {
+  if (!visited.add(schema)) return false;
+  return schema.schemas.any(
+    (member) => switch (member) {
+      ObjectSchema() => member.name == base,
+      AllOfSchema() => member.name == base || _extends(member, base, visited),
+      _ => false,
+    },
+  );
+}
+
+/// The mapping without the entries that point back at [base].
+Map<String, String>? _mapping(Object? raw, String base) {
   if (raw is! Map) return null;
-  return {for (final e in raw.entries) e.key.toString(): e.value.toString()};
+  return {
+    for (final e in raw.entries)
+      if (_specName(e.value.toString()) != base)
+        e.key.toString(): e.value.toString(),
+  };
 }
 
 String _specName(String reference) => reference.split('/').last;

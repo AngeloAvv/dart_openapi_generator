@@ -1415,6 +1415,17 @@ final class ServiceGenerator {
     }
 
     final modelName = requestBodySchemaName(op);
+    // A discriminated base is a sealed union of its subtypes: it has no
+    // fields of its own to encode.
+    if (modelName != null &&
+        _layout.oneOfPlan.branchesOf(modelName).isNotEmpty) {
+      return _planUntypedBody(
+        op,
+        requestBody,
+        'the "$mediaType" request body schema is a union of several schemas, '
+        'not a single object',
+      );
+    }
     final formSchema = _formSchema(schema);
     final properties =
         modelName == null

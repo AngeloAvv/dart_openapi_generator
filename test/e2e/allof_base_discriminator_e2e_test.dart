@@ -52,6 +52,14 @@ void main() {
     expect(found['dog'], 'dog:dog:false');
   });
 
+  test('a subtype that wraps only the base is a variant of it', () {
+    expect(found['bird'], 'bird:bird');
+  });
+
+  test('the base mapped to itself is not decoded through itself', () {
+    expect(found['base'], 'ArgumentError');
+  });
+
   test('without a mapping the schema name is the discriminator value', () {
     expect(found['car'], 'car:Car:4');
     expect(found['bike'], 'bike:Bike:21');
@@ -66,9 +74,24 @@ void main() {
   });
 
   test('an unknown or missing discriminator value is rejected', () {
-    expect(found['unknown'], isNot('decoded'));
-    expect(found['missing'], isNot('decoded'));
+    expect(found['unknown'], 'ArgumentError');
+    expect(found['missing'], 'ArgumentError');
   });
+
+  test(
+    'a form body typed as the base is sent as it is, with a warning',
+    () async {
+      final generated = await generateFixture('allof_base_discriminator.yaml');
+      final animals = generated.files['services/animals_api.dart']!;
+      for (final method in ['createAnimalForm', 'uploadAnimal']) {
+        expect(methodSource(animals, method), contains('Object body'));
+      }
+      expect(
+        generated.warnings.where((w) => w.contains('not a single object')),
+        hasLength(2),
+      );
+    },
+  );
 
   test('lenient mode and lenient_unions apply to the base', () async {
     final lenient = await generateFixture(

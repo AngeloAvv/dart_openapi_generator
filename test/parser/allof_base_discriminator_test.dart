@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:dart_openapi_generator/src/model/schema_object.dart';
+import 'package:dart_openapi_generator/src/parser/discriminated_base.dart';
 import 'package:dart_openapi_generator/src/parser/openapi_parser.dart';
 import 'package:dart_openapi_generator/src/parser/source_map.dart';
 import 'package:test/test.dart';
@@ -43,8 +44,9 @@ void main() {
       expect(animal.discriminatorMapping, {
         'cat': '#/components/schemas/Cat',
         'dog': '#/components/schemas/Dog',
+        'bird': '#/components/schemas/Bird',
       });
-      expect(animal.variants.map((v) => v.name), ['Cat', 'Dog']);
+      expect(animal.variants.map((v) => v.name), ['Cat', 'Dog', 'Bird']);
     });
 
     test('without a mapping the variants are the schemas extending it', () {
@@ -56,6 +58,49 @@ void main() {
     test('the subtypes stay allOf compositions', () {
       expect(schemas['Cat'], isA<AllOfSchema>());
     });
+
+    test('a subtype that wraps only the base keeps its own identity', () {
+      final animal = schemas['Animal']! as OneOfSchema;
+      expect(schemas['Bird']!.name, 'Bird');
+      expect(animal.variants.map((v) => v.name), contains('Bird'));
+    });
+
+    test('a mapping of the base to itself is not a variant', () {
+      final animal = schemas['Animal']! as OneOfSchema;
+      expect(animal.discriminatorMapping!.keys, isNot(contains('base')));
+    });
+
+    test(
+      'a densely shared allOf graph is walked once per schema',
+      () {
+        // Each level extends the previous one twice: 2^40 paths, 41 schemas,
+        // none of which extends Base.
+        const base = ObjectSchema(name: 'Base', properties: [], required: []);
+        final graph = <String, SchemaObject>{
+          'Base': base,
+          'L0': const AllOfSchema(
+            name: 'L0',
+            schemas: [
+              ObjectSchema(name: 'Other', properties: [], required: []),
+            ],
+          ),
+        };
+        for (var i = 1; i < 40; i++) {
+          final previous = graph['L${i - 1}']!;
+          graph['L$i'] = AllOfSchema(
+            name: 'L$i',
+            schemas: [previous, previous],
+          );
+        }
+        final promoted = promoteDiscriminatedBases(graph, {
+          'Base': {
+            'discriminator': {'propertyName': 'kind'},
+          },
+        });
+        expect(promoted['Base'], isA<ObjectSchema>());
+      },
+      timeout: const Timeout(Duration(seconds: 10)),
+    );
 
     test('a base nobody extends stays an object', () {
       final objectOnly = const OpenApiParser().parse({

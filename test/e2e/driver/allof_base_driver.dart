@@ -41,6 +41,7 @@ ApiClient _client(Object body) => ApiClient(
 String _animal(Animal animal) => switch (animal) {
   Cat(:final kind, :final meows) => 'cat:$kind:$meows',
   Dog(:final kind, :final barks) => 'dog:$kind:$barks',
+  Bird(:final kind) => 'bird:$kind',
   _ => 'other:${animal.runtimeType}',
 };
 
@@ -70,6 +71,7 @@ Future<void> main(List<String> args, SendPort port) async {
     'kind': 'dog',
     'barks': false,
   }).animals.getAnimal('2');
+  final bird = await _client({'kind': 'bird'}).animals.getAnimal('5');
   final car = await _client({
     'type': 'Car',
     'doors': 4,
@@ -82,11 +84,13 @@ Future<void> main(List<String> args, SendPort port) async {
   port.send({
     'cat': _animal(cat),
     'dog': _animal(dog),
+    'bird': _animal(bird),
     'car': _vehicle(car),
     'bike': _vehicle(bike),
     'catJson': cat.toJson(),
     'subtypeAlone': Cat.fromJson({'kind': 'cat', 'meows': true}).meows,
-    'unknown': await _failure({'kind': 'bird'}),
+    'unknown': await _failure({'kind': 'fish'}),
+    'base': await _failure({'kind': 'base'}),
     'missing': await _failure({'meows': true}),
   });
 }
