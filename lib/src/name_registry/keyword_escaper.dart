@@ -36,3 +36,57 @@ const Set<String> kDartKeywords = {
 /// Returns [identifier] unchanged if it is not in [kDartKeywords].
 String escapeKeyword(String identifier) =>
     kDartKeywords.contains(identifier) ? '${identifier}_' : identifier;
+
+/// Members every generated model class has (or that `Object` has), which a
+/// property of the same name would clash with.
+const Set<String> kReservedMembers = {
+  'hashCode',
+  'toJson',
+  'copyWith',
+  'fromJson',
+  'runtimeType',
+  'toString',
+  'noSuchMethod',
+};
+
+/// Escapes [identifier] if it is a Dart keyword or one of [kReservedMembers]
+/// (`hashCode` → `hashCode_`).
+String escapeMember(String identifier) =>
+    kReservedMembers.contains(identifier)
+        ? '${identifier}_'
+        : escapeKeyword(identifier);
+
+/// Names the generated code refers to without a prefix and that a schema
+/// class must therefore not take: the Dart core types it spells out. The
+/// exports of `package:dio` are not among them: every generated file imports
+/// it with a prefix (see `dio_prefix.dart`).
+const Set<String> kReservedClassNames = {
+  // dart:core, dart:typed_data and dart:convert, as used by the generated code
+  'ArgumentError', 'BigInt', 'Comparable', 'DateTime', 'Duration', 'Enum',
+  'Error', 'Exception', 'FormatException', 'Future', 'Iterable', 'List', 'Map',
+  'MapEntry', 'Never', 'Null', 'Object', 'RegExp', 'Set', 'StateError',
+  'Stream', 'String', 'StringBuffer', 'Type', 'TypeError', 'Uint8List', 'Uri',
+  'bool', 'double', 'dynamic', 'int', 'num', 'void',
+};
+
+/// Members an enum has (or that `Object` has) and that the generated enum
+/// declares itself: a value of the same name would clash with them.
+///
+/// `copyWith` is not among them: unlike a model class, an enum has none.
+const Set<String> kReservedEnumValues = {
+  'values',
+  'index',
+  'hashCode',
+  'runtimeType',
+  'toString',
+  'noSuchMethod',
+  'fromJson',
+  'toJson',
+};
+
+/// Escapes [identifier] if it is a Dart keyword or one of
+/// [kReservedEnumValues] (`values` → `values_`).
+String escapeEnumValue(String identifier) =>
+    kReservedEnumValues.contains(identifier)
+        ? '${identifier}_'
+        : escapeKeyword(identifier);

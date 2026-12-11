@@ -5,6 +5,7 @@ import '../model/schema_object.dart';
 import '../model/spec_document.dart';
 import '../name_registry/name_registry.dart';
 import 'code_builder_helpers.dart';
+import 'dio_prefix.dart';
 
 /// One property of a form body model (`application/x-www-form-urlencoded` or
 /// `multipart/form-data`), as the service method encodes it.
@@ -146,9 +147,9 @@ final class FormBodyEncoder {
           );
         } else if (!explode) {
           final format = switch (style) {
-            'form' => 'ListFormat.csv',
-            'spaceDelimited' => 'ListFormat.ssv',
-            'pipeDelimited' => 'ListFormat.pipes',
+            'form' => '${dioRef('ListFormat')}.csv',
+            'spaceDelimited' => '${dioRef('ListFormat')}.ssv',
+            'pipeDelimited' => '${dioRef('ListFormat')}.pipes',
             _ => null,
           };
           if (format == null) {
@@ -233,8 +234,8 @@ final class FormBodyEncoder {
         return 'formData.fields.add(MapEntry($name, $text));';
       }
       return 'formData.files.add(MapEntry($name, '
-          'MultipartFile.fromString($text, '
-          'contentType: DioMediaType.parse(${dartStringLiteral(contentType)}))));';
+          '${dioRef('MultipartFile')}.fromString($text, '
+          'contentType: ${dioRef('DioMediaType')}.parse(${dartStringLiteral(contentType)}))));';
     }
 
     // An object (or anything else without a text form): a JSON part.
@@ -245,10 +246,11 @@ final class FormBodyEncoder {
       );
     }
     final json = _hasToJson(schema) ? '$value.toJson()' : value;
-    var partType = "DioMediaType('application', 'json')";
+    var partType = "${dioRef('DioMediaType')}('application', 'json')";
     if (contentType != null) {
       if (classifyMediaType(contentType) == MediaTypeKind.json) {
-        partType = 'DioMediaType.parse(${dartStringLiteral(contentType)})';
+        partType =
+            '${dioRef('DioMediaType')}.parse(${dartStringLiteral(contentType)})';
       } else {
         _warn(
           'multipart property "${property.wireName}" is an object declared as '
@@ -258,7 +260,7 @@ final class FormBodyEncoder {
       }
     }
     return 'formData.files.add(MapEntry($name, '
-        'MultipartFile.fromString(jsonEncode($json), contentType: $partType)));';
+        '${dioRef('MultipartFile')}.fromString(jsonEncode($json), contentType: $partType)));';
   }
 
   /// The media type of the part sent for [property], from its

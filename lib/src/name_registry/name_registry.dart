@@ -6,6 +6,18 @@ import '../model/spec_document.dart';
 import '../parser/operation_naming.dart';
 import 'keyword_escaper.dart';
 import 'name_converter.dart';
+import 'unique_names.dart';
+
+/// Core functions the generated model code calls unprefixed (`copyWith` and
+/// `==`), and the core types it names in casts (`as int?`): a field must not
+/// take their names and shadow them.
+const Set<String> kReservedMemberNames = {
+  'identical',
+  'int',
+  'bool',
+  'double',
+  'num',
+};
 
 /// Immutable registry mapping OpenAPI spec names to valid Dart identifiers.
 ///
@@ -16,15 +28,18 @@ import 'name_converter.dart';
 /// Internal state:
 ///   - [_classNames]: spec component name → Dart class name
 ///     Example: `{'User' → 'User', 'payment_method' → 'PaymentMethod'}`
-///   - [_fieldNames]: `'SchemaName/propertyName'` → Dart field name
-///     Example: `{'User/created_at' → 'createdAt', 'User/class' → 'class_'}`
+///   - [_fieldNames]: spec schema name → spec property name → Dart field name
+///     Example: `{'User' → {'created_at' → 'createdAt', 'class' → 'class_'}}`
 ///
 /// Exposed only via [dartClassName] and [dartFieldName].
 final class NameRegistry {
   final Map<String, String> _classNames;
-  final Map<String, String> _fieldNames;
+  final Map<String, Map<String, String>> _fieldNames;
 
   NameRegistry._internal(this._classNames, this._fieldNames);
+
+  /// Every Dart class name the registry allocated.
+  Iterable<String> get dartClassNames => _classNames.values;
 
   /// Returns the Dart class name for the spec component named [specName].
   ///
@@ -39,17 +54,13 @@ final class NameRegistry {
 
   /// Returns the Dart field name for [propertyName] on schema [schemaName].
   ///
-  /// Key format: `'$schemaName/$propertyName'` (slash separator).
-  ///
   /// Throws [StateError] if the combination was not registered.
-  String dartFieldName(String schemaName, String propertyName) {
-    final key = '$schemaName/$propertyName';
-    return _fieldNames[key] ??
-        (throw StateError(
-          'NameRegistry has no field entry for "$key". '
-          'Ensure "$schemaName" was registered and "$propertyName" is a property.',
-        ));
-  }
+  String dartFieldName(String schemaName, String propertyName) =>
+      _fieldNames[schemaName]?[propertyName] ??
+      (throw StateError(
+        'NameRegistry has no field entry for "$schemaName/$propertyName". '
+        'Ensure "$schemaName" was registered and "$propertyName" is a property.',
+      ));
 }
 
 /// Builds an immutable [NameRegistry] from [document].
@@ -63,16 +74,29 @@ final class NameRegistry {
 ///       or `<Method><PathSegments>Response` fallback.
 ///     - Property names within each ObjectSchema.
 ///   Pass 2 — Convert + validate:
-///     - Apply [toPascalCase] + [escapeKeyword] to class names.
-///     - Apply [toLowerCamelCase] + [escapeKeyword] to field names.
-///     - Detect duplicates across all generated class names.
+///     - Apply [toClassIdentifier] to class names, [toMemberIdentifier] to
+///       field names.
+///     - Make every name unique (class names registry-wide, field names per
+///       class).
 ///
-/// Throws [OpenApiParseException] if duplicate generated names are detected.
+/// Two spec names that convert to the same Dart name do not fail: the later
+/// one gets a numeric suffix (`user_name` and `userName` → `userName`,
+/// `userName2`). Names that would clash with generated members, Dart keywords,
+/// the Dart core types or [reservedClassNames] are escaped or
+/// suffixed the same way.
+///
+/// [reservedClassNames] are Dart class names generated outside the models
+/// (the client and the services), which a schema must not take: all of them
+/// are exported from the same barrel.
 ///
 /// [oneOfPlan] is the document's `oneOf` classification. Pass the instance
 /// shared with [ModelLayout] so the whole pipeline agrees on the synthesised
 /// branch names; when omitted it is built here from [document].
-NameRegistry buildNameRegistry(SpecDocument document, {OneOfPlan? oneOfPlan}) {
+NameRegistry buildNameRegistry(
+  SpecDocument document, {
+  OneOfPlan? oneOfPlan,
+  Set<String> reservedClassNames = const {},
+}) {
   final plan = oneOfPlan ?? OneOfPlan.build(document);
   // --- Pass 1: Collect ---
   // Map from spec name → first-seen spec location (for duplicate error messages)
@@ -103,7 +127,7 @@ NameRegistry buildNameRegistry(SpecDocument document, {OneOfPlan? oneOfPlan}) {
           schema is AllOfSchema);
 
   for (final op in document.operations) {
-    final base = operationBaseName(op.operationId, op.method, op.path);
+    final base = op.baseName;
     if (base.isEmpty) {
       throw OpenApiParseException(
         'Could not derive a non-empty base name for operation '
@@ -148,31 +172,20 @@ NameRegistry buildNameRegistry(SpecDocument document, {OneOfPlan? oneOfPlan}) {
   }
 
   // Collect property names per schema
-  // Key: 'specName/propertyName' → (fieldSpecName, source description)
-  final fieldSpecNames = <String, (String, String)>{};
+  // Key: owner spec name → property spec names, in spec order
+  final fieldSpecNames = <String, Set<String>>{};
 
   void collectProperties(String schemaName, SchemaObject schema) {
     if (schema is ObjectSchema) {
       for (final prop in schema.properties) {
-        final key = '$schemaName/${prop.specName}';
-        fieldSpecNames[key] = (
-          prop.specName,
-          '#/components/schemas/$schemaName/properties/${prop.specName}',
-        );
+        fieldSpecNames.putIfAbsent(schemaName, () => {}).add(prop.specName);
       }
     } else if (schema is AllOfSchema) {
       // allOf: register all member ObjectSchema properties under the allOf schema name.
       // _emitAllOfClass creates a synthetic ObjectSchema with specName = schemaName,
       // so field lookups will be '$schemaName/$propName'.
       for (final prop in flattenAllOf(schema).properties.values) {
-        final key = '$schemaName/${prop.specName}';
-        fieldSpecNames.putIfAbsent(
-          key,
-          () => (
-            prop.specName,
-            '#/components/schemas/$schemaName/allOf/properties/${prop.specName}',
-          ),
-        );
+        fieldSpecNames.putIfAbsent(schemaName, () => {}).add(prop.specName);
       }
     } else if (schema is OneOfSchema) {
       // Register field names for embedded variant ObjectSchemas so that
@@ -183,19 +196,22 @@ NameRegistry buildNameRegistry(SpecDocument document, {OneOfPlan? oneOfPlan}) {
         if (variant is ObjectSchema) {
           // Use the variant's named identity if available; otherwise synthesise
           // a name so that anonymous inline variants are not silently skipped.
+          // The plan may have renamed the branch to dodge a colliding name:
+          // register the fields under the name the generator will ask for.
+          final branch =
+              plan
+                  .branchesOf(schemaName)
+                  .whereType<InlineObjectBranch>()
+                  .where((b) => b.index == i)
+                  .firstOrNull;
           final variantName =
               (variant.name != null && variant.name!.isNotEmpty)
                   ? variant.name!
-                  : '${schemaName}Variant$i';
+                  : branch?.specName ?? '${schemaName}Variant$i';
           for (final prop in variant.properties) {
-            final key = '$variantName/${prop.specName}';
-            fieldSpecNames.putIfAbsent(
-              key,
-              () => (
-                prop.specName,
-                '#/components/schemas/$schemaName/oneOf/$variantName/properties/${prop.specName}',
-              ),
-            );
+            fieldSpecNames
+                .putIfAbsent(variantName, () => {})
+                .add(prop.specName);
           }
         }
       }
@@ -206,46 +222,61 @@ NameRegistry buildNameRegistry(SpecDocument document, {OneOfPlan? oneOfPlan}) {
     collectProperties(entry.key, entry.value);
   }
 
-  // --- Pass 2: Convert, escape, detect duplicates ---
-  // Class names: spec name → Dart class name
+  // --- Pass 2: Convert, escape, make unique ---
+  // Class names: spec name → Dart class name. Every spec name keeps its
+  // natural converted name unless another one already claimed it (or it is a
+  // reserved name): the later one gets a numeric suffix (`Foo2`), so the
+  // result depends only on the order of the spec.
   final classNames = <String, String>{};
-  // Reverse map for duplicate detection: generated Dart name → first spec source
-  final generatedClassNames = <String, String>{}; // dartName → specName
-
-  for (final entry in classSpecNames.entries) {
-    final specName = entry.key;
-    final source = entry.value;
-    final dartName = escapeKeyword(toPascalCase(specName));
-
-    if (dartName.isEmpty || !RegExp(r'^[a-zA-Z_]').hasMatch(dartName)) {
-      throw OpenApiParseException(
-        'Spec component name "$specName" produces an invalid Dart class name '
-        '"$dartName". Class names must be non-empty and start with a letter or '
-        'underscore. Rename the schema in the spec.',
-        jsonPointer: source,
-      );
+  final taken = <String>{...kReservedClassNames, ...reservedClassNames};
+  final natural = {
+    for (final specName in classSpecNames.keys)
+      specName: toClassIdentifier(specName),
+  };
+  // Two classes also must not share a file: a model lives in the file named
+  // after its class (`Ab2` and `AB2` would both be `ab2.dart`).
+  final takenFiles = <String>{};
+  bool claim(String name) {
+    if (taken.contains(name) || takenFiles.contains(toSnakeCase(name))) {
+      return false;
     }
-
-    if (generatedClassNames.containsKey(dartName)) {
-      final firstSource = generatedClassNames[dartName]!;
-      throw OpenApiParseException(
-        'Duplicate generated Dart class name "$dartName" produced by two spec locations: '
-        '"$firstSource" and "$source". Rename one of the schemas or operations to avoid '
-        'the collision.',
-        jsonPointer: source,
-      );
-    }
-    generatedClassNames[dartName] = source;
-    classNames[specName] = dartName;
+    taken.add(name);
+    takenFiles.add(toSnakeCase(name));
+    return true;
   }
 
-  // Field names: 'specName/propName' → Dart field name
-  final fieldNames = <String, String>{};
-  for (final entry in fieldSpecNames.entries) {
-    final key = entry.key;
-    final (propName, _) = entry.value;
-    fieldNames[key] = escapeKeyword(toLowerCamelCase(propName));
+  // A name nobody else converts to wins over a suffix another name needs: the
+  // first claim on a natural name is made before any suffix is picked.
+  final deferred = <String>[];
+  for (final entry in natural.entries) {
+    if (claim(entry.value)) {
+      classNames[entry.key] = entry.value;
+    } else {
+      deferred.add(entry.key);
+    }
   }
+  for (final specName in deferred) {
+    final base = natural[specName]!;
+    var n = 1;
+    var candidate = base;
+    while (!claim(candidate)) {
+      n++;
+      candidate = '$base$n';
+    }
+    classNames[specName] = candidate;
+  }
+
+  // Field names: schema → property → Dart field name, unique per class.
+  final fieldNames = <String, Map<String, String>>{};
+  fieldSpecNames.forEach((owner, props) {
+    final propList = props.toList();
+    final allocated = allocateUniqueNames([
+      for (final prop in propList) toMemberIdentifier(prop),
+    ], reserved: kReservedMemberNames);
+    fieldNames[owner] = {
+      for (var i = 0; i < propList.length; i++) propList[i]: allocated[i],
+    };
+  });
 
   return NameRegistry._internal(classNames, fieldNames);
 }

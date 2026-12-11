@@ -238,8 +238,10 @@ enum UserRole {
 
 Enum values are sorted alphabetically by their sanitized Dart identifier. Wire values with
 special characters (spaces, hyphens, leading digits) are sanitized to valid camelCase Dart
-identifiers. If sanitization produces a duplicate identifier, generation fails with a clear
-error asking you to rename the conflicting values in the spec.
+identifiers. If sanitization produces a duplicate identifier (`in-progress` and `in_progress`),
+the later value in spec order gets a numeric suffix (`inProgress2`); each keeps its own wire
+value. A value named like a member every enum has (`values`, `index`, `toJson`, `fromJson`) gets
+a trailing underscore.
 
 ### Inline enums
 
@@ -473,11 +475,17 @@ class `{Tag}Api`. Every method:
 - Documents `Throws [DioException] on non-2xx response.` in its dartdoc
 - URL-encodes path parameters with `Uri.encodeComponent`
 
+Every generated file imports Dio with a prefix, `import 'package:dio/dio.dart' as dio_;`, and
+spells each of its types through it (`dio_.Dio`, `dio_.Options`, `dio_.DioException`, ...). The
+exports of Dio therefore never clash with the models: a schema can be named `Response`, `Options` or
+`FormData`. Import `package:dio/dio.dart` in your own code as usual; only the generated files use
+the prefix.
+
 Verbatim `listUsers` method from `example/lib/generated/services/users_api.dart`:
 
 ```dart title="lib/generated/services/users_api.dart"
 class UsersApi {
-  final Dio _dio;
+  final dio_.Dio _dio;
 
   const UsersApi(this._dio);
 
@@ -486,18 +494,18 @@ class UsersApi {
   /// Throws [DioException] on non-2xx response.
   Future<List<User>> listUsers({
     int? page,
-    CancelToken? cancelToken,
+    dio_.CancelToken? cancelToken,
     Map<String, dynamic>? headers,
     Map<String, dynamic>? extra,
-    ValidateStatus? validateStatus,
-    ProgressCallback? onReceiveProgress,
+    dio_.ValidateStatus? validateStatus,
+    dio_.ProgressCallback? onReceiveProgress,
   }) async {
     final response = await _dio.get<List<dynamic>>(
       '/users',
       queryParameters: {
         if (page != null) 'page': page,
       },
-      options: Options(
+      options: dio_.Options(
           headers: headers, extra: extra, validateStatus: validateStatus),
       cancelToken: cancelToken,
       onReceiveProgress: onReceiveProgress,
@@ -560,8 +568,8 @@ Future<TokenResponse> createSession(
   final response = await _dio.post<Map<String, dynamic>>(
     '/auth/session',
     data: body.toJson(),
-    options: Options(
-      contentType: Headers.formUrlEncodedContentType,
+    options: dio_.Options(
+      contentType: dio_.Headers.formUrlEncodedContentType,
       // ...
 ```
 
@@ -587,13 +595,13 @@ method on every call, one part per property in spec order:
 /// [body] is sent as `multipart/form-data`, encoded into a new [FormData] on
 /// every call. A [FormData] can be sent only once: an interceptor that sends
 /// this request again (a token refresh, a retry) has to send a copy,
-/// `(options.data as FormData).clone()`, instead of the same instance.
+/// `(options.data as dio_.FormData).clone()`, instead of the same instance.
 Future<void> uploadAvatar(
   String id,
   UploadAvatarRequest body, {
   // ...
 }) async {
-  final formData = FormData();
+  final formData = dio_.FormData();
   if (body.caption != null) {
     formData.fields.add(MapEntry('caption', body.caption!));
   }

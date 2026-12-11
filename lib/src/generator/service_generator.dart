@@ -5,12 +5,14 @@ import '../layout/model_layout.dart';
 import '../model/media_type.dart';
 import '../model/schema_object.dart';
 import '../model/spec_document.dart';
-import '../name_registry/keyword_escaper.dart';
 import '../name_registry/name_converter.dart';
 import '../name_registry/name_registry.dart';
+import '../name_registry/service_names.dart';
+import '../name_registry/unique_names.dart';
 import '../parser/operation_naming.dart';
 import 'code_builder_emitter.dart';
 import 'code_builder_helpers.dart';
+import 'dio_prefix.dart';
 import 'form_body.dart';
 import 'parameter_serialization.dart';
 
@@ -37,6 +39,9 @@ final class ServiceGenerator {
   /// matching the `toJson()` of the models.
   final DateTimeConverter _dateTimeConverter;
 
+  /// The (escaped) class name of the client: no service may take it.
+  final String _clientClassName;
+
   static const _getLikeMethods = {'get', 'head', 'options'};
   static const _deleteLikeMethods = {'delete'};
   static const _namedDioMethods = {
@@ -57,7 +62,9 @@ final class ServiceGenerator {
     this._layout, {
     this.onWarning,
     DateTimeConverter dateTimeConverter = DateTimeConverter.iso8601,
-  }) : _dateTimeConverter = dateTimeConverter;
+    String clientClassName = 'ApiClient',
+  }) : _dateTimeConverter = dateTimeConverter,
+       _clientClassName = clientClassName;
 
   /// Generates one Dart source file per tag in [document].
   ///
@@ -86,12 +93,17 @@ final class ServiceGenerator {
     // as text or bytes.
     final untypedPrimary = <String>[];
 
+    final services = ServiceNames.forDocument(document, _clientClassName);
     final result = <String, String>{};
     for (final tag in sortedTags) {
       final ops = tagGroups[tag]!;
-      final fileName = _tagToFileName(tag);
-      final source = _emitServiceFile(tag, ops, non200Primary, untypedPrimary);
-      result[fileName] = source;
+      final service = services.of(tag);
+      result[service.fileName] = _emitServiceFile(
+        service.className,
+        ops,
+        non200Primary,
+        untypedPrimary,
+      );
     }
 
     if (non200Primary.isNotEmpty) {
@@ -114,12 +126,11 @@ final class ServiceGenerator {
   // ---------------------------------------------------------------------------
 
   String _emitServiceFile(
-    String tag,
+    String className,
     List<OperationItem> ops,
     List<String> non200Primary,
     List<String> untypedPrimary,
   ) {
-    final className = _tagToClassName(tag);
     final bodyPlans = {for (final op in ops) op: _planBody(op)};
     final imports = _collectImports(ops, bodyPlans);
     final dartImports = {
@@ -129,15 +140,19 @@ final class ServiceGenerator {
     };
 
     // Sort ops alphabetically by derived method name
+    final methodNames = _allocateMethodNames(ops);
     final sortedOps =
-        ops.toList()..sort((a, b) => _methodName(a).compareTo(_methodName(b)));
+        ops.toList()..sort(
+          (a, b) =>
+              methodNames.operations[a]!.compareTo(methodNames.operations[b]!),
+        );
 
     return emitLibrary(
       Library((lib) {
         for (final imp in dartImports.toList()..sort()) {
           lib.directives.add(Directive.import(imp));
         }
-        lib.directives.add(Directive.import('package:dio/dio.dart'));
+        lib.directives.add(dioImportDirective());
         for (final imp in imports) {
           lib.directives.add(Directive.import(imp));
         }
@@ -148,7 +163,7 @@ final class ServiceGenerator {
             c.fields.add(
               Field((f) {
                 f.name = '_dio';
-                f.type = refer('Dio');
+                f.type = refer(dioRef('Dio'));
                 f.modifier = FieldModifier.final$;
               }),
             );
@@ -166,12 +181,20 @@ final class ServiceGenerator {
 
             for (final op in sortedOps) {
               c.methods.add(
-                _buildMethod(op, bodyPlans[op]!, non200Primary, untypedPrimary),
+                _buildMethod(
+                  op,
+                  methodNames.operations[op]!,
+                  bodyPlans[op]!,
+                  non200Primary,
+                  untypedPrimary,
+                ),
               );
             }
 
             // Emit additionalMethod stubs after all standard methods
-            c.methods.addAll(_buildAdditionalMethods(sortedOps));
+            c.methods.addAll(
+              _buildAdditionalMethods(sortedOps, methodNames.additional),
+            );
           }),
         );
       }),
@@ -314,6 +337,7 @@ final class ServiceGenerator {
 
   Method _buildMethod(
     OperationItem op,
+    String methodName,
     _BodyPlan body,
     List<String> non200Primary,
     List<String> untypedPrimary,
@@ -343,7 +367,7 @@ final class ServiceGenerator {
 
     final returnType = _resolveReturnType(op, non200Primary, untypedPrimary);
     final responseKind = _responseKind(op);
-    final methodName = _methodName(op);
+    final names = _parameterNames(op);
     final orderedPathParams = _extractPathParamOrder(op.path, pathParams);
     final hasBody = body.type != null;
     final bodyRequired = body.required;
@@ -375,8 +399,7 @@ final class ServiceGenerator {
         m.docs.add('///');
         m.docs.add('/// Parameters:');
         for (final p in paramsWithDesc) {
-          final dartParamName = escapeKeyword(toLowerCamelCase(p.name));
-          m.docs.addAll(_docLines('- [$dartParamName] ${p.description}'));
+          m.docs.addAll(_docLines('- [${names[p]}] ${p.description}'));
         }
       }
       final responseDoc = switch (responseKind) {
@@ -398,7 +421,7 @@ final class ServiceGenerator {
         }
       }
       m.docs.add('///');
-      m.docs.add('/// Throws [DioException] on non-2xx response.');
+      m.docs.add('/// Throws [${dioRef('DioException')}] on non-2xx response.');
 
       m.name = methodName;
       m.returns = refer(returnType);
@@ -406,7 +429,7 @@ final class ServiceGenerator {
 
       // Positional required params: path params first, then required body
       for (final p in orderedPathParams) {
-        final dartName = escapeKeyword(toLowerCamelCase(p.name));
+        final dartName = names[p]!;
         final type = _schemaParamType(p.schema, required: true);
         m.requiredParameters.add(
           Parameter((param) {
@@ -426,7 +449,7 @@ final class ServiceGenerator {
 
       // Named params: required query params first, then optional query params
       for (final p in queryParams) {
-        final dartName = escapeKeyword(toLowerCamelCase(p.name));
+        final dartName = names[p]!;
         final type = _schemaParamType(p.schema, required: p.required);
         m.optionalParameters.add(
           Parameter((param) {
@@ -439,7 +462,7 @@ final class ServiceGenerator {
       }
       // Header params
       for (final p in headerParams) {
-        final dartName = escapeKeyword(toLowerCamelCase(p.name));
+        final dartName = names[p]!;
         m.optionalParameters.add(
           Parameter((param) {
             param.name = dartName;
@@ -478,7 +501,7 @@ final class ServiceGenerator {
       m.optionalParameters.add(
         Parameter((p) {
           p.name = 'cancelToken';
-          p.type = refer('CancelToken?');
+          p.type = refer('${dioRef('CancelToken')}?');
           p.named = true;
         }),
       );
@@ -499,7 +522,7 @@ final class ServiceGenerator {
       m.optionalParameters.add(
         Parameter((p) {
           p.name = 'validateStatus';
-          p.type = refer('ValidateStatus?');
+          p.type = refer('${dioRef('ValidateStatus')}?');
           p.named = true;
         }),
       );
@@ -507,7 +530,7 @@ final class ServiceGenerator {
         m.optionalParameters.add(
           Parameter((p) {
             p.name = 'onSendProgress';
-            p.type = refer('ProgressCallback?');
+            p.type = refer('${dioRef('ProgressCallback')}?');
             p.named = true;
           }),
         );
@@ -516,7 +539,7 @@ final class ServiceGenerator {
         m.optionalParameters.add(
           Parameter((p) {
             p.name = 'onReceiveProgress';
-            p.type = refer('ProgressCallback?');
+            p.type = refer('${dioRef('ProgressCallback')}?');
             p.named = true;
           }),
         );
@@ -527,6 +550,7 @@ final class ServiceGenerator {
         pathParams: pathParams,
         queryParams: queryParams,
         headerParams: headerParams,
+        names: names,
         returnType: returnType,
         responseKind: responseKind,
         body: body,
@@ -538,7 +562,10 @@ final class ServiceGenerator {
   // Additional method stubs (3.2)
   // ---------------------------------------------------------------------------
 
-  List<Method> _buildAdditionalMethods(List<OperationItem> ops) {
+  List<Method> _buildAdditionalMethods(
+    List<OperationItem> ops,
+    Map<String, String> methodNames,
+  ) {
     final methods = <Method>[];
     final emitted = <String>{};
 
@@ -551,11 +578,11 @@ final class ServiceGenerator {
           'Generated 3.2 non-standard verb stub: "$verb ${op.path}"',
         );
 
-        final suffix = _pathToMethodSuffix(op.path);
-        final methodName = escapeKeyword(toLowerCamelCase('$verb$suffix'));
+        final methodName = methodNames[key]!;
         final pathExpr = _requestPath(
           op,
           op.parameters.where((p) => p.location == 'path').toList(),
+          _parameterNames(op),
           servers: op.additionalMethodServers[verb] ?? const [],
         );
 
@@ -565,14 +592,16 @@ final class ServiceGenerator {
               '/// ${verb.toUpperCase()} ${op.path} (OpenAPI 3.2 additional operation)',
             );
             m.docs.add('///');
-            m.docs.add('/// Throws [DioException] on non-2xx response.');
+            m.docs.add(
+              '/// Throws [${dioRef('DioException')}] on non-2xx response.',
+            );
             m.name = methodName;
             m.returns = refer('Future<void>');
             m.modifier = MethodModifier.async;
             m.optionalParameters.addAll([
               Parameter((p) {
                 p.name = 'cancelToken';
-                p.type = refer('CancelToken?');
+                p.type = refer('${dioRef('CancelToken')}?');
                 p.named = true;
               }),
               Parameter((p) {
@@ -587,17 +616,17 @@ final class ServiceGenerator {
               }),
               Parameter((p) {
                 p.name = 'validateStatus';
-                p.type = refer('ValidateStatus?');
+                p.type = refer('${dioRef('ValidateStatus')}?');
                 p.named = true;
               }),
               Parameter((p) {
                 p.name = 'onSendProgress';
-                p.type = refer('ProgressCallback?');
+                p.type = refer('${dioRef('ProgressCallback')}?');
                 p.named = true;
               }),
               Parameter((p) {
                 p.name = 'onReceiveProgress';
-                p.type = refer('ProgressCallback?');
+                p.type = refer('${dioRef('ProgressCallback')}?');
                 p.named = true;
               }),
             ]);
@@ -607,7 +636,7 @@ final class ServiceGenerator {
                   .call(
                     [CodeExpression(Code(pathExpr))],
                     {
-                      'options': refer('Options').call([], {
+                      'options': refer(dioRef('Options')).call([], {
                         'method': literalString(verb.toUpperCase()),
                         'headers': refer('headers'),
                         'extra': _buildExtraExpr(
@@ -640,6 +669,7 @@ final class ServiceGenerator {
     required List<ParameterObject> pathParams,
     required List<ParameterObject> queryParams,
     required List<ParameterObject> headerParams,
+    required _ParameterNames names,
     required String returnType,
     required _ResponseKind responseKind,
     required _BodyPlan body,
@@ -663,14 +693,15 @@ final class ServiceGenerator {
 
     return Block.of([
       ..._buildWarningComments(op),
-      ..._buildHeaderStatements(headerParams),
-      ..._buildQueryStatements(queryParams),
+      ..._buildHeaderStatements(headerParams, names),
+      ..._buildQueryStatements(queryParams, names),
       for (final statement in body.statements) Code(statement),
       ..._buildDioCallStatements(
         op,
         pathParams: pathParams,
         queryParams: queryParams,
         headerParams: headerParams,
+        names: names,
         method: method,
         isGetLike: isGetLike,
         isDeleteLike: isDeleteLike,
@@ -703,11 +734,16 @@ final class ServiceGenerator {
         '// NOTE: only 2xx responses are handled. Add error handling for: '
         '${op.responses.keys.where((k) => !k.startsWith('2') && k != 'default').join(', ')}',
       ),
-      Code('// Access error body via: (e as DioException).response?.data'),
+      Code(
+        '// Access error body via: (e as ${dioRef('DioException')}).response?.data',
+      ),
     ];
   }
 
-  List<Code> _buildHeaderStatements(List<ParameterObject> headerParams) {
+  List<Code> _buildHeaderStatements(
+    List<ParameterObject> headerParams,
+    _ParameterNames names,
+  ) {
     if (headerParams.isEmpty) return const [];
     final requiredH = headerParams.where((p) => p.required).toList();
     final optionalH = headerParams.where((p) => !p.required).toList();
@@ -715,10 +751,7 @@ final class ServiceGenerator {
       declareFinal('specHeaders')
           .assign(
             literalMap(
-              {
-                for (final p in requiredH)
-                  p.name: refer(escapeKeyword(toLowerCamelCase(p.name))),
-              },
+              {for (final p in requiredH) p.name: refer(names[p]!)},
               refer('String'),
               refer('dynamic'),
             ),
@@ -726,14 +759,11 @@ final class ServiceGenerator {
           .statement,
       for (final p in optionalH)
         ifStatement(
-          refer(
-            escapeKeyword(toLowerCamelCase(p.name)),
-          ).notEqualTo(literalNull),
+          refer(names[p]!).notEqualTo(literalNull),
           then: Block.of([
-            refer('specHeaders')
-                .index(literalString(p.name))
-                .assign(refer(escapeKeyword(toLowerCamelCase(p.name))))
-                .statement,
+            refer(
+              'specHeaders',
+            ).index(literalString(p.name)).assign(refer(names[p]!)).statement,
           ]),
         ),
       ifStatement(
@@ -747,9 +777,12 @@ final class ServiceGenerator {
     ];
   }
 
-  List<Code> _buildQueryStatements(List<ParameterObject> queryParams) {
+  List<Code> _buildQueryStatements(
+    List<ParameterObject> queryParams,
+    _ParameterNames names,
+  ) {
     if (queryParams.isEmpty) return const [];
-    final entries = [for (final p in queryParams) (p, _queryEntry(p))];
+    final entries = [for (final p in queryParams) (p, _queryEntry(p, names))];
     return [
       declareFinal('queryParameters')
           .assign(
@@ -769,9 +802,7 @@ final class ServiceGenerator {
             ..._queryStatement(p, entry)
           else
             ifStatement(
-              refer(
-                escapeKeyword(toLowerCamelCase(p.name)),
-              ).notEqualTo(literalNull),
+              refer(names[p]!).notEqualTo(literalNull),
               then: Block.of(_queryStatement(p, entry)),
             ),
     ];
@@ -798,9 +829,14 @@ final class ServiceGenerator {
   /// This is where `style` and `explode` apply. Dio writes a list through the
   /// [ListFormat] of a `ListParam` and a nested map with brackets, which gives
   /// every style of the specification except the exploded object.
-  ({Expression? value, Expression? spread}) _queryEntry(ParameterObject p) {
+  ({Expression? value, Expression? spread}) _queryEntry(
+    ParameterObject p,
+    _ParameterNames names,
+  ) {
     // `in: querystring` is the whole query string, not a named value.
-    if (p.location != 'query') return (value: _qpValueExpr(p), spread: null);
+    if (p.location != 'query') {
+      return (value: _qpValueExpr(p, names), spread: null);
+    }
 
     final kind = _parameterKind(p.schema);
     final serialization = ParameterSerialization.resolve(
@@ -808,10 +844,10 @@ final class ServiceGenerator {
       kind,
       onWarning: onWarning,
     );
-    final dart = refer(escapeKeyword(toLowerCamelCase(p.name)));
+    final dart = refer(names[p]!);
     switch (kind) {
       case ParameterValueKind.primitive:
-        return (value: _qpValueExpr(p), spread: null);
+        return (value: _qpValueExpr(p, names), spread: null);
       case ParameterValueKind.array:
         final items = _arrayItemsExpr(dart, p.schema);
         // Always an explicit format: a bare list follows the `listFormat` of
@@ -824,8 +860,8 @@ final class ServiceGenerator {
         };
         return (
           value: refer(
-            'ListParam',
-          ).newInstance([items, refer('ListFormat').property(format)]),
+            dioRef('ListParam'),
+          ).newInstance([items, refer(dioRef('ListFormat')).property(format)]),
           spread: null,
         );
       case ParameterValueKind.object:
@@ -846,14 +882,14 @@ final class ServiceGenerator {
         }
         if (serialization.explode) return (value: null, spread: present);
         return (
-          value: refer('ListParam').newInstance([
+          value: refer(dioRef('ListParam')).newInstance([
             CodeExpression(
               Code(
                 '[for (final e in ${_emit(entries)}) '
                 'if (e.value != null) ...[e.key, e.value]]',
               ),
             ),
-            refer('ListFormat').property('csv'),
+            refer(dioRef('ListFormat')).property('csv'),
           ]),
           spread: null,
         );
@@ -917,6 +953,7 @@ final class ServiceGenerator {
     required List<ParameterObject> pathParams,
     required List<ParameterObject> queryParams,
     required List<ParameterObject> headerParams,
+    required _ParameterNames names,
     required String method,
     required bool isGetLike,
     required bool isDeleteLike,
@@ -972,8 +1009,8 @@ final class ServiceGenerator {
       contentType: isGetLike ? null : body.contentType,
       security: op.security,
       responseType: switch (responseKind) {
-        _ResponseKind.text => refer('ResponseType').property('plain'),
-        _ResponseKind.bytes => refer('ResponseType').property('bytes'),
+        _ResponseKind.text => refer(dioRef('ResponseType')).property('plain'),
+        _ResponseKind.bytes => refer(dioRef('ResponseType')).property('bytes'),
         _ => null,
       },
     );
@@ -986,7 +1023,7 @@ final class ServiceGenerator {
     }
 
     // pathExpr contains a Dart string interpolation literal — Code escape hatch
-    final pathExpr = _requestPath(op, pathParams);
+    final pathExpr = _requestPath(op, pathParams, names);
     final dioCall =
         refer('_dio')
             .property(dioMethod)
@@ -1101,7 +1138,7 @@ final class ServiceGenerator {
     Expression? contentType,
     Expression? responseType,
     List<SecurityRequirement> security = const [],
-  }) => refer('Options').call([], {
+  }) => refer(dioRef('Options')).call([], {
     if (needsMethodOption) 'method': literalString(method.toUpperCase()),
     if (contentType != null) 'contentType': contentType,
     if (responseType != null) 'responseType': responseType,
@@ -1139,8 +1176,8 @@ final class ServiceGenerator {
         : refer('body').nullSafeProperty('toJson').call([]);
   }
 
-  Expression _qpValueExpr(ParameterObject p) {
-    final dart = escapeKeyword(toLowerCamelCase(p.name));
+  Expression _qpValueExpr(ParameterObject p, _ParameterNames names) {
+    final dart = names[p]!;
     // Dio stringifies query values with toString(), which for a DateTime emits
     // "2026-08-18 10:00:00.000" instead of an ISO-8601 instant.
     if (_paramIsDateTime(p.schema)) {
@@ -1344,10 +1381,10 @@ final class ServiceGenerator {
     final docs = [
       isMultipart
           ? '[body] is sent as `multipart/form-data`, encoded into a new '
-              '[FormData] on every call. A [FormData] can be sent only once: '
+              '[${dioRef('FormData')}] on every call. A [${dioRef('FormData')}] can be sent only once: '
               'an interceptor that sends this request again (a token refresh, '
               'a retry) has to send a copy, '
-              '`(options.data as FormData).clone()`, instead of the same '
+              '`(options.data as ${dioRef('FormData')}).clone()`, instead of the same '
               'instance.'
           : '[body] is sent as `application/x-www-form-urlencoded`.',
     ];
@@ -1366,7 +1403,7 @@ final class ServiceGenerator {
       contentType:
           isMultipart
               ? null
-              : refer('Headers').property('formUrlEncodedContentType'),
+              : refer(dioRef('Headers')).property('formUrlEncodedContentType'),
       docs: docs,
       warnings: warnings,
       needsJsonEncode: needsJsonEncode,
@@ -1421,7 +1458,7 @@ final class ServiceGenerator {
       if (contentType != null && isBinarySchema(p.schema)) {
         docs.add(
           'The spec expects the `${p.wireName}` file as `$contentType`: set '
-          'it as the `contentType` of its [MultipartFile].',
+          'it as the `contentType` of its [${dioRef('MultipartFile')}].',
         );
       }
     }
@@ -1431,7 +1468,7 @@ final class ServiceGenerator {
       final adds = encoder.multipartStatements(properties);
       return plan(
         statements: [
-          'final formData = FormData();',
+          'final formData = ${dioRef('FormData')}();',
           if (required)
             ...adds
           else if (adds.isNotEmpty) ...[
@@ -1458,7 +1495,7 @@ final class ServiceGenerator {
       for (final MapEntry(:key, :value) in listFormats.entries) ...[
         'if (formFields[${dartStringLiteral(key)}] '
             'case final List<dynamic> value) {',
-        'formFields[${dartStringLiteral(key)}] = ListParam(value, $value);',
+        'formFields[${dartStringLiteral(key)}] = ${dioRef('ListParam')}(value, $value);',
         '}',
       ],
     ];
@@ -1491,8 +1528,8 @@ final class ServiceGenerator {
     return CodeExpression(
       Code(
         required
-            ? 'FormData.fromMap($map)'
-            : 'body == null ? null : FormData.fromMap($map)',
+            ? '${dioRef('FormData')}.fromMap($map)'
+            : 'body == null ? null : ${dioRef('FormData')}.fromMap($map)',
       ),
     );
   }
@@ -1509,9 +1546,7 @@ final class ServiceGenerator {
     // A media type range (`*/*`, `image/*`) is not a valid Content-Type: the
     // caller has to name one.
     final defaultContentType = mediaType.contains('*') ? null : mediaType;
-    final paramNames = {
-      for (final p in op.parameters) escapeKeyword(toLowerCamelCase(p.name)),
-    };
+    final paramNames = _parameterNames(op).values.toSet();
     final contentTypeParam =
         paramNames.contains('contentType') ? 'bodyContentType' : 'contentType';
     return _BodyPlan(
@@ -1663,10 +1698,11 @@ final class ServiceGenerator {
   /// operation or its path item) so it does not follow the client's base URL.
   String _requestPath(
     OperationItem op,
-    List<ParameterObject> pathParams, {
+    List<ParameterObject> pathParams,
+    _ParameterNames names, {
     List<ServerObject>? servers,
   }) {
-    final path = _interpolatePath(op.path, pathParams);
+    final path = _interpolatePath(op.path, pathParams, names);
     final own = servers ?? op.servers;
     if (own.isEmpty) return path;
     var server = own.first.defaultUrl;
@@ -1680,10 +1716,14 @@ final class ServiceGenerator {
     return "'$escaped${path.substring(1)}";
   }
 
-  String _interpolatePath(String path, List<ParameterObject> pathParams) {
+  String _interpolatePath(
+    String path,
+    List<ParameterObject> pathParams,
+    _ParameterNames names,
+  ) {
     var result = path;
     for (final p in pathParams) {
-      final dartName = escapeKeyword(toLowerCamelCase(p.name));
+      final dartName = names[p]!;
       // Uri.encodeComponent takes a String, so every parameter that is not one
       // has to be converted first — otherwise the generated service does not
       // compile (an `int` path parameter used to emit
@@ -1825,32 +1865,92 @@ final class ServiceGenerator {
   // Naming helpers
   // ---------------------------------------------------------------------------
 
-  String _tagToClassName(String tag) => tagToServiceClassName(tag);
-
-  String _tagToFileName(String tag) => 'services/${tagToSnake(tag)}_api.dart';
-
   /// Derives the PascalCase base name for an operation.
-  ///
-  /// Mirrors [_operationBaseName] in name_registry.dart (NAME-04).
-  String _methodBaseName(OperationItem op) {
-    if (op.operationId != null && op.operationId!.isNotEmpty) {
-      return toPascalCase(op.operationId!);
-    }
-    final methodPart = toPascalCase(op.method);
-    final pathParts =
-        op.path
-            .split('/')
-            .where((s) => s.isNotEmpty)
-            .map((s) => s.replaceAll(RegExp(r'[{}]'), ''))
-            .where((s) => s.isNotEmpty)
-            .map(toPascalCase)
-            .join();
-    return '$methodPart$pathParts';
+  String _methodBaseName(OperationItem op) => op.baseName;
+
+  /// Names the generated code gives to the parameters it declares itself and
+  /// to its locals: a spec parameter must not take any of them.
+  static const _reservedParameterNames = {
+    'body',
+    'headers',
+    'extra',
+    'cancelToken',
+    'validateStatus',
+    'onSendProgress',
+    'onReceiveProgress',
+    'specHeaders',
+    'queryParameters',
+    'response',
+    'data',
+    'formData',
+    'formFields',
+    'item',
+    ..._reservedFunctionNames,
+  };
+
+  /// Top-level functions the generated code calls unprefixed: a parameter or
+  /// a method must not take their names and shadow them.
+  static const Set<String> _reservedFunctionNames = {
+    'jsonEncode',
+    'jsonDecode',
+    'identical',
+  };
+
+  /// The Dart name of each parameter of [op] that the method takes (path,
+  /// query and header ones), unique among them and clear of the parameters
+  /// and locals the generated code declares itself. Every use of a parameter
+  /// — signature, dartdoc, serialization, path interpolation — reads this one
+  /// mapping.
+  _ParameterNames _parameterNames(OperationItem op) {
+    final params = [
+      for (final p in op.parameters)
+        if (p.location == 'path' ||
+            p.location == 'query' ||
+            p.location == 'querystring' ||
+            p.location == 'header')
+          p,
+    ];
+    final names = allocateUniqueNames([
+      for (final p in params) toMemberIdentifier(p.name),
+    ], reserved: _reservedParameterNames);
+    return Map.identity()
+      ..addAll({for (var i = 0; i < params.length; i++) params[i]: names[i]});
   }
 
-  /// Returns the lowerCamelCase, keyword-escaped Dart method name for [op].
-  String _methodName(OperationItem op) =>
-      escapeKeyword(toLowerCamelCase(_methodBaseName(op)));
+  /// The Dart method name of each operation of one service, and of each
+  /// additional-method stub (keyed `path::verb`): unique within the service.
+  ///
+  /// Two operations whose ids convert to the same name keep both: the later
+  /// one gets a numeric suffix.
+  ({Map<OperationItem, String> operations, Map<String, String> additional})
+  _allocateMethodNames(List<OperationItem> ops) {
+    final bases = <String>[];
+    final keys = <Object>[];
+    for (final op in ops) {
+      bases.add(toMemberIdentifier(_methodBaseName(op)));
+      keys.add(op);
+    }
+    final seen = <String>{};
+    for (final op in ops) {
+      for (final verb in op.additionalMethods) {
+        final key = '${op.path}::$verb';
+        if (!seen.add(key)) continue;
+        bases.add(toMemberIdentifier('$verb${_pathToMethodSuffix(op.path)}'));
+        keys.add(key);
+      }
+    }
+    final names = allocateUniqueNames(bases, reserved: _reservedFunctionNames);
+    return (
+      operations: {
+        for (var i = 0; i < keys.length; i++)
+          if (keys[i] is OperationItem) keys[i] as OperationItem: names[i],
+      },
+      additional: {
+        for (var i = 0; i < keys.length; i++)
+          if (keys[i] is String) keys[i] as String: names[i],
+      },
+    );
+  }
 
   /// How build warnings name [op].
   String _opLabel(OperationItem op) =>
@@ -1883,6 +1983,9 @@ final class ServiceGenerator {
 
   // [toSnakeCase] and [tagToSnake] are shared utilities from name_converter.dart.
 }
+
+/// The Dart name of each parameter of an operation, by identity.
+typedef _ParameterNames = Map<ParameterObject, String>;
 
 /// How a generated method decodes its primary 2xx response.
 enum _ResponseKind {

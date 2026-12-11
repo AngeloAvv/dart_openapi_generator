@@ -36,7 +36,7 @@ final class SchemaParser {
 
   /// Hoisted enums by their `<Owner>.<property>` key, so that a schema parsed
   /// twice (once as a component, once through a `$ref`) hoists once.
-  final _hoistedByKey = <String, EnumSchema>{};
+  final _hoistedByKey = <(String, String), EnumSchema>{};
 
   /// Every hoisted enum by its spec name.
   final _hoisted = <String, EnumSchema>{};
@@ -546,17 +546,6 @@ final class SchemaParser {
     bool isNullable,
     String? owner,
   ) {
-    // Validate name is not digit-leading (PARSE-10)
-    if (name != null && RegExp(r'^\d').hasMatch(name)) {
-      throw OpenApiParseException(
-        'Schema name "$name" starts with a digit, which is not a valid Dart identifier. '
-        'Rename the schema in your OpenAPI spec '
-        '(e.g., "${name}Schema" or "The$name").',
-        jsonPointer: pointer,
-        sourceSpan: _sourceMap.spanAt(pointer),
-      );
-    }
-
     final rawProperties = raw['properties'] as Map?;
     final requiredList = (raw['required'] as List? ?? []).cast<String>();
     final properties = <SchemaProperty>[];
@@ -624,7 +613,7 @@ final class SchemaParser {
     if (schema.name != null) return schema;
     switch (schema) {
       case EnumSchema():
-        final key = '$ownerName.$propName';
+        final key = (ownerName, propName);
         return _hoistedByKey[key] ??= _registerHoisted(
           schema,
           '${toPascalCase(ownerName)}${toPascalCase(propName)}',

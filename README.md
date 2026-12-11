@@ -182,22 +182,22 @@ Example (from the example project):
 
 ```dart
 class UsersApi {
-  final Dio _dio;
+  final dio_.Dio _dio;
   const UsersApi(this._dio);
 
   Future<User> createUser(
     User body, {
-    CancelToken? cancelToken,
+    dio_.CancelToken? cancelToken,
     Map<String, dynamic>? headers,
     Map<String, dynamic>? extra,
-    ValidateStatus? validateStatus,
-    ProgressCallback? onSendProgress,
-    ProgressCallback? onReceiveProgress,
+    dio_.ValidateStatus? validateStatus,
+    dio_.ProgressCallback? onSendProgress,
+    dio_.ProgressCallback? onReceiveProgress,
   }) async { /* ... */ }
 
   Future<List<User>> listUsers({
     int? page,
-    CancelToken? cancelToken,
+    dio_.CancelToken? cancelToken,
     // ...
   }) async { /* ... */ }
 }
@@ -230,7 +230,7 @@ The aggregator class (named by `client_name`) holds a `Dio` instance and one `la
 
 ```dart
 class MyApiClient {
-  late Dio _dio;
+  late dio_.Dio _dio;
   static const String _defaultBaseUrl = 'https://api.example.com/v1';
   static const List<String> servers = ['https://api.example.com/v1'];
 
@@ -238,9 +238,9 @@ class MyApiClient {
   // ... one field per tag
 
   MyApiClient({
-    Dio? dio,
+    dio_.Dio? dio,
     String? baseUrl,
-    List<Interceptor>? interceptors,
+    List<dio_.Interceptor>? interceptors,
     Duration connectTimeout = const Duration(seconds: 30),
     Duration receiveTimeout = const Duration(seconds: 30),
   }) { /* initializes _dio */ }
@@ -276,6 +276,7 @@ final client = MyApiClient(
 | Spec formats | YAML and JSON |
 | Spec sources | Local file only — no remote/HTTPS spec URLs |
 | `$ref` | Same-file `$ref` only: schemas, parameters, request bodies, responses and path items (`components/pathItems`, or any local pointer), chains included |
+| Names | Any spec name becomes a valid, unique Dart identifier: non-identifier characters (`.`, `@`, `$`, ...) separate words, a leading digit is prefixed, collisions (with each other, with generated members, with Dart core types or with generated classes and files) get a numeric suffix or a trailing `_`; `package:dio` is imported with the prefix `dio_`, so its exports (`Response`, `Options`, ...) never collide with a schema; wire names are kept |
 | Primitive types | `string`, `integer`, `number`, `boolean` |
 | Formats | `date-time` → `DateTime` (via `date_time_converter`); in a `multipart/form-data` body, `binary` (3.0) and `contentMediaType` (3.1) → `MultipartFile`; all other formats ignored |
 | `type: null` | Parsed as `NullSchema`; top-level null schemas produce no file |

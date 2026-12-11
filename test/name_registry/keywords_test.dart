@@ -42,4 +42,31 @@ void main() {
     test('base → base_', () => expect(escapeKeyword('base'), 'base_'));
     test('when → when_', () => expect(escapeKeyword('when'), 'when_'));
   });
+
+  group('escapeEnumValue (#47)', () {
+    test('copyWith is a valid enum value: enums have no copyWith', () {
+      expect(escapeEnumValue('copyWith'), 'copyWith');
+    });
+    test('members the generated enum declares are escaped', () {
+      for (final name in [
+        'values',
+        'index',
+        'fromJson',
+        'toJson',
+        'hashCode',
+      ]) {
+        expect(escapeEnumValue(name), '${name}_');
+      }
+    });
+    test('keywords are escaped', () {
+      expect(escapeEnumValue('class'), 'class_');
+    });
+  });
+
+  test('the core error names the generated code throws are reserved', () {
+    expect(
+      kReservedClassNames,
+      containsAll(['ArgumentError', 'StateError', 'FormatException']),
+    );
+  });
 }

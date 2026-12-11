@@ -101,7 +101,7 @@ final class OpenApiParser {
     }
 
     for (final op in operations) {
-      final base = operationBaseName(op.operationId, op.method, op.path);
+      final base = op.baseName;
       final requestSchema = op.requestBody?.schema;
       if (requestSchema != null && _isNameableInlineSchema(requestSchema)) {
         registerInlineBodySchema('${base}Request', requestSchema);

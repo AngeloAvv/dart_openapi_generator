@@ -4,7 +4,9 @@ import '../generator_config.dart';
 import '../model/spec_document.dart';
 import '../name_registry/keyword_escaper.dart';
 import '../name_registry/name_converter.dart';
+import '../name_registry/service_names.dart';
 import 'code_builder_emitter.dart';
+import 'dio_prefix.dart';
 
 /// Generates the [ApiClient] aggregator class from a [SpecDocument].
 ///
@@ -21,12 +23,24 @@ final class AggregatorGenerator {
   /// Optional warning sink. Reserved for future use.
   final void Function(String)? onWarning;
 
-  const AggregatorGenerator({this.onWarning});
+  /// The Dart class names of the generated models: a server enum, exported
+  /// from the same barrel, must not take one of them.
+  final Set<String> modelClassNames;
+
+  const AggregatorGenerator({this.onWarning, this.modelClassNames = const {}});
 
   /// Returns `{'api_client.dart': source}`.
   Map<String, String> generate(SpecDocument doc, GeneratorConfig config) {
     final tags = _collectSortedTags(doc);
-    return {'api_client.dart': emitLibrary(_buildLibrary(doc, tags, config))};
+    final services = ServiceNames.forDocument(
+      doc,
+      escapeKeyword(config.clientName),
+    );
+    return {
+      'api_client.dart': emitLibrary(
+        _buildLibrary(doc, tags, services, config),
+      ),
+    };
   }
 
   // ---------------------------------------------------------------------------
@@ -48,19 +62,19 @@ final class AggregatorGenerator {
   Library _buildLibrary(
     SpecDocument doc,
     List<String> sortedTags,
+    ServiceNames services,
     GeneratorConfig config,
   ) {
     final needsConvert = _needsBasicAuth(doc);
+    final dio = dioPrefixFor(escapeKeyword(config.clientName));
     return Library((lib) {
       if (needsConvert) lib.directives.add(Directive.import('dart:convert'));
-      lib.directives.add(Directive.import('package:dio/dio.dart'));
+      lib.directives.add(dioImportDirective(dio));
       for (final tag in sortedTags) {
-        lib.directives.add(
-          Directive.import('services/${tagToSnake(tag)}_api.dart'),
-        );
+        lib.directives.add(Directive.import(services.of(tag).fileName));
       }
-      lib.body.addAll(_buildServerEnums(doc, sortedTags, config));
-      lib.body.add(_buildClass(doc, sortedTags, config));
+      lib.body.addAll(_buildServerEnums(doc, services, config));
+      lib.body.add(_buildClass(doc, sortedTags, services, config, dio));
     });
   }
 
@@ -71,7 +85,9 @@ final class AggregatorGenerator {
   Class _buildClass(
     SpecDocument doc,
     List<String> sortedTags,
+    ServiceNames services,
     GeneratorConfig config,
+    String dio,
   ) {
     final escaped = escapeKeyword(config.clientName);
     if (escaped != config.clientName) {
@@ -83,16 +99,15 @@ final class AggregatorGenerator {
     return Class((c) {
       c.docs.add('/// Generated API client for ${config.clientName}.');
       c.name = escaped;
-      c.fields.add(_buildDioField());
+      c.fields.add(_buildDioField(dio));
       c.fields.add(_buildBaseUrlField(doc));
       c.fields.add(_buildServersField(doc));
-      final fieldNames = _serviceFieldNames(doc, sortedTags);
       for (final tag in sortedTags) {
-        c.fields.add(_buildServiceField(tag, fieldNames[tag]!));
+        c.fields.add(_buildServiceField(services.of(tag)));
       }
-      c.constructors.add(_buildMainConstructor());
-      c.methods.addAll(_buildServerMethods(doc, sortedTags, config));
-      c.methods.addAll(_buildAuthMethods(doc));
+      c.constructors.add(_buildMainConstructor(dio));
+      c.methods.addAll(_buildServerMethods(doc, services, config));
+      c.methods.addAll(_buildAuthMethods(doc, dio));
     });
   }
 
@@ -100,9 +115,9 @@ final class AggregatorGenerator {
   // Field builders
   // ---------------------------------------------------------------------------
 
-  Field _buildDioField() => Field((f) {
+  Field _buildDioField(String dio) => Field((f) {
     f.name = '_dio';
-    f.type = refer('Dio');
+    f.type = refer(dioRef('Dio', dio));
     f.late = true;
   });
 
@@ -128,41 +143,13 @@ final class AggregatorGenerator {
         ]).code;
   });
 
-  /// The service field of each tag, by tag. A name another member of the
-  /// client already has (`servers`, `serverN`, `_dio`, the auth factories) is
-  /// numbered; every other tag keeps the name it always had.
-  Map<String, String> _serviceFieldNames(
-    SpecDocument doc,
-    List<String> sortedTags,
-  ) {
-    final used = <String>{
-      '_dio',
-      '_defaultBaseUrl',
-      '_requires',
-      'servers',
-      for (var i = 0; i < doc.servers.length; i++)
-        if (doc.servers[i].variables.isNotEmpty) 'server$i',
-      'bearerAuth',
-      'basicAuth',
-      'apiKeyAuth',
-      'apiKeyQueryAuth',
-    };
-    return {
-      for (final tag in sortedTags)
-        tag: _unique(escapeKeyword(toLowerCamelCase(tag)), used, 'v'),
-    };
-  }
-
-  Field _buildServiceField(String tag, String fieldName) {
-    final className = tagToServiceClassName(tag);
-    return Field((f) {
-      f.name = fieldName;
-      f.type = refer(className);
-      f.late = true;
-      f.modifier = FieldModifier.final$;
-      f.assignment = refer(className).call([refer('_dio')]).code;
-    });
-  }
+  Field _buildServiceField(ServiceName service) => Field((f) {
+    f.name = service.fieldName;
+    f.type = refer(service.className);
+    f.late = true;
+    f.modifier = FieldModifier.final$;
+    f.assignment = refer(service.className).call([refer('_dio')]).code;
+  });
 
   // ---------------------------------------------------------------------------
   // Servers with variables
@@ -199,13 +186,14 @@ final class AggregatorGenerator {
   /// names convert alike (`base-path`, `base_path`).
   Map<String, String> _enumNames(
     SpecDocument doc,
-    List<String> sortedTags,
+    ServiceNames services,
     GeneratorConfig config,
   ) {
-    final client = toPascalCase(escapeKeyword(config.clientName));
+    final client = toClassIdentifier(escapeKeyword(config.clientName));
     final used = <String>{
       escapeKeyword(config.clientName),
-      for (final tag in sortedTags) tagToServiceClassName(tag),
+      ...services.classNames,
+      ...modelClassNames,
     };
     final names = <String, String>{};
     for (var i = 0; i < doc.servers.length; i++) {
@@ -251,11 +239,11 @@ final class AggregatorGenerator {
   /// One enum per server variable that declares `enum`.
   List<Spec> _buildServerEnums(
     SpecDocument doc,
-    List<String> sortedTags,
+    ServiceNames services,
     GeneratorConfig config,
   ) {
     final enums = <Spec>[];
-    final enumNames = _enumNames(doc, sortedTags, config);
+    final enumNames = _enumNames(doc, services, config);
     for (var i = 0; i < doc.servers.length; i++) {
       final server = doc.servers[i];
       server.variables.forEach((name, variable) {
@@ -302,11 +290,11 @@ final class AggregatorGenerator {
   /// variable replaceable (typed by an enum when it declares `enum`).
   List<Method> _buildServerMethods(
     SpecDocument doc,
-    List<String> sortedTags,
+    ServiceNames services,
     GeneratorConfig config,
   ) {
     final methods = <Method>[];
-    final enumNames = _enumNames(doc, sortedTags, config);
+    final enumNames = _enumNames(doc, services, config);
     for (var i = 0; i < doc.servers.length; i++) {
       final server = doc.servers[i];
       if (server.variables.isEmpty) continue;
@@ -388,12 +376,12 @@ final class AggregatorGenerator {
   // Constructor builder
   // ---------------------------------------------------------------------------
 
-  Constructor _buildMainConstructor() {
+  Constructor _buildMainConstructor(String dio) {
     return Constructor((c) {
       c.optionalParameters.addAll([
         Parameter((p) {
           p.name = 'dio';
-          p.type = refer('Dio?');
+          p.type = refer('${dioRef('Dio', dio)}?');
           p.named = true;
         }),
         Parameter((p) {
@@ -403,7 +391,7 @@ final class AggregatorGenerator {
         }),
         Parameter((p) {
           p.name = 'interceptors';
-          p.type = refer('List<Interceptor>?');
+          p.type = refer('List<${dioRef('Interceptor', dio)}>?');
           p.named = true;
         }),
         Parameter((p) {
@@ -419,16 +407,18 @@ final class AggregatorGenerator {
           p.defaultTo = Code('const Duration(seconds: 30)');
         }),
       ]);
-      c.body = Code('''
+      c.body = Code(
+        dioTemplate('''
 _dio = dio ??
-    Dio(BaseOptions(
+    {dio.Dio}({dio.BaseOptions}(
       baseUrl: baseUrl ?? _defaultBaseUrl,
       connectTimeout: connectTimeout,
       receiveTimeout: receiveTimeout,
     ));
 if (interceptors != null) {
   _dio.interceptors.addAll(interceptors);
-}''');
+}''', dio),
+      );
     });
   }
 
@@ -442,19 +432,19 @@ if (interceptors != null) {
     );
   }
 
-  List<Method> _buildAuthMethods(SpecDocument doc) {
+  List<Method> _buildAuthMethods(SpecDocument doc, String dio) {
     if (doc.securitySchemes.isEmpty) return [];
     final methods = <Method>[];
     final emitted = <String>{};
     for (final scheme in doc.securitySchemes.values) {
       if (scheme.type == 'http' && scheme.scheme?.toLowerCase() == 'bearer') {
         if (emitted.add('bearer')) {
-          methods.add(_buildBearerMethod(scheme.name));
+          methods.add(_buildBearerMethod(scheme.name, dio));
         }
       } else if (scheme.type == 'http' &&
           scheme.scheme?.toLowerCase() == 'basic') {
         if (emitted.add('basic')) {
-          methods.add(_buildBasicAuthMethod(scheme.name));
+          methods.add(_buildBasicAuthMethod(scheme.name, dio));
         }
       } else if (scheme.type == 'apiKey' && scheme.location == 'header') {
         if (emitted.add('apiKeyHeader')) {
@@ -462,13 +452,18 @@ if (interceptors != null) {
             _buildApiKeyHeaderMethod(
               scheme.name,
               scheme.paramName ?? 'X-Api-Key',
+              dio,
             ),
           );
         }
       } else if (scheme.type == 'apiKey' && scheme.location == 'query') {
         if (emitted.add('apiKeyQuery')) {
           methods.add(
-            _buildApiKeyQueryMethod(scheme.name, scheme.paramName ?? 'api_key'),
+            _buildApiKeyQueryMethod(
+              scheme.name,
+              scheme.paramName ?? 'api_key',
+              dio,
+            ),
           );
         }
       } else {
@@ -479,7 +474,7 @@ if (interceptors != null) {
         );
       }
     }
-    if (methods.isNotEmpty) methods.add(_buildRequiresMethod());
+    if (methods.isNotEmpty) methods.add(_buildRequiresMethod(dio));
     return methods;
   }
 
@@ -488,7 +483,7 @@ if (interceptors != null) {
   /// request's `extra`, written by the service of the operation. A request
   /// that carries none (public operation, or not sent by a generated service)
   /// gets no credentials.
-  Method _buildRequiresMethod() => Method((m) {
+  Method _buildRequiresMethod(String dio) => Method((m) {
     m.docs.add(
       '/// Whether the operation behind [options] requires the security scheme '
       '[scheme].',
@@ -499,7 +494,7 @@ if (interceptors != null) {
     m.requiredParameters.addAll([
       Parameter((p) {
         p.name = 'options';
-        p.type = refer('RequestOptions');
+        p.type = refer(dioRef('RequestOptions', dio));
       }),
       Parameter((p) {
         p.name = 'scheme';
@@ -513,15 +508,15 @@ if (interceptors != null) {
         );''');
   });
 
-  Method _buildBearerMethod(String schemeName) => Method((m) {
+  Method _buildBearerMethod(String schemeName, String dio) => Method((m) {
     m.docs.add(
-      '/// Returns an [Interceptor] that adds a Bearer token to the requests of the\n'
+      '/// Returns an [${dioRef('Interceptor', dio)}] that adds a Bearer token to the requests of the\n'
       '/// operations that require the security scheme [scheme].',
     );
     m.static = true;
     m.lambda = true;
     m.name = 'bearerAuth';
-    m.returns = refer('Interceptor');
+    m.returns = refer(dioRef('Interceptor', dio));
     m.requiredParameters.add(
       Parameter((p) {
         p.name = 'token';
@@ -529,28 +524,31 @@ if (interceptors != null) {
       }),
     );
     m.optionalParameters.add(_schemeParameter(schemeName));
-    m.body = Code(r"""InterceptorsWrapper(
-    onRequest: (RequestOptions options, RequestInterceptorHandler handler) {
+    m.body = Code(
+      dioTemplate(r"""{dio.InterceptorsWrapper}(
+    onRequest: ({dio.RequestOptions} options, {dio.RequestInterceptorHandler} handler) {
       if (_requires(options, scheme)) {
         options.headers['Authorization'] = 'Bearer $token';
       }
       handler.next(options);
     },
-  )""");
+  )""", dio),
+    );
   });
 
   Method _buildApiKeyHeaderMethod(
     String schemeName,
     String defaultHeaderName,
+    String dio,
   ) => Method((m) {
     m.docs.add(
-      '/// Returns an [Interceptor] that adds an API key header to the requests of\n'
+      '/// Returns an [${dioRef('Interceptor', dio)}] that adds an API key header to the requests of\n'
       '/// the operations that require the security scheme [scheme].',
     );
     m.static = true;
     m.lambda = true;
     m.name = 'apiKeyAuth';
-    m.returns = refer('Interceptor');
+    m.returns = refer(dioRef('Interceptor', dio));
     m.requiredParameters.add(
       Parameter((p) {
         p.name = 'apiKey';
@@ -566,28 +564,31 @@ if (interceptors != null) {
       }),
     );
     m.optionalParameters.add(_schemeParameter(schemeName));
-    m.body = Code(r"""InterceptorsWrapper(
-    onRequest: (RequestOptions options, RequestInterceptorHandler handler) {
+    m.body = Code(
+      dioTemplate(r"""{dio.InterceptorsWrapper}(
+    onRequest: ({dio.RequestOptions} options, {dio.RequestInterceptorHandler} handler) {
       if (_requires(options, scheme)) {
         options.headers[headerName] = apiKey;
       }
       handler.next(options);
     },
-  )""");
+  )""", dio),
+    );
   });
 
   Method _buildApiKeyQueryMethod(
     String schemeName,
     String defaultParamName,
+    String dio,
   ) => Method((m) {
     m.docs.add(
-      '/// Returns an [Interceptor] that adds an API key query parameter to the\n'
+      '/// Returns an [${dioRef('Interceptor', dio)}] that adds an API key query parameter to the\n'
       '/// requests of the operations that require the security scheme [scheme].',
     );
     m.static = true;
     m.lambda = true;
     m.name = 'apiKeyQueryAuth';
-    m.returns = refer('Interceptor');
+    m.returns = refer(dioRef('Interceptor', dio));
     m.requiredParameters.add(
       Parameter((p) {
         p.name = 'apiKey';
@@ -603,25 +604,27 @@ if (interceptors != null) {
       }),
     );
     m.optionalParameters.add(_schemeParameter(schemeName));
-    m.body = Code(r"""InterceptorsWrapper(
-    onRequest: (RequestOptions options, RequestInterceptorHandler handler) {
+    m.body = Code(
+      dioTemplate(r"""{dio.InterceptorsWrapper}(
+    onRequest: ({dio.RequestOptions} options, {dio.RequestInterceptorHandler} handler) {
       if (_requires(options, scheme)) {
         options.queryParameters[paramName] = apiKey;
       }
       handler.next(options);
     },
-  )""");
+  )""", dio),
+    );
   });
 
-  Method _buildBasicAuthMethod(String schemeName) => Method((m) {
+  Method _buildBasicAuthMethod(String schemeName, String dio) => Method((m) {
     m.docs.add(
-      '/// Returns an [Interceptor] that adds HTTP Basic auth to the requests of the\n'
+      '/// Returns an [${dioRef('Interceptor', dio)}] that adds HTTP Basic auth to the requests of the\n'
       '/// operations that require the security scheme [scheme].',
     );
     m.static = true;
     m.lambda = true;
     m.name = 'basicAuth';
-    m.returns = refer('Interceptor');
+    m.returns = refer(dioRef('Interceptor', dio));
     m.requiredParameters.addAll([
       Parameter((p) {
         p.name = 'username';
@@ -633,15 +636,17 @@ if (interceptors != null) {
       }),
     ]);
     m.optionalParameters.add(_schemeParameter(schemeName));
-    m.body = Code(r"""InterceptorsWrapper(
-    onRequest: (RequestOptions options, RequestInterceptorHandler handler) {
+    m.body = Code(
+      dioTemplate(r"""{dio.InterceptorsWrapper}(
+    onRequest: ({dio.RequestOptions} options, {dio.RequestInterceptorHandler} handler) {
       if (_requires(options, scheme)) {
         final credentials = base64.encode(utf8.encode('$username:$password'));
         options.headers['Authorization'] = 'Basic $credentials';
       }
       handler.next(options);
     },
-  )""");
+  )""", dio),
+    );
   });
 
   /// The `scheme` parameter every helper takes: the name of the security

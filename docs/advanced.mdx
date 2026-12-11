@@ -59,9 +59,9 @@ final client = ExampleApiClient(
 Generated factory:
 
 ```dart
-static Interceptor bearerAuth(String token, {String scheme = 'bearer'}) =>
-    InterceptorsWrapper(
-      onRequest: (RequestOptions options, RequestInterceptorHandler handler) {
+static dio_.Interceptor bearerAuth(String token, {String scheme = 'bearer'}) =>
+    dio_.InterceptorsWrapper(
+      onRequest: (dio_.RequestOptions options, dio_.RequestInterceptorHandler handler) {
         if (_requires(options, scheme)) {
           options.headers['Authorization'] = 'Bearer $token';
         }
@@ -91,10 +91,10 @@ ExampleApiClient(
 Generated factory:
 
 ```dart
-static Interceptor apiKeyAuth(String apiKey,
+static dio_.Interceptor apiKeyAuth(String apiKey,
         {String headerName = 'X-Api-Key', String scheme = 'apiKey'}) =>
-    InterceptorsWrapper(
-      onRequest: (RequestOptions options, RequestInterceptorHandler handler) {
+    dio_.InterceptorsWrapper(
+      onRequest: (dio_.RequestOptions options, dio_.RequestInterceptorHandler handler) {
         if (_requires(options, scheme)) {
           options.headers[headerName] = apiKey;
         }
@@ -195,7 +195,7 @@ try {
   method body:
   ```dart
   // NOTE: only 2xx responses are handled. Add error handling for: 404, 422
-  // Access error body via: (e as DioException).response?.data
+  // Access error body via: (e as dio_.DioException).response?.data
   ```
 
 ---
@@ -415,28 +415,57 @@ final int? score;
 ## Name Collision Handling
 
 The generator maintains a `NameRegistry` built in two passes from the parsed `SpecDocument`.
+Every spec name maps to a valid Dart identifier, and the generated names never collide with
+each other, with the members of the generated classes or with the symbols they import. The wire
+name is always kept for (de)serialization.
 
-**Class names** (pass 1: collect, pass 2: convert + validate):
+**Class names** (pass 1: collect, pass 2: convert + make unique):
 
 - Component schema names → `toPascalCase` + Dart keyword escape
 - Inline request body schemas → `<OperationId>Request` (or `<Method><PathSegments>Request`)
 - Inline response schemas → `<OperationId>Response` (or `<Method><PathSegments>Response`)
 
-If two different spec locations produce the same Dart class name after conversion, generation
-aborts with an `OpenApiParseException` that names both conflicting locations. The fix is to
-rename one schema or operation in the spec.
+Any character that cannot be part of a Dart identifier (`.`, `@`, `$`, `/`, `:`, non-ASCII
+characters, ...) separates words: `com.example.Thing` becomes `ComExampleThing`. A name that starts
+with a digit gets an `N` prefix (`2fa` → `N2fa`).
+
+When two spec names convert to the same Dart name (`user_request` and `UserRequest`), the first
+keeps it and the others get a numeric suffix in spec order (`UserRequest2`). A schema named like a
+generated class (the client, `<Tag>Api`) or like a Dart core type (`List`, `Map`, `Uri`, `Error`,
+...) gets the same suffix: `Map` becomes `Map2`. These are the only names a schema cannot take. The
+exports of `package:dio` (`Response`, `Options`, `FormData`, ...) are not among them: every generated
+file imports Dio with the prefix `dio_`, so schemas named `Response` or `Options` keep their name.
+Two schemas never share a model file either (`AB` and `ab` are `ab.dart` and `ab3.dart`).
+
+**Services, methods and parameters:**
+
+- Tags that convert to the same name (`pet.store`, `pet/store`) get a class, a file and a client
+  field each (`PetStoreApi`, `PetStore2Api`, `petStore`, `petStore2`); both keep their operations.
+- Operation ids that convert to the same method name in one service (`$fetch`, `fetch`) get a
+  numeric suffix (`fetch`, `fetch2`). An `operationId` with no letter or digit (`@@@`) is named
+  after its method and path.
+- Parameters that convert to the same name (`a.b`, `a/b`), or to the name of a parameter the
+  method declares itself (`cancel.token` and `cancelToken`), get a numeric suffix; the wire name
+  is unchanged.
+- A client named `dio_` imports Dio with the prefix `dio__` instead.
 
 **Field names:**
 
-- Property names → `toLowerCamelCase` + Dart keyword escape
+- Property names → `toLowerCamelCase` + Dart keyword escape; the same separators apply
+  (`odata.type` → `odataType`, `@type` → `type`) and a leading digit gets an `n` prefix
+  (`2fa` → `n2fa`).
 - Dart reserved words (`class`, `default`, `in`, etc.) get a `_` suffix — e.g. a spec property
   named `class` becomes the Dart field `class_`. The `fromJson`/`toJson` key remains `'class'`.
+  So do the names of the members every generated class has (`hashCode`, `toJson`, `copyWith`,
+  `fromJson`, `runtimeType`, `toString`, `noSuchMethod`): `hashCode` becomes `hashCode_`.
+- Properties of one class that convert to the same field (`user_name`, `userName`) get a numeric
+  suffix in spec order (`userName`, `userName2`); each keeps its own wire name.
 
 **File names:**
 
 - Model files: `models/<snake_case_class_name>.dart`
 - Service files: `services/<tag_snake_case>_api.dart`
-- Tag-to-filename conversion lowercases and replaces spaces/hyphens with underscores (does not
+- Tag-to-filename conversion lowercases and replaces every run of non-alphanumeric characters with an underscore (does not
   apply PascalCase splitting — `PetStore` tag → `petstore_api.dart`, not `pet_store_api.dart`).
 
 ---

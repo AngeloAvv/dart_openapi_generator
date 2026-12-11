@@ -1,0 +1,11 @@
+openapi: 3.0.3
+info: {title: Digit tag, version: "1"}
+servers:
+  - url: https://api.example.com
+paths:
+  /2fa:
+    get:
+      tags: ['$2fa']
+      operationId: check
+      responses:
+        '204': {description: ok}

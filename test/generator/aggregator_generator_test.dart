@@ -151,12 +151,19 @@ void main() {
   // Constructor signature
   // -------------------------------------------------------------------------
   group('constructor signature', () {
+    test('package:dio is imported with a prefix', () {
+      final source = _generate(_makeDoc());
+      expect(source, contains("import 'package:dio/dio.dart' as dio_;"));
+      expect(source, isNot(contains("import 'package:dio/dio.dart';")));
+    });
+
     test('constructor contains all required parameter types', () {
       final source = _generate(_makeDoc());
       expect(source, contains('ApiClient({'));
-      expect(source, contains('Dio? dio'));
+      expect(source, contains('dio_.Dio? dio'));
+      expect(source, contains('dio_.Dio(dio_.BaseOptions('));
       expect(source, contains('String? baseUrl'));
-      expect(source, contains('List<Interceptor>? interceptors'));
+      expect(source, contains('List<dio_.Interceptor>? interceptors'));
       expect(source, contains('Duration connectTimeout'));
       expect(source, contains('Duration receiveTimeout'));
     });
@@ -273,7 +280,7 @@ void main() {
           },
         );
         final source = _generate(doc);
-        expect(source, contains('static Interceptor bearerAuth('));
+        expect(source, contains('static dio_.Interceptor bearerAuth('));
         expect(source, contains("String scheme = 'bearerAuth'"));
       },
     );
@@ -326,7 +333,7 @@ void main() {
           },
         );
         final source = _generate(doc);
-        expect(source, contains('static Interceptor apiKeyAuth'));
+        expect(source, contains('static dio_.Interceptor apiKeyAuth'));
         expect(source, contains('String apiKey'));
         expect(source, contains('String headerName'));
       },
@@ -356,7 +363,7 @@ void main() {
           },
         );
         final source = _generate(doc);
-        expect(source, contains('static Interceptor apiKeyQueryAuth'));
+        expect(source, contains('static dio_.Interceptor apiKeyQueryAuth'));
         expect(source, contains('String apiKey'));
         expect(source, contains('String paramName'));
       },
@@ -385,7 +392,7 @@ void main() {
           },
         );
         final source = _generate(doc);
-        expect(source, contains('static Interceptor basicAuth'));
+        expect(source, contains('static dio_.Interceptor basicAuth'));
         expect(source, contains('String username'));
         expect(source, contains('String password'));
       },
@@ -433,7 +440,7 @@ void main() {
       );
       final source = _generate(doc);
       final matches = RegExp(
-        'static Interceptor bearerAuth',
+        'static dio_.Interceptor bearerAuth',
       ).allMatches(source);
       expect(
         matches.length,

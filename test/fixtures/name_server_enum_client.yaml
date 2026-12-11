@@ -1,0 +1,14 @@
+openapi: 3.0.3
+info: {title: Server enum client, version: "1"}
+servers:
+  - url: https://{region}.example.com
+    variables:
+      region:
+        default: eu
+        enum: [eu, us]
+paths:
+  /ping:
+    get:
+      operationId: ping
+      responses:
+        '204': {description: ok}

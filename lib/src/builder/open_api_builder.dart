@@ -9,8 +9,10 @@ import '../model/spec_document.dart';
 import '../unknown_discriminator.dart';
 import '../layout/model_layout.dart';
 import '../layout/one_of_plan.dart';
+import '../name_registry/keyword_escaper.dart';
 import '../name_registry/name_converter.dart';
 import '../name_registry/name_registry.dart';
+import '../name_registry/service_names.dart';
 import '../parser/openapi_parser.dart';
 import '../parser/spec_sniffer.dart';
 import '../parser/version_validator.dart';
@@ -63,18 +65,25 @@ final class OpenApiBuilder implements Builder {
 
     // Classify every `oneOf` branch once; the registry, the layout and both
     // generators all read that single plan.
+    // Dart class names generated outside the models; every schema class must
+    // stay clear of them, as all are exported from the same barrel.
+    final reservedNames = {
+      config.clientName,
+      escapeKeyword(config.clientName),
+      ...ServiceNames.forDocument(
+        parseResult.document,
+        escapeKeyword(config.clientName),
+      ).classNames,
+    };
     final oneOfPlan = OneOfPlan.build(
       parseResult.document,
       lenientWrappers: lenientUnionNames(parseResult.document, config),
-      reservedNames: {
-        config.clientName,
-        for (final tag in _serviceTags(parseResult.document))
-          tagToServiceClassName(tag),
-      },
+      reservedNames: reservedNames,
     );
     final registry = buildNameRegistry(
       parseResult.document,
       oneOfPlan: oneOfPlan,
+      reservedClassNames: reservedNames,
     );
     final layout = ModelLayout.build(
       parseResult.document,
@@ -93,9 +102,11 @@ final class OpenApiBuilder implements Builder {
       layout,
       onWarning: onWarning,
       dateTimeConverter: config.dateTimeConverter,
+      clientClassName: escapeKeyword(config.clientName),
     ).generate(parseResult.document);
     final aggregatorFiles = AggregatorGenerator(
       onWarning: onWarning,
+      modelClassNames: registry.dartClassNames.toSet(),
     ).generate(parseResult.document, config);
 
     final allFiles = {...modelFiles, ...serviceFiles, ...aggregatorFiles};
@@ -108,13 +119,6 @@ final class OpenApiBuilder implements Builder {
     );
     return (files: files, warnings: warnings);
   }
-
-  /// The tag each generated service is named after: an operation's first tag,
-  /// or `Default` when it has none (as the service generator groups them).
-  static Set<String> _serviceTags(SpecDocument document) => {
-    for (final op in document.operations)
-      op.tags.isEmpty ? 'Default' : op.tags[0],
-  };
 
   /// Spec names of the unions whose `fromJson` returns an `Unknown<Name>`
   /// variant for an unrecognised discriminator value.

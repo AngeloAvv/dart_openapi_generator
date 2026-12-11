@@ -42,4 +42,34 @@ void main() {
     );
     test('empty string → empty string', () => expect(toLowerCamelCase(''), ''));
   });
+
+  group('non-identifier characters (#47)', () {
+    test('separate words in PascalCase', () {
+      expect(toPascalCase('com.example.Thing'), 'ComExampleThing');
+      expect(toPascalCase('@type'), 'Type');
+      expect(toPascalCase(r'$ref'), 'Ref');
+      expect(toPascalCase('pets/list:all'), 'PetsListAll');
+      expect(toPascalCase('café'), 'Caf');
+    });
+
+    test('toClassIdentifier prefixes digits and never returns empty', () {
+      expect(toClassIdentifier('2fa'), 'N2fa');
+      expect(toClassIdentifier('@'), 'Schema');
+      expect(toClassIdentifier('Function'), 'Function_');
+    });
+
+    test('toMemberIdentifier prefixes digits and escapes members', () {
+      expect(toMemberIdentifier('2fa'), 'n2fa');
+      expect(toMemberIdentifier('=='), 'value');
+      expect(toMemberIdentifier('hashCode'), 'hashCode_');
+      expect(toMemberIdentifier('class'), 'class_');
+      expect(toMemberIdentifier('odata.type'), 'odataType');
+    });
+
+    test('tagToSnake makes a file-safe fragment', () {
+      expect(tagToSnake('pet.store'), 'pet_store');
+      expect(tagToSnake('Pet Store'), 'pet_store');
+      expect(tagToSnake('pet-store'), 'pet_store');
+    });
+  });
 }
