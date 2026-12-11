@@ -2,13 +2,16 @@ import '../model/spec_document.dart';
 import 'name_converter.dart';
 
 /// Names of the members of the generated client class that are not services:
-/// the auth helpers, which a service field must not take. The server members
+/// the auth helpers, which a service field must not take, and the
+/// `dart:convert` values those helpers use unprefixed. The server members
 /// (`servers` and `serverN`) are reserved per document.
 const Set<String> kClientMemberNames = {
   'bearerAuth',
   'basicAuth',
   'apiKeyAuth',
   'apiKeyQueryAuth',
+  'base64',
+  'utf8',
 };
 
 /// What the generated code calls the service of one tag.

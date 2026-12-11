@@ -9,8 +9,15 @@ import 'name_converter.dart';
 import 'unique_names.dart';
 
 /// Core functions the generated model code calls unprefixed (`copyWith` and
-/// `==`): a field must not take their names and shadow them.
-const Set<String> kReservedMemberNames = {'identical'};
+/// `==`), and the core types it names in casts (`as int?`): a field must not
+/// take their names and shadow them.
+const Set<String> kReservedMemberNames = {
+  'identical',
+  'int',
+  'bool',
+  'double',
+  'num',
+};
 
 /// Immutable registry mapping OpenAPI spec names to valid Dart identifiers.
 ///

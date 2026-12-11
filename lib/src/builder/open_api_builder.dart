@@ -69,6 +69,7 @@ final class OpenApiBuilder implements Builder {
     // stay clear of them, as all are exported from the same barrel.
     final reservedNames = {
       config.clientName,
+      escapeKeyword(config.clientName),
       ...ServiceNames.forDocument(
         parseResult.document,
         escapeKeyword(config.clientName),

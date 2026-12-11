@@ -1885,7 +1885,12 @@ final class ServiceGenerator {
     'formData',
     'formFields',
     'item',
-    // Top-level functions the generated code calls unprefixed.
+    ..._reservedFunctionNames,
+  };
+
+  /// Top-level functions the generated code calls unprefixed: a parameter or
+  /// a method must not take their names and shadow them.
+  static const Set<String> _reservedFunctionNames = {
     'jsonEncode',
     'jsonDecode',
     'identical',
@@ -1934,7 +1939,7 @@ final class ServiceGenerator {
         keys.add(key);
       }
     }
-    final names = allocateUniqueNames(bases);
+    final names = allocateUniqueNames(bases, reserved: _reservedFunctionNames);
     return (
       operations: {
         for (var i = 0; i < keys.length; i++)

@@ -1,0 +1,62 @@
+openapi: 3.0.3
+info: {title: Name shadowing, version: "1"}
+servers:
+  - url: https://api.example.com
+security:
+  - basic: []
+paths:
+  /things:
+    post:
+      tags: [$base64]
+      operationId: jsonEncode
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                meta: {$ref: '#/components/schemas/Meta'}
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/.Function'}
+  /utf8:
+    get:
+      tags: [$utf8]
+      operationId: getUtf8
+      responses:
+        '204': {description: ok}
+components:
+  securitySchemes:
+    basic: {type: http, scheme: basic}
+  schemas:
+    Meta:
+      type: object
+      properties:
+        note: {type: string}
+    .Function:
+      type: object
+      properties:
+        id: {type: string}
+    Counts:
+      type: object
+      properties:
+        $int: {type: integer, nullable: true}
+        $bool: {type: boolean, nullable: true}
+        $double: {type: number, format: double, nullable: true}
+        $num: {type: number, nullable: true}
+    A:
+      type: object
+      properties:
+        b.c:
+          type: string
+          enum: [red]
+    A.b:
+      type: object
+      properties:
+        c:
+          type: string
+          enum: [blue]

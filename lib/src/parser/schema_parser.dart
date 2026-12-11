@@ -36,7 +36,7 @@ final class SchemaParser {
 
   /// Hoisted enums by their `<Owner>.<property>` key, so that a schema parsed
   /// twice (once as a component, once through a `$ref`) hoists once.
-  final _hoistedByKey = <String, EnumSchema>{};
+  final _hoistedByKey = <(String, String), EnumSchema>{};
 
   /// Every hoisted enum by its spec name.
   final _hoisted = <String, EnumSchema>{};
@@ -613,7 +613,7 @@ final class SchemaParser {
     if (schema.name != null) return schema;
     switch (schema) {
       case EnumSchema():
-        final key = '$ownerName.$propName';
+        final key = (ownerName, propName);
         return _hoistedByKey[key] ??= _registerHoisted(
           schema,
           '${toPascalCase(ownerName)}${toPascalCase(propName)}',
