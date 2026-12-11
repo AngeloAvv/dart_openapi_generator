@@ -1,0 +1,122 @@
+# Feature: the discriminator sits on a base object schema and the subtypes
+# extend it with allOf (inheritance-style polymorphism).
+openapi: "3.0.3"
+info:
+  title: "Allof Base Discriminator Fixture"
+  version: "1.0.0"
+servers:
+  - url: https://api.example.com
+paths:
+  /animals/{id}:
+    get:
+      operationId: getAnimal
+      tags: [Animals]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Animal'
+  /animals:
+    post:
+      operationId: createAnimalForm
+      tags: [Animals]
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Animal'
+      responses:
+        "204":
+          description: created
+  /animals/upload:
+    post:
+      operationId: uploadAnimal
+      tags: [Animals]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Animal'
+      responses:
+        "204":
+          description: created
+  /vehicles/{id}:
+    get:
+      operationId: getVehicle
+      tags: [Vehicles]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Vehicle'
+components:
+  schemas:
+    Animal:
+      type: object
+      required: [kind]
+      properties:
+        kind:
+          type: string
+      discriminator:
+        propertyName: kind
+        mapping:
+          cat: '#/components/schemas/Cat'
+          dog: '#/components/schemas/Dog'
+          bird: '#/components/schemas/Bird'
+          base: '#/components/schemas/Animal'
+    Cat:
+      allOf:
+        - $ref: '#/components/schemas/Animal'
+        - type: object
+          properties:
+            meows:
+              type: boolean
+    Dog:
+      allOf:
+        - $ref: '#/components/schemas/Animal'
+        - type: object
+          properties:
+            barks:
+              type: boolean
+    Bird:
+      allOf:
+        - $ref: '#/components/schemas/Animal'
+    Vehicle:
+      type: object
+      required: [type]
+      properties:
+        type:
+          type: string
+      discriminator:
+        propertyName: type
+    Car:
+      allOf:
+        - $ref: '#/components/schemas/Vehicle'
+        - type: object
+          properties:
+            doors:
+              type: integer
+    Bike:
+      allOf:
+        - $ref: '#/components/schemas/Vehicle'
+        - type: object
+          properties:
+            gears:
+              type: integer
+    Shelter:
+      type: object
+      properties:
+        animals:
+          type: array
+          items:
+            $ref: '#/components/schemas/Animal'
