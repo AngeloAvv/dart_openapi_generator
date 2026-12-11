@@ -18,12 +18,12 @@ Future<void> main(List<String> args, SendPort port) async {
   // `$fetch` and `fetch` each keep their inline response schema.
   results['fetch'] = [
     FetchResponse.fromJson({'a': 'x'}).a,
-    Fetch2response.fromJson({'b': 'y'}).b,
+    Fetch2Response.fromJson({'b': 'y'}).b,
   ];
   // `@@@` (falls back to `PostA`) and `postA` each keep their request body.
   results['bodies'] = [
     PostArequest.fromJson({'first': 'x'}).first,
-    PostA2request.fromJson({'second': 'y'}).second,
+    PostA2Request.fromJson({'second': 'y'}).second,
   ];
   port.send(results);
 }
