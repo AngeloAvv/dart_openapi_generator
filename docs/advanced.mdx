@@ -444,6 +444,11 @@ Two schemas never share a model file either (`AB` and `ab` are `ab.dart` and `ab
 - Operation ids that convert to the same method name in one service (`$fetch`, `fetch`) get a
   numeric suffix (`fetch`, `fetch2`). An `operationId` with no letter or digit (`@@@`) is named
   after its method and path.
+- Operations that share an `operationId` (it must be unique, but merged or hand-written specs
+  often break that) are reported with a build warning naming them. The first one, in spec order,
+  keeps the plain name; the others get a numeric suffix, for the method and for their inline
+  request and response models (`getThing`, `getThing2`; `GetThingResponse`, `GetThing2Response`),
+  so every operation keeps its own types even across tags.
 - Parameters that convert to the same name (`a.b`, `a/b`), or to the name of a parameter the
   method declares itself (`cancel.token` and `cancelToken`), get a numeric suffix; the wire name
   is unchanged.
