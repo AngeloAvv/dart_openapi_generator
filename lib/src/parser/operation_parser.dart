@@ -2,7 +2,6 @@ import '../model/media_type.dart';
 import '../model/openapi_parse_exception.dart';
 import '../model/schema_object.dart';
 import '../model/spec_document.dart';
-import '../name_registry/unique_names.dart';
 import 'operation_naming.dart';
 import 'ref_resolver.dart';
 import 'schema_parser.dart';
@@ -135,6 +134,24 @@ final class OperationParser {
     return operations;
   }
 
+  /// [natural] if no operation took it yet, else `<natural>_<n>_` for the
+  /// smallest `n` from 2 that is free; the result is added to [taken].
+  ///
+  /// The trailing separator keeps the number a word of its own once a suffix
+  /// such as `Response` is appended and the whole is converted to a class
+  /// name (`GetThing_2_Response` → `GetThing2Response`, where `GetThing2Response`
+  /// would become `GetThing2response`). Method names are not affected:
+  /// `GetThing_2_` → `getThing2`.
+  String _uniqueBaseName(String natural, Set<String> taken) {
+    var candidate = natural;
+    var n = 1;
+    while (!taken.add(candidate)) {
+      n++;
+      candidate = '${natural}_${n}_';
+    }
+    return candidate;
+  }
+
   OperationItem _parseOperation(
     Map<String, dynamic> op,
     String method,
@@ -152,7 +169,9 @@ final class OperationParser {
     final naturalBase = operationBaseName(operationId, method, path);
     // An empty base is left alone: the name registry reports it.
     final baseName =
-        naturalBase.isEmpty ? naturalBase : uniqueName(naturalBase, baseNames);
+        naturalBase.isEmpty
+            ? naturalBase
+            : _uniqueBaseName(naturalBase, baseNames);
     final summary = op['summary'] as String?;
     final description = op['description'] as String?;
     final tags = (op['tags'] as List? ?? []).cast<String>();

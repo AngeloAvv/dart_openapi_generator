@@ -93,6 +93,8 @@ final class ServiceGenerator {
     // as text or bytes.
     final untypedPrimary = <String>[];
 
+    _warnDuplicateOperationIds(document);
+
     final services = ServiceNames.forDocument(document, _clientClassName);
     final result = <String, String>{};
     for (final tag in sortedTags) {
@@ -1950,6 +1952,31 @@ final class ServiceGenerator {
           if (keys[i] is String) keys[i] as String: names[i],
       },
     );
+  }
+
+  /// Reports every `operationId` used by more than one operation, once per id.
+  ///
+  /// `operationId` must be unique, but merged or hand-written specs break that.
+  /// The generated code stays valid anyway: operations are named in spec order,
+  /// the first one keeps the plain name and the others get a numeric suffix
+  /// (`getThing`, `getThing2`), for the method and for the inline models.
+  void _warnDuplicateOperationIds(SpecDocument document) {
+    final byId = <String, List<OperationItem>>{};
+    for (final op in document.operations) {
+      if (op.operationId case final id?) {
+        byId.putIfAbsent(id, () => []).add(op);
+      }
+    }
+    for (final MapEntry(key: id, value: ops) in byId.entries) {
+      if (ops.length < 2) continue;
+      onWarning?.call(
+        'Duplicate operationId "$id" is used by ${ops.length} operations: '
+        '${ops.map((op) => '${op.method.toUpperCase()} ${op.path}').join(', ')}. '
+        'Each gets a method and models of its own, named after the first '
+        'one with a numeric suffix; give the operations unique operationIds '
+        'to name them yourself.',
+      );
+    }
   }
 
   /// How build warnings name [op].
