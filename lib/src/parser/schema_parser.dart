@@ -128,6 +128,16 @@ final class SchemaParser {
 
     // 5. enum → EnumSchema (check BEFORE type check; enum coexists with type:string)
     if (raw.containsKey('enum')) {
+      final members = raw['enum'];
+      // `enum: [null]` has no constant to generate: it is the null schema.
+      if (members is List &&
+          members.isNotEmpty &&
+          members.every((v) => v == null)) {
+        return NullSchema(
+          name: name,
+          description: raw['description'] as String?,
+        );
+      }
       return _parseEnum(raw, jsonPointer, name, effectiveType, isNullable);
     }
 
@@ -501,12 +511,22 @@ final class SchemaParser {
     final all = (raw['enum'] as List? ?? []).cast<dynamic>();
     // `null` is the absence of a value, not a constant: it makes the enum
     // nullable instead.
-    final values = all.where((v) => v != null).toList();
-    final inferred = _inferEnumType(values, pointer);
+    final present = all.where((v) => v != null).toList();
+    final inferred = _inferEnumType(present, pointer);
+    final enumType = declaredType ?? inferred ?? 'string';
+    // `1.0` is the integer 1 on the wire of an integer enum: keep one literal
+    // (`1`), not the double's text.
+    final values =
+        enumType == 'integer'
+            ? [
+              for (final v in present)
+                v is double && v == v.truncate() ? v.toInt() : v,
+            ]
+            : present;
     return EnumSchema(
       name: name,
       description: raw['description'] as String?,
-      enumType: declaredType ?? inferred ?? 'string',
+      enumType: enumType,
       values: values,
       isNullable: isNullable || values.length != all.length,
     );

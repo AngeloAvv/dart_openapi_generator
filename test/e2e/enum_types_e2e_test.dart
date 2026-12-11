@@ -54,6 +54,11 @@ void main() {
     expect(results['retries'], 'enum5');
   });
 
+  test('integral doubles in an integer enum become integer constants', () {
+    expect(results['code'], 'enum2');
+    expect(results['code json'], 2);
+  });
+
   test('they encode back to the same JSON values', () {
     expect(results['priority json'], 2);
     expect(jsonDecode(results['json'] as String), {
@@ -62,6 +67,7 @@ void main() {
       'flag': true,
       'ratio': 1.0,
       'retries': 5,
+      'code': 2,
     });
   });
 

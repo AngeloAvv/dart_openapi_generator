@@ -487,6 +487,21 @@ void main() {
         expect(schema.values, [1]);
         expect(schema.isNullable, isTrue);
       });
+      test('integral doubles of an integer enum become integers', () {
+        final schema = parseEnum({
+          'type': ['integer', 'null'],
+          'enum': [1.0, 2.0],
+        });
+        expect(schema.enumType, 'integer');
+        expect(schema.values, [1, 2]);
+        expect(schema.values.every((v) => v is int), isTrue);
+      });
+      test('an enum of only null is the null schema', () {
+        final schema = _makeParser().parse({
+          'enum': [null],
+        }, '#');
+        expect(schema, isA<NullSchema>());
+      });
       test('mixed value types are reported', () {
         expect(
           () => parseEnum({

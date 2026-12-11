@@ -21,6 +21,11 @@ components:
       enum: [true, false]
     Ratio:
       enum: [0.5, 1, 1.5]
+    Code:
+      type: [integer, 'null']
+      enum: [1.0, 2.0]
+    Nothing:
+      enum: [null]
     Task:
       type: object
       properties:
@@ -28,5 +33,7 @@ components:
         level: {$ref: '#/components/schemas/Level'}
         flag: {$ref: '#/components/schemas/Flag'}
         ratio: {$ref: '#/components/schemas/Ratio'}
+        code: {$ref: '#/components/schemas/Code'}
+        nothing: {$ref: '#/components/schemas/Nothing'}
         retries:
           enum: [0, 5]
