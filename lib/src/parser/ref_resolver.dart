@@ -1,5 +1,6 @@
 import '../model/openapi_parse_exception.dart';
 import '../model/schema_object.dart';
+import '../name_registry/name_converter.dart';
 import 'schema_parser.dart';
 import 'source_map.dart';
 
@@ -25,6 +26,14 @@ final class RefResolver {
   final _resolved = <String, SchemaObject>{};
   final _inProgress = <String>{};
 
+  /// The spec name given to each non-component target, by pointer.
+  final _pointerNames = <String, String>{};
+
+  /// The schemas reached through a pointer that is not a component schema
+  /// (`#/components/schemas/Order/$defs/Address`), by the name they were
+  /// given: they are generated like component schemas.
+  final _pointerSchemas = <String, SchemaObject>{};
+
   RefResolver(this._document, this._sourceMap);
 
   /// The canonical form of the same-document reference [ref]: its fragment
@@ -43,6 +52,12 @@ final class RefResolver {
       return ref;
     }
   }
+
+  /// The schemas reached through a `$ref` pointer that is not a component
+  /// schema, by their spec name. The caller registers them next to the
+  /// component schemas.
+  Map<String, SchemaObject> get pointerSchemas =>
+      Map.unmodifiable(_pointerSchemas);
 
   /// Called by [SchemaParser] after construction to wire the mutual dependency.
   void bindParser(SchemaParser parser) {
@@ -68,16 +83,26 @@ final class RefResolver {
 
     // Cycle detection: currently being resolved → return sentinel
     if (_inProgress.contains(pointer)) {
-      return createCyclicRef(pointer);
+      return createCyclicRef(pointer, targetName: _pointerNames[pointer]);
     }
 
     _inProgress.add(pointer);
     try {
       final rawSchema = _navigateTo(pointer, callerPointer);
-      // Extract the component name from the pointer path (last segment)
-      // e.g., '/components/schemas/User' → 'User'
       final segments = pointer.split('/');
-      final componentName = segments.last;
+      // A component schema keeps its key as its name, e.g.
+      // '/components/schemas/User' → 'User'. Any other target gets a name
+      // derived from its pointer.
+      final isComponent =
+          segments.length == 4 &&
+          segments[1] == 'components' &&
+          segments[2] == 'schemas';
+      final componentName =
+          isComponent
+              ? _unescape(segments.last)
+              : (_pointerNames[pointer] = _schemaParser.allocateClassName(
+                _nameFromPointer(segments),
+              ));
 
       final schema = _schemaParser.parseWithName(
         rawSchema,
@@ -85,10 +110,33 @@ final class RefResolver {
         componentName,
       );
       _resolved[pointer] = schema;
+      if (!isComponent) _pointerSchemas[componentName] = schema;
       return schema;
     } finally {
       _inProgress.remove(pointer);
     }
+  }
+
+  static String _unescape(String segment) =>
+      segment.replaceAll('~1', '/').replaceAll('~0', '~');
+
+  /// The name base of the schema at [segments] (a pointer split on `/`): its
+  /// path, without the `components/schemas` prefix nor the keywords that only
+  /// hold schemas (`$defs`, `properties`, ...), e.g. `Order` + `Address` for
+  /// `/components/schemas/Order/$defs/Address`.
+  static String _nameFromPointer(List<String> segments) {
+    const containers = {
+      r'$defs',
+      'definitions',
+      'properties',
+      'components',
+      'schemas',
+    };
+    final parts = [
+      for (final segment in segments.skip(1))
+        if (!containers.contains(segment)) _unescape(segment),
+    ];
+    return parts.map(toPascalCase).join();
   }
 
   /// Resolves [ref] to the raw (unparsed) object it points at, for Reference

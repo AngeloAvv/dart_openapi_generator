@@ -180,9 +180,14 @@ final class _CyclicRefSchema extends SchemaObject {
   /// Example: `/components/schemas/User`
   final String refPointer;
 
+  /// The spec name of the target when it is not the last segment of
+  /// [refPointer] (a schema reached through a non-component pointer).
+  final String? targetName;
+
   // ignore: unused_element
   const _CyclicRefSchema({
     required this.refPointer,
+    this.targetName,
     // ignore: unused_element_parameter
     super.name,
   });
@@ -223,8 +228,8 @@ final class SchemaProperty {
 ///
 /// Only [RefResolver] should call this. The returned [SchemaObject] carries
 /// [refPointer] so generators can detect recursive types and emit `late` fields.
-SchemaObject createCyclicRef(String refPointer) =>
-    _CyclicRefSchema(refPointer: refPointer);
+SchemaObject createCyclicRef(String refPointer, {String? targetName}) =>
+    _CyclicRefSchema(refPointer: refPointer, targetName: targetName);
 
 /// Returns `true` if [schema] is a cyclic-ref sentinel emitted by [RefResolver].
 ///
@@ -243,7 +248,7 @@ String cyclicRefTargetName(SchemaObject schema) {
     'cyclicRefTargetName called on non-cyclic schema: $schema',
   );
   final s = schema as _CyclicRefSchema;
-  return s.refPointer.split('/').last;
+  return s.targetName ?? s.refPointer.split('/').last;
 }
 
 /// Whether [schema] is raw binary content (see [PrimitiveSchema.isBinary]),

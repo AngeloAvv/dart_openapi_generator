@@ -124,6 +124,12 @@ final class OpenApiParser {
       resolvedSchemas.putIfAbsent(entry.key, () => entry.value);
     }
 
+    // Schemas reached through a `$ref` that is not a component schema
+    // (`$defs`, a nested property) are generated like component schemas.
+    for (final entry in refResolver.pointerSchemas.entries) {
+      resolvedSchemas.putIfAbsent(entry.key, () => entry.value);
+    }
+
     // --- (5) Parse security schemes ---
     final securitySchemesMap = <String, SecurityScheme>{};
     final schemesRaw = componentsRaw['securitySchemes'] as Map? ?? {};
