@@ -38,6 +38,9 @@ final class NameRegistry {
 
   NameRegistry._internal(this._classNames, this._fieldNames);
 
+  /// Every Dart class name the registry allocated.
+  Iterable<String> get dartClassNames => _classNames.values;
+
   /// Returns the Dart class name for the spec component named [specName].
   ///
   /// Throws [StateError] if [specName] was not registered — this indicates a
@@ -193,10 +196,18 @@ NameRegistry buildNameRegistry(
         if (variant is ObjectSchema) {
           // Use the variant's named identity if available; otherwise synthesise
           // a name so that anonymous inline variants are not silently skipped.
+          // The plan may have renamed the branch to dodge a colliding name:
+          // register the fields under the name the generator will ask for.
+          final branch =
+              plan
+                  .branchesOf(schemaName)
+                  .whereType<InlineObjectBranch>()
+                  .where((b) => b.index == i)
+                  .firstOrNull;
           final variantName =
               (variant.name != null && variant.name!.isNotEmpty)
                   ? variant.name!
-                  : '${schemaName}Variant$i';
+                  : branch?.specName ?? '${schemaName}Variant$i';
           for (final prop in variant.properties) {
             fieldSpecNames
                 .putIfAbsent(variantName, () => {})

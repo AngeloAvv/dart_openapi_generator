@@ -1,0 +1,28 @@
+openapi: 3.0.3
+info: {title: OneOf collision, version: "1"}
+servers:
+  - url: https://api.example.com
+paths:
+  /ping:
+    get:
+      operationId: ping
+      responses:
+        '204': {description: ok}
+components:
+  schemas:
+    Choice:
+      oneOf:
+        - type: object
+          properties:
+            a: {type: string}
+        - type: object
+          properties:
+            b: {type: string}
+    choice:
+      oneOf:
+        - type: object
+          properties:
+            c: {type: string}
+        - type: object
+          properties:
+            d: {type: string}

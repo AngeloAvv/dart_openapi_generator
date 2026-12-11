@@ -23,7 +23,11 @@ final class AggregatorGenerator {
   /// Optional warning sink. Reserved for future use.
   final void Function(String)? onWarning;
 
-  const AggregatorGenerator({this.onWarning});
+  /// The Dart class names of the generated models: a server enum, exported
+  /// from the same barrel, must not take one of them.
+  final Set<String> modelClassNames;
+
+  const AggregatorGenerator({this.onWarning, this.modelClassNames = const {}});
 
   /// Returns `{'api_client.dart': source}`.
   Map<String, String> generate(SpecDocument doc, GeneratorConfig config) {
@@ -185,10 +189,11 @@ final class AggregatorGenerator {
     ServiceNames services,
     GeneratorConfig config,
   ) {
-    final client = toPascalCase(escapeKeyword(config.clientName));
+    final client = toClassIdentifier(escapeKeyword(config.clientName));
     final used = <String>{
       escapeKeyword(config.clientName),
       ...services.classNames,
+      ...modelClassNames,
     };
     final names = <String, String>{};
     for (var i = 0; i < doc.servers.length; i++) {

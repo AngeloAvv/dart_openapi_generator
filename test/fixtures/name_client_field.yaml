@@ -1,0 +1,11 @@
+openapi: 3.0.3
+info: {title: Client field, version: "1"}
+servers:
+  - url: https://api.example.com
+paths:
+  /ping:
+    get:
+      tags: [$foo]
+      operationId: ping
+      responses:
+        '204': {description: ok}

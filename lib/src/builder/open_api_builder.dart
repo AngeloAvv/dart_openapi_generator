@@ -106,6 +106,7 @@ final class OpenApiBuilder implements Builder {
     ).generate(parseResult.document);
     final aggregatorFiles = AggregatorGenerator(
       onWarning: onWarning,
+      modelClassNames: registry.dartClassNames.toSet(),
     ).generate(parseResult.document, config);
 
     final allFiles = {...modelFiles, ...serviceFiles, ...aggregatorFiles};

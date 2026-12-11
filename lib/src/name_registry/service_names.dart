@@ -49,6 +49,8 @@ final class ServiceNames {
     final files = <String>{};
     final fields = <String>{
       ...kClientMemberNames,
+      // A member may not be named like its class.
+      clientClassName,
       'servers',
       for (var i = 0; i < document.servers.length; i++)
         if (document.servers[i].variables.isNotEmpty) 'server$i',

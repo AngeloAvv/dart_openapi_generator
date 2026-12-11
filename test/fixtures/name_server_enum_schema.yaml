@@ -1,0 +1,20 @@
+openapi: 3.0.3
+info: {title: Server enum schema, version: "1"}
+servers:
+  - url: https://{re.gion}.example.com
+    variables:
+      re.gion:
+        default: eu
+        enum: [eu, us]
+paths:
+  /ping:
+    get:
+      operationId: ping
+      responses:
+        '204': {description: ok}
+components:
+  schemas:
+    ApiClientServer0_Re_Gion:
+      type: object
+      properties:
+        id: {type: string}
