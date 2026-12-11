@@ -418,6 +418,106 @@ void main() {
       });
     });
 
+    group('EnumSchema value type', () {
+      EnumSchema parseEnum(Map<String, dynamic> raw) =>
+          _makeParser().parse(raw, '#') as EnumSchema;
+
+      test('integer values without a type → integer', () {
+        expect(
+          parseEnum({
+            'enum': [1, 2, 3],
+          }).enumType,
+          'integer',
+        );
+      });
+      test('boolean values without a type → boolean', () {
+        expect(
+          parseEnum({
+            'enum': [true, false],
+          }).enumType,
+          'boolean',
+        );
+      });
+      test('integers mixed with fractions without a type → number', () {
+        expect(
+          parseEnum({
+            'enum': [0.5, 1],
+          }).enumType,
+          'number',
+        );
+      });
+      test('string values without a type → string', () {
+        expect(
+          parseEnum({
+            'enum': ['a', 'b'],
+          }).enumType,
+          'string',
+        );
+      });
+      test('a declared type wins over the values', () {
+        expect(
+          parseEnum({
+            'type': 'number',
+            'enum': [1, 2],
+          }).enumType,
+          'number',
+        );
+      });
+      test('type array takes its non-null member', () {
+        final schema = parseEnum({
+          'type': ['integer', 'null'],
+          'enum': [1, 2],
+        });
+        expect(schema.enumType, 'integer');
+        expect(schema.isNullable, isTrue);
+      });
+      test('null value makes the enum nullable and is not a constant', () {
+        final schema = parseEnum({
+          'type': ['integer', 'null'],
+          'enum': [1, 2, null],
+        });
+        expect(schema.values, [1, 2]);
+        expect(schema.isNullable, isTrue);
+      });
+      test('null value without a type makes the enum nullable', () {
+        final schema = parseEnum({
+          'enum': [1, null],
+        });
+        expect(schema.enumType, 'integer');
+        expect(schema.values, [1]);
+        expect(schema.isNullable, isTrue);
+      });
+      test('integral doubles of an integer enum become integers', () {
+        final schema = parseEnum({
+          'type': ['integer', 'null'],
+          'enum': [1.0, 2.0],
+        });
+        expect(schema.enumType, 'integer');
+        expect(schema.values, [1, 2]);
+        expect(schema.values.every((v) => v is int), isTrue);
+      });
+      test('an enum of only null is the null schema', () {
+        final schema = _makeParser().parse({
+          'enum': [null],
+        }, '#');
+        expect(schema, isA<NullSchema>());
+      });
+      test('mixed value types are reported', () {
+        expect(
+          () => parseEnum({
+            'enum': [1, 'two', true],
+          }),
+          throwsA(
+            isA<OpenApiParseException>().having(
+              (e) => e.message,
+              'message',
+              allOf(contains('mixes'), contains('integer'), contains('string')),
+            ),
+          ),
+        );
+      });
+    });
+
     group('PrimitiveSchema (PARSE-05)', () {
       test('type: string → PrimitiveSchema', () {
         final r = _makeParser().parse({'type': 'string'}, '#');

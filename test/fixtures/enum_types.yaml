@@ -1,0 +1,39 @@
+openapi: 3.1.0
+info: {title: Enum types, version: "1"}
+paths:
+  /tasks:
+    get:
+      operationId: getTask
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Task'}
+components:
+  schemas:
+    Priority:
+      enum: [1, 2, 3]
+    Level:
+      type: [integer, 'null']
+      enum: [1, 2, null]
+    Flag:
+      enum: [true, false]
+    Ratio:
+      enum: [0.5, 1, 1.5]
+    Code:
+      type: [integer, 'null']
+      enum: [1.0, 2.0]
+    Nothing:
+      enum: [null]
+    Task:
+      type: object
+      properties:
+        priority: {$ref: '#/components/schemas/Priority'}
+        level: {$ref: '#/components/schemas/Level'}
+        flag: {$ref: '#/components/schemas/Flag'}
+        ratio: {$ref: '#/components/schemas/Ratio'}
+        code: {$ref: '#/components/schemas/Code'}
+        nothing: {$ref: '#/components/schemas/Nothing'}
+        retries:
+          enum: [0, 5]

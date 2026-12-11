@@ -128,7 +128,17 @@ final class SchemaParser {
 
     // 5. enum → EnumSchema (check BEFORE type check; enum coexists with type:string)
     if (raw.containsKey('enum')) {
-      return _parseEnum(raw, jsonPointer, name, isNullable);
+      final members = raw['enum'];
+      // `enum: [null]` has no constant to generate: it is the null schema.
+      if (members is List &&
+          members.isNotEmpty &&
+          members.every((v) => v == null)) {
+        return NullSchema(
+          name: name,
+          description: raw['description'] as String?,
+        );
+      }
+      return _parseEnum(raw, jsonPointer, name, effectiveType, isNullable);
     }
 
     // Reject mixed nullable styles (redundant check for non-List case caught in _normalizeTypeArray)
@@ -495,21 +505,59 @@ final class SchemaParser {
     Map<String, dynamic> raw,
     String pointer,
     String? name,
+    String? declaredType,
     bool isNullable,
   ) {
-    final values = (raw['enum'] as List? ?? []).cast<dynamic>();
-    // For 3.1 type arrays (e.g. ['string','null']), the effective type has
-    // already been extracted; fall back to the raw string type or 'string'.
-    final rawType = raw['type'];
-    final enumType =
-        rawType is String ? rawType : (rawType is List ? null : null);
+    final all = (raw['enum'] as List? ?? []).cast<dynamic>();
+    // `null` is the absence of a value, not a constant: it makes the enum
+    // nullable instead.
+    final present = all.where((v) => v != null).toList();
+    final inferred = _inferEnumType(present, pointer);
+    final enumType = declaredType ?? inferred ?? 'string';
+    // `1.0` is the integer 1 on the wire of an integer enum: keep one literal
+    // (`1`), not the double's text.
+    final values =
+        enumType == 'integer'
+            ? [
+              for (final v in present)
+                v is double && v == v.truncate() ? v.toInt() : v,
+            ]
+            : present;
     return EnumSchema(
       name: name,
       description: raw['description'] as String?,
-      enumType: enumType ?? 'string',
+      enumType: enumType,
       values: values,
-      isNullable: isNullable,
+      isNullable: isNullable || values.length != all.length,
     );
+  }
+
+  /// The primitive type shared by [values], or null when there are none.
+  /// Throws when they do not share one.
+  String? _inferEnumType(List<dynamic> values, String pointer) {
+    final types = {
+      for (final v in values)
+        switch (v) {
+          int() => 'integer',
+          num() => 'number',
+          bool() => 'boolean',
+          String() => 'string',
+          _ => v.runtimeType.toString(),
+        },
+    };
+    if (types.length > 1 && types.difference({'integer', 'number'}).isEmpty) {
+      return 'number';
+    }
+    if (types.length > 1) {
+      throw OpenApiParseException(
+        'Enum mixes value types (${(types.toList()..sort()).join(', ')}): '
+        'a generated enum has a single wire type. Split it into one enum per '
+        'type or use "oneOf".',
+        jsonPointer: '$pointer/enum',
+        sourceSpan: _sourceMap.spanAt('$pointer/enum'),
+      );
+    }
+    return types.isEmpty ? null : types.first;
   }
 
   ArraySchema _parseArray(
