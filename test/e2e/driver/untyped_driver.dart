@@ -90,10 +90,10 @@ Future<void> main(List<String> args, SendPort port) async {
   results['json list'] = List<Object?>.of(json['list'] as List);
   results['json attributes'] = json['attributes'];
 
-  results['absent'] = Setting.fromJson({}).meta;
-  results['absent json has meta'] = Setting.fromJson(
-    {},
-  ).toJson().containsKey('meta');
+  results['absent'] = Setting.fromJson({'value': null}).meta;
+  results['absent json has meta'] = Setting.fromJson({
+    'value': null,
+  }).toJson().containsKey('meta');
   results['equal'] =
       Setting.fromJson({'value': 1}) == Setting.fromJson({'value': 1});
   results['copyWith'] =
@@ -156,5 +156,27 @@ Future<void> main(List<String> args, SendPort port) async {
   results['envelope'] = envelope.choice is EitherAnything;
   results['envelope json'] = envelope.toJson();
 
+  // A required untyped property must be present (null is fine): a oneOf
+  // dispatches on it.
+  results['missing required'] = _throws(() => Setting.fromJson({}));
+  results['explicit null required'] = _throws(
+    () => Setting.fromJson({'value': null}),
+  );
+  final choice = Choice.fromJson({'name': 'Bob'});
+  results['choice branch'] = choice.runtimeType.toString();
+  results['choice a'] =
+      Choice.fromJson({'metadata': null}).runtimeType.toString();
+  results['choice a json'] = Choice.fromJson({'metadata': 1}).toJson();
+  results['credentials omitted'] = _throws(() => Credentials.fromJson({}));
+
   port.send(results);
+}
+
+bool _throws(void Function() body) {
+  try {
+    body();
+    return false;
+  } catch (_) {
+    return true;
+  }
 }

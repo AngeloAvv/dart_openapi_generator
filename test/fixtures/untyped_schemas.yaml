@@ -47,6 +47,15 @@ paths:
       responses:
         '204':
           description: ok
+  /choice:
+    get:
+      operationId: getChoice
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Choice'}
   /lookup/{key}:
     get:
       operationId: lookup
@@ -82,6 +91,20 @@ components:
       properties:
         choice: {$ref: '#/components/schemas/Either'}
         maybe: {$ref: '#/components/schemas/Either'}
+    Choice:
+      oneOf:
+        - $ref: '#/components/schemas/ChoiceA'
+        - $ref: '#/components/schemas/ChoiceB'
+    ChoiceA:
+      type: object
+      required: [metadata]
+      properties:
+        metadata: {readOnly: true}
+    ChoiceB:
+      type: object
+      required: [name]
+      properties:
+        name: {type: string}
     Anything: {}
     Alias:
       allOf:

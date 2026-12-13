@@ -150,6 +150,17 @@ void main() {
     expect(service, contains('Future<List<Object?>> listThings('));
   });
 
+  test('a required untyped property must be present, null is fine', () {
+    expect(results['missing required'], isTrue);
+    expect(results['explicit null required'], isFalse);
+    expect(results['credentials omitted'], isFalse);
+  });
+
+  test('a oneOf skips the branch whose required untyped key is missing', () {
+    expect(results['choice branch'], contains('ChoiceB'));
+    expect(results['choice a'], contains('ChoiceA'));
+  });
+
   test('equality and copyWith keep working', () {
     expect(results['equal'], isTrue);
     expect(results['copyWith'], 'x');

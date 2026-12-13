@@ -573,7 +573,13 @@ final class ModelGenerator {
               return "  ${p.fieldName}: Map<String, dynamic>.from((json['additionalProperties'] as Map?) ?? {}),";
             }
           } else if (p.isAny) {
-            return "  ${p.fieldName}: json[${dartStringLiteral(p.specName)}],";
+            final key = dartStringLiteral(p.specName);
+            // A required untyped value may be null, but its key must be
+            // there (a writeOnly one is omitted from responses).
+            if (p.isRequired && !p.isWriteOnly) {
+              return "  ${p.fieldName}: json.containsKey($key)\n      ? json[$key]\n      : (throw ArgumentError.notNull(${dartStringLiteral('$className.${p.specName}')})),";
+            }
+            return "  ${p.fieldName}: json[$key],";
           } else if (p.isNullable && !p.isRequiredOnDecode) {
             final decode = _fromJsonExpr(
               p,
