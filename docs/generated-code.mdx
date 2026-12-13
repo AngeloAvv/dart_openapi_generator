@@ -266,6 +266,36 @@ properties and `required` names of all three. A member's `additionalProperties` 
 (the first typed one wins). A member that cannot be merged into an object, such as a `oneOf`,
 array or primitive, is skipped with a build warning naming the schema. An `anyOf` member fails the build with a parse error instead.
 
+### Discriminator on the base schema
+
+When the base schema of an `allOf` hierarchy declares a `discriminator` and other schemas
+extend it with `allOf`, the base is generated as a `oneOf` union of its subtypes, and
+`fromJson` dispatches on the discriminator value:
+
+```yaml
+Animal:
+  type: object
+  required: [kind]
+  properties: {kind: {type: string}}
+  discriminator:
+    propertyName: kind
+    mapping: {cat: '#/components/schemas/Cat', dog: '#/components/schemas/Dog'}
+Cat:
+  allOf:
+    - $ref: '#/components/schemas/Animal'
+    - type: object
+      properties: {meows: {type: boolean}}
+```
+
+`Animal` becomes a `sealed class` that `Cat` and `Dog` implement, so a response typed as
+`Animal` decodes into the matching subtype, and each subtype keeps the properties it
+inherits and stays usable on its own. The variants are the schemas of `mapping`; without a
+`mapping`, they are the schemas extending the base and the discriminator value is the schema
+name. A base that no schema extends stays a plain class. The `Animal` payload itself, with
+no subtype, is not a variant: an unknown value is an error, or an `Unknown<Name>` variant
+with [`unknown_discriminator`](/options-reference#unknown_discriminator) / `lenient_unions`
+(see [Unknown variants](#unknown-variants)).
+
 ## Model: oneOf
 
 For an OpenAPI `oneOf` schema the generator emits a `sealed class` parent, so that

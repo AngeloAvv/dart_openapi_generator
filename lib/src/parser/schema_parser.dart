@@ -83,11 +83,12 @@ final class SchemaParser {
     String jsonPointer,
     String? name, {
     String? owner,
+    bool inherit = false,
   }) {
     // 1. $ref takes priority over all sibling keys (OpenAPI 3.0 rule; Pitfall 3)
     final ref = raw[r'$ref'];
     if (ref is String) {
-      return _refResolver.resolve(ref, jsonPointer);
+      return _refResolver.resolve(ref, jsonPointer, inherit: inherit);
     }
 
     // 2. anyOf → reject (unsupported in v0.1.0)
@@ -253,6 +254,7 @@ final class SchemaParser {
           '$pointer/allOf/$i',
           null,
           owner: name ?? owner,
+          inherit: true,
         ),
       );
     }
