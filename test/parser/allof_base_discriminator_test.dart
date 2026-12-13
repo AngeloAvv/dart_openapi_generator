@@ -70,37 +70,28 @@ void main() {
       expect(animal.discriminatorMapping!.keys, isNot(contains('base')));
     });
 
-    test(
-      'a densely shared allOf graph is walked once per schema',
-      () {
-        // Each level extends the previous one twice: 2^40 paths, 41 schemas,
-        // none of which extends Base.
-        const base = ObjectSchema(name: 'Base', properties: [], required: []);
-        final graph = <String, SchemaObject>{
-          'Base': base,
-          'L0': const AllOfSchema(
-            name: 'L0',
-            schemas: [
-              ObjectSchema(name: 'Other', properties: [], required: []),
-            ],
-          ),
-        };
-        for (var i = 1; i < 40; i++) {
-          final previous = graph['L${i - 1}']!;
-          graph['L$i'] = AllOfSchema(
-            name: 'L$i',
-            schemas: [previous, previous],
-          );
-        }
-        final promoted = promoteDiscriminatedBases(graph, {
-          'Base': {
-            'discriminator': {'propertyName': 'kind'},
-          },
-        });
-        expect(promoted['Base'], isA<ObjectSchema>());
-      },
-      timeout: const Timeout(Duration(seconds: 10)),
-    );
+    test('a densely shared allOf graph is walked once per schema', () {
+      // Each level extends the previous one twice: 2^40 paths, 41 schemas,
+      // none of which extends Base.
+      const base = ObjectSchema(name: 'Base', properties: [], required: []);
+      final graph = <String, SchemaObject>{
+        'Base': base,
+        'L0': const AllOfSchema(
+          name: 'L0',
+          schemas: [ObjectSchema(name: 'Other', properties: [], required: [])],
+        ),
+      };
+      for (var i = 1; i < 40; i++) {
+        final previous = graph['L${i - 1}']!;
+        graph['L$i'] = AllOfSchema(name: 'L$i', schemas: [previous, previous]);
+      }
+      final promoted = promoteDiscriminatedBases(graph, {
+        'Base': {
+          'discriminator': {'propertyName': 'kind'},
+        },
+      });
+      expect(promoted['Base'], isA<ObjectSchema>());
+    }, timeout: const Timeout(Duration(seconds: 10)));
 
     test('a base nobody extends stays an object', () {
       final objectOnly = const OpenApiParser().parse({
