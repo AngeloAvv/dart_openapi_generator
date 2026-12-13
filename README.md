@@ -279,7 +279,7 @@ final client = MyApiClient(
 | Names | Any spec name becomes a valid, unique Dart identifier: non-identifier characters (`.`, `@`, `$`, ...) separate words, a leading digit is prefixed, collisions (with each other, with generated members, with Dart core types or with generated classes and files) get a numeric suffix or a trailing `_`; `package:dio` is imported with the prefix `dio_`, so its exports (`Response`, `Options`, ...) never collide with a schema; wire names are kept |
 | Primitive types | `string`, `integer`, `number`, `boolean` |
 | Formats | `date-time` → `DateTime` (via `date_time_converter`); in a `multipart/form-data` body, `binary` (3.0) and `contentMediaType` (3.1) → `MultipartFile`; all other formats ignored |
-| `type: null` | Parsed as `NullSchema`; top-level null schemas produce no file |
+| `type: null` | Parsed as `NullSchema`; top-level null schemas produce no file; as a response the method returns `Future<void>`, as a JSON request body it sends `null` |
 | `nullable: true` (3.0) | Supported |
 | `type: [T, 'null']` (3.1) | Supported |
 | Mixed nullable styles | Rejected with a parse error |

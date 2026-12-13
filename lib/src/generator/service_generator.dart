@@ -999,7 +999,7 @@ final class ServiceGenerator {
             : 'Map<String, dynamic>';
 
     final namedArgs = <String, Expression>{};
-    if (hasBody && !isGetLike && body.data != null) {
+    if (!isGetLike && body.data != null) {
       namedArgs['data'] = body.data!;
     }
     if (queryParams.isNotEmpty) {
@@ -1331,6 +1331,17 @@ final class ServiceGenerator {
     final mediaType = requestBody.mediaType ?? 'application/json';
     final required = requestBody.required;
     final schema = requestBody.schema;
+
+    // A null-only schema (`enum: [null]`, `type: 'null'`) has no model, so
+    // the method takes no body. A JSON body is sent as the literal `null`; a
+    // form body carries nothing.
+    if (schema is NullSchema) {
+      if (kind != MediaTypeKind.json) return const _BodyPlan();
+      return _BodyPlan(
+        data: CodeExpression(const Code("'null'")),
+        contentType: CodeExpression(Code(dartStringLiteral(mediaType))),
+      );
+    }
 
     switch (kind) {
       case MediaTypeKind.json:

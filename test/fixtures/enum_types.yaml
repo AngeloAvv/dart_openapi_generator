@@ -28,6 +28,25 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Nil'}
+  /clear:
+    post:
+      operationId: clearNothing
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Nothing'}
+      responses:
+        '204': {description: ok}
+  /reset:
+    post:
+      operationId: resetNil
+      requestBody:
+        content:
+          application/json:
+            schema: {type: 'null'}
+      responses:
+        '204': {description: ok}
 components:
   schemas:
     Priority:

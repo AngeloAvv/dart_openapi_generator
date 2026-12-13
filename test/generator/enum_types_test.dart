@@ -41,6 +41,19 @@ void main() {
     expect(service, isNot(contains('nil.dart')));
   });
 
+  test(
+    'null-only request bodies take no body parameter and import no model',
+    () {
+      final service = source('default_api.dart');
+      expect(service, contains('Future<void> clearNothing('));
+      expect(service, contains('Future<void> resetNil('));
+      expect(service, isNot(contains('Nothing body')));
+      expect(service, isNot(contains('Nil body')));
+      expect(service, isNot(contains('body.toJson')));
+      expect(service, contains("data: 'null'"));
+    },
+  );
+
   test('a boolean enum uses bool literals', () {
     final flag = source('flag.dart');
     expect(flag, contains('static Flag fromJson(bool v)'));

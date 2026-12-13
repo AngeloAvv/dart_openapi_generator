@@ -4,8 +4,39 @@
 // enums and reports what came out.
 import 'dart:convert';
 import 'dart:isolate';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
 
 import 'generated/generated.dart';
+
+/// Records the bytes and the Content-Type of every request it receives.
+class _RecordingAdapter implements HttpClientAdapter {
+  final requests = <Map<String, Object?>>[];
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    final body = BytesBuilder();
+    if (requestStream != null) {
+      await for (final chunk in requestStream) {
+        body.add(chunk);
+      }
+    }
+    requests.add({
+      'path': options.uri.path,
+      'contentType': options.headers[Headers.contentTypeHeader],
+      'body': utf8.decode(body.takeBytes()),
+    });
+    return ResponseBody.fromString('', 204);
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
 
 Future<void> main(List<String> args, SendPort port) async {
   final results = <String, Object?>{};
@@ -44,6 +75,17 @@ Future<void> main(List<String> args, SendPort port) async {
   } on ArgumentError catch (e) {
     results['unknown'] = e.message;
   }
+
+  // A null-only request body is sent as the JSON literal `null`.
+  final adapter = _RecordingAdapter();
+  final api =
+      ApiClient(
+        dio: Dio(BaseOptions(baseUrl: 'https://api.example.com'))
+          ..httpClientAdapter = adapter,
+      ).default_;
+  await api.clearNothing();
+  await api.resetNil();
+  results['requests'] = adapter.requests;
 
   port.send(results);
 }

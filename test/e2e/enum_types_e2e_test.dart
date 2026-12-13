@@ -89,4 +89,13 @@ void main() {
   test('an unknown value is still rejected', () {
     expect(results['unknown'], 'Unknown Priority value: 9');
   });
+
+  test('a null-only request body is sent as the JSON literal null', () {
+    final requests = (results['requests'] as List).cast<Map>();
+    expect(requests.map((r) => r['path']), ['/clear', '/reset']);
+    for (final request in requests) {
+      expect(request['body'], 'null');
+      expect(request['contentType'], startsWith('application/json'));
+    }
+  });
 }
