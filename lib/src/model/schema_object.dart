@@ -275,9 +275,20 @@ bool unionAdmitsNull(SchemaObject schema) =>
 /// Whether [schema] accepts any JSON value: an [AnySchema], or an `allOf`
 /// wrapping only untyped schemas (`Alias: {allOf: [{$ref: Anything}]}`). Neither has a
 /// class: the value is passed through as an `Object?`.
-bool isUntypedSchema(SchemaObject schema) => switch (schema) {
-  AnySchema() => true,
-  AllOfSchema(:final schemas) =>
-    schemas.isNotEmpty && schemas.every(isUntypedSchema),
-  _ => false,
-};
+bool isUntypedSchema(SchemaObject schema) =>
+    _isUntypedSchema(schema, Map<SchemaObject, bool>.identity());
+
+// Memoized by identity: a shared member of several `allOf` is classified once.
+bool _isUntypedSchema(SchemaObject schema, Map<SchemaObject, bool> memo) {
+  final cached = memo[schema];
+  if (cached != null) return cached;
+  final result = switch (schema) {
+    AnySchema() => true,
+    AllOfSchema(:final schemas) =>
+      schemas.isNotEmpty &&
+          schemas.every((member) => _isUntypedSchema(member, memo)),
+    _ => false,
+  };
+  memo[schema] = result;
+  return result;
+}

@@ -283,8 +283,13 @@ final class SchemaParser {
     // boolean `additionalProperties`, an empty `properties`) add no member of
     // their own, but keep an `allOf` of only untyped members an object class
     // instead of an untyped alias.
+    final rawType = raw['type'];
+    final effectiveType =
+        rawType is List
+            ? _normalizeTypeArray(rawType, raw, pointer).$1
+            : rawType;
     final definesObject =
-        raw['type'] == 'object' ||
+        effectiveType == 'object' ||
         raw.containsKey('additionalProperties') ||
         raw.containsKey('properties') ||
         raw.containsKey('required');

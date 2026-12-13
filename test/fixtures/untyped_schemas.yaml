@@ -37,6 +37,19 @@ paths:
               schema:
                 type: array
                 items: {$ref: '#/components/schemas/Anything'}
+  /flags:
+    post:
+      operationId: sendFlags
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items: {}
+      responses:
+        '204':
+          description: ok
   /note:
     post:
       operationId: sendNote

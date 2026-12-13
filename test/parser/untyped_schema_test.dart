@@ -128,6 +128,28 @@ void main() {
       );
     }
 
+    for (final type in const [
+      ['object'],
+      ['object', 'null'],
+    ]) {
+      test('an untyped allOf beside type $type stays an object', () {
+        const sourceMap = SourceMap.empty();
+        final schema = SchemaParser(
+          sourceMap,
+          RefResolver({}, sourceMap),
+        ).parse(
+          {
+            'type': type,
+            'allOf': [<String, dynamic>{}],
+          },
+          '#',
+          name: 'Box',
+        );
+        expect(isUntypedSchema(schema), isFalse);
+        expect((schema as AllOfSchema).schemas.single, isA<ObjectSchema>());
+      });
+    }
+
     test('an untyped allOf alone stays untyped', () {
       const sourceMap = SourceMap.empty();
       final schema = SchemaParser(sourceMap, RefResolver({}, sourceMap)).parse(
@@ -149,5 +171,13 @@ void main() {
               as ObjectSchema;
       expect(schema.properties.single.schema, isA<AnySchema>());
     });
+  });
+
+  test('a deep chain of allOf sharing one member is classified at once', () {
+    SchemaObject chain = const AnySchema();
+    for (var i = 0; i < 64; i++) {
+      chain = AllOfSchema(schemas: [chain, chain]);
+    }
+    expect(isUntypedSchema(chain), isTrue);
   });
 }

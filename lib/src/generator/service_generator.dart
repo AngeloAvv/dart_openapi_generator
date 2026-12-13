@@ -1406,9 +1406,12 @@ final class ServiceGenerator {
           needsJsonEncode: isUntypedSchema(schema),
           // Dio sends a map as `application/json` by default; any other JSON
           // media type has to be set explicitly, and so does an untyped body,
-          // which may be a list or a scalar Dio would send as `toString()`.
+          // which may be a list or a scalar Dio would send as `toString()`,
+          // like a list of untyped items.
           contentType:
-              mediaType == 'application/json' && !isUntypedSchema(schema)
+              mediaType == 'application/json' &&
+                      !isUntypedSchema(schema) &&
+                      !(schema is ArraySchema && isUntypedSchema(schema.items))
                   ? null
                   : CodeExpression(Code(dartStringLiteral(mediaType))),
         );

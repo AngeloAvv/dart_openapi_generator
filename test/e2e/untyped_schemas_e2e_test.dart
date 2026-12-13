@@ -146,6 +146,12 @@ void main() {
     expect(results['wire content type'], 'application/json');
   });
 
+  test('an array of untyped items is sent as a JSON array', () {
+    final wire = results['wire'] as Map;
+    expect(wire['flags'], '["on",null,1]');
+    expect(results['flags content type'], 'application/json');
+  });
+
   test('a form body typed by an untyped schema is sent as it is', () {
     expect(results['form body'], 'a=1&b=x+y');
     expect(results['form content type'], contains('x-www-form-urlencoded'));

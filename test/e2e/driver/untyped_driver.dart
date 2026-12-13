@@ -140,6 +140,7 @@ Future<void> main(List<String> args, SendPort port) async {
     headers: {'x-case': 'bytes'},
   );
   await api.echoAnything([1, 'a'], headers: {'x-case': 'list'});
+  await api.sendFlags(['on', null, 1], headers: {'x-case': 'flags'});
   await api.sendNote(body: 'on', headers: {'x-case': 'optional string'});
   await api.sendNote(headers: {'x-case': 'omitted'});
   results['wire'] = {
@@ -148,6 +149,7 @@ Future<void> main(List<String> args, SendPort port) async {
   };
   results['wire bytes'] = adapter.bodies['bytes'];
   results['wire content type'] = adapter.contentTypes['list'];
+  results['flags content type'] = adapter.contentTypes['flags'];
   results['things'] = await api.listThings();
 
   // A form body typed by an untyped schema is sent as it is.
