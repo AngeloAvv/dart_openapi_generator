@@ -340,6 +340,7 @@ final class SchemaParser {
     final discriminatorMap = raw['discriminator'] as Map?;
     String? discriminatorPropertyName;
     Map<String, String>? discriminatorMapping;
+    String? discriminatorDefaultMapping;
 
     if (discriminatorMap != null) {
       discriminatorPropertyName = discriminatorMap['propertyName'] as String?;
@@ -360,6 +361,21 @@ final class SchemaParser {
       // Validate discriminator: every resolved variant must have the property
       // Run AFTER resolution (variants list is now resolved) — Pitfall 7
       _validateDiscriminator(variants, discriminatorPropertyName, pointer);
+
+      final rawDefault = discriminatorMap['defaultMapping'];
+      if (rawDefault is String) {
+        discriminatorDefaultMapping = rawDefault.split('/').last;
+        if (!variants.any((v) => v.name == discriminatorDefaultMapping)) {
+          throw OpenApiParseException(
+            '"discriminator.defaultMapping" names "$rawDefault", which is not '
+            'one of the oneOf variants. Point it at a variant or remove it.',
+            jsonPointer: '$pointer/discriminator/defaultMapping',
+            sourceSpan: _sourceMap.spanAt(
+              '$pointer/discriminator/defaultMapping',
+            ),
+          );
+        }
+      }
     }
 
     return OneOfSchema(
@@ -368,6 +384,7 @@ final class SchemaParser {
       variants: variants,
       discriminatorPropertyName: discriminatorPropertyName,
       discriminatorMapping: discriminatorMapping,
+      discriminatorDefaultMapping: discriminatorDefaultMapping,
     );
   }
 
@@ -452,6 +469,7 @@ final class SchemaParser {
         variants: schema.variants,
         discriminatorPropertyName: schema.discriminatorPropertyName,
         discriminatorMapping: schema.discriminatorMapping,
+        discriminatorDefaultMapping: schema.discriminatorDefaultMapping,
       ),
       NullSchema() => NullSchema(description: description),
       // Cyclic-ref sentinel: not constructible from here.

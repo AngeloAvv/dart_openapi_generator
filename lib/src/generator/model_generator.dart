@@ -1112,6 +1112,7 @@ final class ModelGenerator {
             arms,
             isPolymorphic: isPolymorphic,
             unknownClassName: unknownClassName,
+            defaultSpecName: schema.discriminatorDefaultMapping,
           ),
         );
         c.methods.add(
@@ -2022,6 +2023,7 @@ final class ModelGenerator {
     List<_OneOfArm> arms, {
     required bool isPolymorphic,
     String? unknownClassName,
+    String? defaultSpecName,
   }) {
     final classNameBySpec = {for (final a in arms) a.specName: a.className};
     final jsonType = isPolymorphic ? 'Object?' : 'Map<String, dynamic>';
@@ -2046,8 +2048,19 @@ final class ModelGenerator {
             '  ${dartStringLiteral(entry.key)} => $variantClass.fromJson(json),',
           );
         }
+        final defaultClass =
+            defaultSpecName == null
+                ? null
+                : classNameBySpec[defaultSpecName] ??
+                    _mappingTargetClassName(
+                      specName,
+                      'defaultMapping',
+                      defaultSpecName,
+                    );
         caseLines.add(
-          unknownClassName != null
+          defaultClass != null
+              ? '  _ => $defaultClass.fromJson(json),'
+              : unknownClassName != null
               ? '  _ => $unknownClassName(json),'
               : '  final t => throw ArgumentError(${_unknownDiscriminatorMessage(className, discriminatorPropertyName)}),',
         );
@@ -2062,14 +2075,21 @@ final class ModelGenerator {
         // Guard on the value, not on the key: a payload carrying the key with
         // a null value would otherwise reach `json[key]!` and fail with a bare
         // TypeError instead of a diagnosable ArgumentError.
-        buffer.writeln(
-          "final discriminator = json[${dartStringLiteral(discriminatorPropertyName)}];\n"
-          "if (discriminator == null) {\n"
-          '  throw ArgumentError(${dartStringLiteral('Missing or null discriminator "$discriminatorPropertyName" in JSON')});\n'
-          "}",
-        );
+        // With a `defaultMapping` a missing value is one more unmapped value.
+        if (defaultClass != null) {
+          buffer.writeln(
+            "final discriminator = json[${dartStringLiteral(discriminatorPropertyName)}];",
+          );
+        } else {
+          buffer.writeln(
+            "final discriminator = json[${dartStringLiteral(discriminatorPropertyName)}];\n"
+            "if (discriminator == null) {\n"
+            '  throw ArgumentError(${dartStringLiteral('Missing or null discriminator "$discriminatorPropertyName" in JSON')});\n'
+            "}",
+          );
+        }
         final switchBody =
-            "switch (discriminator.toString()) {\n${caseLines.join('\n')}\n}";
+            "switch (discriminator${defaultClass != null ? '?' : ''}.toString()) {\n${caseLines.join('\n')}\n}";
         // Branches listed by several unions implement all of them. When every
         // arm implements the same two or more unions, none of them is the
         // common supertype of the arms: Dart infers `Object` for the switch

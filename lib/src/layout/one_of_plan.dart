@@ -198,8 +198,10 @@ final class OneOfPlan {
     for (final wrapper in wrapperNames) {
       final schema = document.schemas[wrapper]! as OneOfSchema;
       // Only a discriminator lookup can meet a value it does not know.
+      // A `defaultMapping` catches them all, so there is nothing unknown.
       if (!lenientWrappers.contains(wrapper) ||
-          schema.discriminatorPropertyName == null) {
+          schema.discriminatorPropertyName == null ||
+          schema.discriminatorDefaultMapping != null) {
         continue;
       }
       final specName = claim(

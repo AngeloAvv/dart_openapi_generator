@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`discriminator.defaultMapping` is honoured.** OpenAPI 3.2's `defaultMapping` names the schema to use when the discriminator value is missing or not in `mapping`; it was ignored, so such payloads threw an `ArgumentError` (or became `Unknown<Name>` in lenient mode). The union's `fromJson` now decodes an unmapped, missing or `null` discriminator into that schema, on a `oneOf` and on an `allOf` base alike. It takes precedence over `unknown_discriminator: lenient` / `lenient_unions`: such a union has no `Unknown<Name>` variant. A `defaultMapping` that is not a variant of the `oneOf` fails the build. ([#66](https://github.com/AngeloAvv/dart_openapi_generator/issues/66))
 - **The validation keywords of a property are rendered as a doc comment on its generated field.** `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `multipleOf`, `minLength`, `maxLength`, `pattern`, `minItems`, `maxItems`, `uniqueItems`, `minProperties` and `maxProperties` now produce a line such as `/// Constraints: minimum 0, maximum 100.` above the field. Documentation only: nothing is enforced, and a field whose schema declares none of them generates exactly as before. ([#68](https://github.com/AngeloAvv/dart_openapi_generator/issues/68))
 
 ### Changed (breaking)

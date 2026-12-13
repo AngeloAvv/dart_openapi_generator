@@ -41,6 +41,13 @@ Map<String, SchemaObject> promoteDiscriminatedBases(
           other,
     ]..sort();
 
+    // A default naming the base itself would decode through the base forever.
+    final rawDefault = discriminator['defaultMapping'];
+    final defaultName =
+        rawDefault is String && _specName(rawDefault) != name
+            ? _specName(rawDefault)
+            : null;
+
     // The mapped schemas decide when there is a mapping, otherwise every
     // schema extending the base is a variant named after itself.
     final targets = [
@@ -48,6 +55,9 @@ Map<String, SchemaObject> promoteDiscriminatedBases(
         for (final target in mapping.values) _specName(target)
       else
         ...extending,
+      // The default extends the base, so it is a variant even when the
+      // mapping does not list it.
+      if (defaultName != null && extending.contains(defaultName)) defaultName,
     ];
     final variants = <SchemaObject>[];
     final named = <String, SchemaObject>{};
@@ -68,6 +78,8 @@ Map<String, SchemaObject> promoteDiscriminatedBases(
       variants: variants,
       discriminatorPropertyName: discriminator['propertyName'] as String,
       discriminatorMapping: mapping,
+      discriminatorDefaultMapping:
+          named.containsKey(defaultName) ? defaultName : null,
     );
   }
   return {
