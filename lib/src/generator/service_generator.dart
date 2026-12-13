@@ -214,7 +214,10 @@ final class ServiceGenerator {
     for (final op in ops) {
       // Return type imports
       final primary = _selectPrimary2xx(op.responses);
-      if (primary != null && primary.schema != null) {
+      // A null-only schema has no generated model: the method returns void.
+      if (primary != null &&
+          primary.schema != null &&
+          primary.schema is! NullSchema) {
         final schema = primary.schema!;
         _addSchemaImports(schema, op, importSet);
       }
@@ -1234,7 +1237,7 @@ final class ServiceGenerator {
     }
     switch (_responseKind(op)) {
       case _ResponseKind.none:
-        if (primary.kind != null) {
+        if (primary.kind != null && primary.schema is! NullSchema) {
           onWarning?.call(
             'Operation "${_opLabel(op)}": the ${primary.statusCode} response is '
             '"${primary.mediaType}" without a schema — returning Future<void>.',
@@ -1260,7 +1263,9 @@ final class ServiceGenerator {
     return switch (primary?.kind) {
       null => _ResponseKind.none,
       MediaTypeKind.json =>
-        primary!.schema == null ? _ResponseKind.none : _ResponseKind.json,
+        primary!.schema == null || primary.schema is NullSchema
+            ? _ResponseKind.none
+            : _ResponseKind.json,
       MediaTypeKind.text => _ResponseKind.text,
       _ => _ResponseKind.bytes,
     };

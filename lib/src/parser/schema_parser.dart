@@ -129,16 +129,22 @@ final class SchemaParser {
     // 5. enum → EnumSchema (check BEFORE type check; enum coexists with type:string)
     if (raw.containsKey('enum')) {
       final members = raw['enum'];
-      // `enum: [null]` has no constant to generate: it is the null schema.
-      if (members is List &&
+      final onlyNull =
+          members is List &&
           members.isNotEmpty &&
-          members.every((v) => v == null)) {
-        return NullSchema(
-          name: name,
-          description: raw['description'] as String?,
-        );
+          members.every((v) => v == null);
+      if (!onlyNull || _typeAllowsNull(effectiveType, isNullable: isNullable)) {
+        // `enum: [null]` has no constant to generate: it is the null schema.
+        if (onlyNull) {
+          return NullSchema(
+            name: name,
+            description: raw['description'] as String?,
+          );
+        }
+        return _parseEnum(raw, jsonPointer, name, effectiveType, isNullable);
       }
-      return _parseEnum(raw, jsonPointer, name, effectiveType, isNullable);
+      // `type: integer, enum: [null]`: the type excludes the only member, so
+      // the enum constrains nothing satisfiable. Parse the type on its own.
     }
 
     // Reject mixed nullable styles (redundant check for non-List case caught in _normalizeTypeArray)
@@ -501,6 +507,11 @@ final class SchemaParser {
     };
   }
 
+  /// Whether a schema of [type] admits `null`: it has no type constraint, or
+  /// the type allows null (`type: [T, 'null']`, `nullable: true`, `'null'`).
+  bool _typeAllowsNull(String? type, {required bool isNullable}) =>
+      type == null || type == 'null' || isNullable;
+
   EnumSchema _parseEnum(
     Map<String, dynamic> raw,
     String pointer,
@@ -528,7 +539,10 @@ final class SchemaParser {
       description: raw['description'] as String?,
       enumType: enumType,
       values: values,
-      isNullable: isNullable || values.length != all.length,
+      isNullable:
+          isNullable ||
+          (values.length != all.length &&
+              _typeAllowsNull(declaredType, isNullable: isNullable)),
     );
   }
 

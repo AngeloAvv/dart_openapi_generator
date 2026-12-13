@@ -496,6 +496,37 @@ void main() {
         expect(schema.values, [1, 2]);
         expect(schema.values.every((v) => v is int), isTrue);
       });
+      test('a null member does not make a non-null type nullable', () {
+        final schema = parseEnum({
+          'type': 'integer',
+          'enum': [1, null],
+        });
+        expect(schema.values, [1]);
+        expect(schema.isNullable, isFalse);
+      });
+      test('nullable: true lets a null member make the enum nullable', () {
+        final schema = parseEnum({
+          'type': 'integer',
+          'nullable': true,
+          'enum': [1, null],
+        });
+        expect(schema.isNullable, isTrue);
+      });
+      test('an enum of only null with a non-null type parses the type', () {
+        final schema = _makeParser().parse({
+          'type': 'integer',
+          'enum': [null],
+        }, '#');
+        expect(schema, isA<PrimitiveSchema>());
+        expect((schema as PrimitiveSchema).primitiveType, 'integer');
+      });
+      test('an enum of only null in a nullable type is the null schema', () {
+        final schema = _makeParser().parse({
+          'type': ['integer', 'null'],
+          'enum': [null],
+        }, '#');
+        expect(schema, isA<NullSchema>());
+      });
       test('an enum of only null is the null schema', () {
         final schema = _makeParser().parse({
           'enum': [null],

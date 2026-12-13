@@ -12,11 +12,12 @@ Future<void> main(List<String> args, SendPort port) async {
 
   final task = Task.fromJson(
     jsonDecode(
-          '{"priority": 2, "level": 1, "flag": true, "ratio": 1, "retries": 5, '
+          '{"rank": 2, "priority": 2, "level": 1, "flag": true, "ratio": 1, "retries": 5, '
           '"code": 2, "nothing": null}',
         )
         as Map<String, dynamic>,
   );
+  results['rank'] = task.rank.name;
   results['priority'] = task.priority?.name;
   results['level'] = task.level?.name;
   results['flag'] = task.flag?.name;
@@ -29,7 +30,12 @@ Future<void> main(List<String> args, SendPort port) async {
   results['json'] = jsonEncode(json);
   results['priority json'] = json['priority'];
 
-  final sparse = Task.fromJson({'priority': 1, 'flag': false, 'ratio': 0.5});
+  final sparse = Task.fromJson({
+    'rank': 1,
+    'priority': 1,
+    'flag': false,
+    'ratio': 0.5,
+  });
   results['absent level'] = sparse.level;
   results['sparse json'] = jsonEncode(sparse.toJson());
 

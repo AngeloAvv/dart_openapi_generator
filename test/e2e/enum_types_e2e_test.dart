@@ -54,6 +54,10 @@ void main() {
     expect(results['retries'], 'enum5');
   });
 
+  test('a null member does not make a required integer enum nullable', () {
+    expect(results['rank'], 'enum2');
+  });
+
   test('integral doubles in an integer enum become integer constants', () {
     expect(results['code'], 'enum2');
     expect(results['code json'], 2);
@@ -62,6 +66,7 @@ void main() {
   test('they encode back to the same JSON values', () {
     expect(results['priority json'], 2);
     expect(jsonDecode(results['json'] as String), {
+      'rank': 2,
       'priority': 2,
       'level': 1,
       'flag': true,
@@ -74,6 +79,7 @@ void main() {
   test('a nullable enum left out stays null', () {
     expect(results['absent level'], isNull);
     expect(jsonDecode(results['sparse json'] as String), {
+      'rank': 1,
       'priority': 1,
       'flag': false,
       'ratio': 0.5,

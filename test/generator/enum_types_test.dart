@@ -29,6 +29,18 @@ void main() {
     expect(source('task.dart'), contains('final Level? level'));
   });
 
+  test('a null member does not make a typed enum nullable', () {
+    expect(source('task.dart'), contains('final TaskRank rank'));
+  });
+
+  test('null-only responses return void and import no model', () {
+    final service = source('default_api.dart');
+    expect(service, contains('Future<void> getNothing('));
+    expect(service, contains('Future<void> getNil('));
+    expect(service, isNot(contains('nothing.dart')));
+    expect(service, isNot(contains('nil.dart')));
+  });
+
   test('a boolean enum uses bool literals', () {
     final flag = source('flag.dart');
     expect(flag, contains('static Flag fromJson(bool v)'));
