@@ -151,5 +151,10 @@ Future<void> main(List<String> args, SendPort port) async {
   results['either json'] = either.toJson();
   results['either string'] = Either.fromJson('s').toJson();
 
+  // A property typed by such a union decodes a scalar too.
+  final envelope = Envelope.fromJson({'choice': 3, 'maybe': 's'});
+  results['envelope'] = envelope.choice is EitherAnything;
+  results['envelope json'] = envelope.toJson();
+
   port.send(results);
 }

@@ -1690,8 +1690,7 @@ final class ModelGenerator {
     }
 
     if (schema is OneOfSchema && schema.name != null) {
-      final cls = _registry.dartClassName(schema.name!);
-      return '$cls.fromJson($jsonAccess as Map<String, dynamic>)';
+      return _oneOfFromJsonVar(schema, jsonAccess);
     }
 
     if (schema is EnumSchema) {

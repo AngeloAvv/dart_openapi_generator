@@ -76,6 +76,12 @@ components:
       oneOf:
         - $ref: '#/components/schemas/Alias'
         - type: string
+    Envelope:
+      type: object
+      required: [choice]
+      properties:
+        choice: {$ref: '#/components/schemas/Either'}
+        maybe: {$ref: '#/components/schemas/Either'}
     Anything: {}
     Alias:
       allOf:

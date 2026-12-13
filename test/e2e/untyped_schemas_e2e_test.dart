@@ -124,6 +124,11 @@ void main() {
     expect(results['either string'], 's');
   });
 
+  test('a property typed by such a union decodes a scalar', () {
+    expect(results['envelope'], isTrue);
+    expect(results['envelope json'], {'choice': 3, 'maybe': 's'});
+  });
+
   test('an untyped JSON body is sent as JSON', () {
     final wire = results['wire'] as Map;
     expect(wire['string'], '"on"');
