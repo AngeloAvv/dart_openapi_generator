@@ -214,7 +214,10 @@ final class ServiceGenerator {
     for (final op in ops) {
       // Return type imports
       final primary = _selectPrimary2xx(op.responses);
-      if (primary != null && primary.schema != null) {
+      // A null-only schema has no generated model: the method returns void.
+      if (primary != null &&
+          primary.schema != null &&
+          primary.schema is! NullSchema) {
         final schema = primary.schema!;
         _addSchemaImports(schema, op, importSet);
       }
@@ -996,7 +999,7 @@ final class ServiceGenerator {
             : 'Map<String, dynamic>';
 
     final namedArgs = <String, Expression>{};
-    if (hasBody && !isGetLike && body.data != null) {
+    if (!isGetLike && body.data != null) {
       namedArgs['data'] = body.data!;
     }
     if (queryParams.isNotEmpty) {
@@ -1234,7 +1237,7 @@ final class ServiceGenerator {
     }
     switch (_responseKind(op)) {
       case _ResponseKind.none:
-        if (primary.kind != null) {
+        if (primary.kind != null && primary.schema is! NullSchema) {
           onWarning?.call(
             'Operation "${_opLabel(op)}": the ${primary.statusCode} response is '
             '"${primary.mediaType}" without a schema — returning Future<void>.',
@@ -1260,7 +1263,9 @@ final class ServiceGenerator {
     return switch (primary?.kind) {
       null => _ResponseKind.none,
       MediaTypeKind.json =>
-        primary!.schema == null ? _ResponseKind.none : _ResponseKind.json,
+        primary!.schema == null || primary.schema is NullSchema
+            ? _ResponseKind.none
+            : _ResponseKind.json,
       MediaTypeKind.text => _ResponseKind.text,
       _ => _ResponseKind.bytes,
     };
@@ -1326,6 +1331,17 @@ final class ServiceGenerator {
     final mediaType = requestBody.mediaType ?? 'application/json';
     final required = requestBody.required;
     final schema = requestBody.schema;
+
+    // A null-only schema (`enum: [null]`, `type: 'null'`) has no model, so
+    // the method takes no body. A JSON body is sent as the literal `null`; a
+    // form body carries nothing.
+    if (schema is NullSchema) {
+      if (kind != MediaTypeKind.json) return const _BodyPlan();
+      return _BodyPlan(
+        data: CodeExpression(const Code("'null'")),
+        contentType: CodeExpression(Code(dartStringLiteral(mediaType))),
+      );
+    }
 
     switch (kind) {
       case MediaTypeKind.json:
@@ -1664,6 +1680,7 @@ final class ServiceGenerator {
       // An inline enum parameter has no class: it is its wire value.
       EnumSchema(enumType: 'integer') => 'int',
       EnumSchema(enumType: 'number') => 'double',
+      EnumSchema(enumType: 'boolean') => 'bool',
       EnumSchema() => 'String',
       AllOfSchema() when schema.name != null => _registry.dartClassName(
         schema.name!,

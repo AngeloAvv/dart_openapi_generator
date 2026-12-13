@@ -279,12 +279,12 @@ final client = MyApiClient(
 | Names | Any spec name becomes a valid, unique Dart identifier: non-identifier characters (`.`, `@`, `$`, ...) separate words, a leading digit is prefixed, collisions (with each other, with generated members, with Dart core types or with generated classes and files) get a numeric suffix or a trailing `_`; `package:dio` is imported with the prefix `dio_`, so its exports (`Response`, `Options`, ...) never collide with a schema; wire names are kept |
 | Primitive types | `string`, `integer`, `number`, `boolean` |
 | Formats | `date-time` → `DateTime` (via `date_time_converter`); in a `multipart/form-data` body, `binary` (3.0) and `contentMediaType` (3.1) → `MultipartFile`; all other formats ignored |
-| `type: null` | Parsed as `NullSchema`; top-level null schemas produce no file |
+| `type: null` | Parsed as `NullSchema`; top-level null schemas produce no file; as a response the method returns `Future<void>`, as a JSON request body it sends `null` |
 | `nullable: true` (3.0) | Supported |
 | `type: [T, 'null']` (3.1) | Supported |
 | Mixed nullable styles | Rejected with a parse error |
 | `readOnly` / `writeOnly` | Supported: one class; a `readOnly` property is optional in the constructor and left out of `toJson` and of multipart bodies, a `writeOnly` one is optional in `fromJson` and stays required in the constructor when the spec requires it and its schema is not `nullable`; flags are read through a `$ref` too |
-| `enum` | Supported for `string`, `integer`, `number` types |
+| `enum` | Supported for `string`, `integer`, `number`, `boolean`; the type is taken from `type` (or its non-null member) or inferred from the values; `null` makes it nullable; mixed value types are rejected |
 | `object` with `properties` | Supported |
 | `object` with `additionalProperties` | Supported (bool or typed schema) |
 | Implicit object (no `type`, no composition keyword) | Treated as `object` |

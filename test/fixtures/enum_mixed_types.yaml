@@ -1,0 +1,7 @@
+openapi: 3.1.0
+info: {title: Mixed enum, version: "1"}
+paths: {}
+components:
+  schemas:
+    Mixed:
+      enum: [1, two, true]
