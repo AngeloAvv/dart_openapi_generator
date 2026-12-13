@@ -726,6 +726,8 @@ final class ServiceGenerator {
             responseKind == _ResponseKind.text ||
             responseKind == _ResponseKind.bytes,
         isAny: isAny,
+        isNullDecoded:
+            !isList && innerType != null && _layout.unionAdmitsNull(innerType),
       ),
     ]);
   }
@@ -1061,6 +1063,7 @@ final class ServiceGenerator {
     required bool isPolymorphic,
     required bool isUndecoded,
     required bool isAny,
+    bool isNullDecoded = false,
   }) {
     if (isVoid) return const [];
     // An untyped response is whatever the server sent, `null` included.
@@ -1102,6 +1105,17 @@ final class ServiceGenerator {
             : isMap
             ? 'Expected JSON map response body but received null.'
             : 'Expected JSON response body but received null.';
+
+    // A union with an untyped branch decodes a `null` body as that branch.
+    if (isNullDecoded) {
+      return [
+        refer(innerType!)
+            .property('fromJson')
+            .call([refer('response').property('data')])
+            .returned
+            .statement,
+      ];
+    }
 
     return [
       declareFinal('data').assign(refer('response').property('data')).statement,
@@ -1391,9 +1405,10 @@ final class ServiceGenerator {
                   : _buildBodyExpr(type, required),
           needsJsonEncode: isUntypedSchema(schema),
           // Dio sends a map as `application/json` by default; any other JSON
-          // media type has to be set explicitly.
+          // media type has to be set explicitly, and so does an untyped body,
+          // which may be a list or a scalar Dio would send as `toString()`.
           contentType:
-              mediaType == 'application/json'
+              mediaType == 'application/json' && !isUntypedSchema(schema)
                   ? null
                   : CodeExpression(Code(dartStringLiteral(mediaType))),
         );
@@ -1420,6 +1435,15 @@ final class ServiceGenerator {
         op,
         requestBody,
         'the "$mediaType" request body declares no schema',
+      );
+    }
+
+    // An untyped schema has no fields to encode: the value is sent as it is.
+    if (isUntypedSchema(schema) || isUntypedSchema(_formSchema(schema))) {
+      return _planUntypedBody(
+        op,
+        requestBody,
+        'the "$mediaType" request body schema is untyped',
       );
     }
 
@@ -1734,7 +1758,7 @@ final class ServiceGenerator {
   /// Whether an array item admits `null`, directly or through the anonymous
   /// `allOf` wrapper of OpenAPI 3.0.
   bool _isNullableItem(SchemaObject items) =>
-      items is AnySchema ||
+      isUntypedSchema(items) ||
       items.isNullable ||
       _effectiveSchema(items).isNullable;
 

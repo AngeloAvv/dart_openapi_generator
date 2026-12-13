@@ -73,6 +73,62 @@ paths:
       responses:
         '204':
           description: ok
+  /form-alias:
+    post:
+      operationId: sendFormAlias
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: {$ref: '#/components/schemas/Alias'}
+      responses:
+        '204':
+          description: ok
+  /multipart-alias:
+    post:
+      operationId: sendMultipartAlias
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: {$ref: '#/components/schemas/Alias'}
+      responses:
+        '204':
+          description: ok
+  /multipart-upload:
+    post:
+      operationId: sendUpload
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: {$ref: '#/components/schemas/Upload'}
+      responses:
+        '204':
+          description: ok
+  /either:
+    get:
+      operationId: getEither
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Either'}
+  /tags:
+    get:
+      operationId: findTags
+      parameters:
+        - name: tags
+          in: query
+          schema:
+            type: array
+            items:
+              allOf:
+                - {}
+      responses:
+        '204':
+          description: ok
 components:
   schemas:
     Box:
@@ -138,3 +194,27 @@ components:
         attributes:
           type: object
           additionalProperties: {}
+    Upload:
+      type: object
+      properties:
+        meta: {$ref: '#/components/schemas/Alias'}
+    TwoUntyped:
+      allOf:
+        - {}
+        - {}
+    TypedBox:
+      type: object
+      allOf:
+        - {}
+    ClosedBox:
+      allOf:
+        - {}
+      additionalProperties: false
+    OpenBox:
+      allOf:
+        - {}
+      additionalProperties: true
+    EmptyBox:
+      allOf:
+        - {}
+      properties: {}

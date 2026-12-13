@@ -233,4 +233,11 @@ final class ModelLayout {
     final specName = _wrapperSpecByClassName[dartClassName];
     return specName != null && oneOfPlan.isPolymorphic(specName);
   }
+
+  /// Whether [dartClassName] is a `oneOf` wrapper with an untyped branch: it
+  /// decodes `null` as that branch's value.
+  bool unionAdmitsNull(String dartClassName) {
+    final specName = _wrapperSpecByClassName[dartClassName];
+    return specName != null && oneOfPlan.admitsNull(specName);
+  }
 }

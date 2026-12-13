@@ -12,6 +12,7 @@ import '../support/fixtures.dart';
 void main() {
   late Map<String, Object?> results;
   late Map<String, String> files;
+  late List<String> warnings;
 
   setUpAll(() async {
     final dir = await Directory.systemTemp.createTemp('untyped_e2e');
@@ -19,6 +20,7 @@ void main() {
 
     final generated = await generateFixture('untyped_schemas.yaml');
     files = generated.files;
+    warnings = generated.warnings;
     for (final MapEntry(:key, :value) in generated.files.entries) {
       File(p.join(dir.path, 'generated', key))
         ..createSync(recursive: true)
@@ -137,6 +139,69 @@ void main() {
     expect(wire['omitted'], '');
     expect(results['wire bytes'], [1, 2, 3]);
   });
+
+  test('an untyped JSON body is sent with its JSON content type', () {
+    final wire = results['wire'] as Map;
+    expect(wire['list'], '[1,"a"]');
+    expect(results['wire content type'], 'application/json');
+  });
+
+  test('a form body typed by an untyped schema is sent as it is', () {
+    expect(results['form body'], 'a=1&b=x+y');
+    expect(results['form content type'], contains('x-www-form-urlencoded'));
+    expect(results['multipart body'], contains('name="k"'));
+    expect(results['multipart body'], contains('v'));
+    final service =
+        files.entries
+            .firstWhere((e) => e.value.contains('sendFormAlias'))
+            .value;
+    expect(service, isNot(contains('body.toJson()')));
+  });
+
+  test('a multipart property typed by an untyped alias is a JSON part', () {
+    expect(results['upload body'], contains('name="meta"'));
+    expect(results['upload body'], contains('{"a":1}'));
+  });
+
+  test('a required property typed by a union with an untyped branch', () {
+    expect(results['null choice'], isTrue);
+    expect(results['null choice json'], {'choice': null});
+    expect(results['missing choice'], isTrue);
+  });
+
+  test('a response typed by a union with an untyped branch decodes null', () {
+    expect(results['null either'], isTrue);
+  });
+
+  test('untyped query items are Object?, allOf wrapper included', () {
+    final service =
+        files.entries.firstWhere((e) => e.value.contains('findTags')).value;
+    expect(service, contains('List<Object?>? tags'));
+  });
+
+  test('an allOf of only untyped members is untyped, without a warning', () {
+    expect(results['two untyped'], 3);
+    final model =
+        files.entries
+            .firstWhere((e) => e.key.endsWith('two_untyped.dart'))
+            .value;
+    expect(model, contains('typedef TwoUntyped = Object?;'));
+    expect(warnings.where((w) => w.contains('TwoUntyped')), isEmpty);
+  });
+
+  test(
+    'an allOf of untyped members stays an object beside object siblings',
+    () {
+      for (final name in ['typed box', 'closed box', 'open box', 'empty box']) {
+        expect(results[name], <String, dynamic>{}, reason: name);
+      }
+      for (final file in ['typed_box', 'closed_box', 'open_box', 'empty_box']) {
+        final model =
+            files.entries.firstWhere((e) => e.key.endsWith('$file.dart')).value;
+        expect(model, isNot(contains('typedef')), reason: file);
+      }
+    },
+  );
 
   test('an array of untyped items is returned as it is', () {
     expect(results['things'], [

@@ -275,11 +275,20 @@ final class SchemaParser {
     // ignores siblings altogether.
     final siblingProperties = raw['properties'];
     final siblingRequired = raw['required'];
-    final hasSiblings =
-        name != null &&
-        ((siblingProperties is Map && siblingProperties.isNotEmpty) ||
-            (siblingRequired is List && siblingRequired.isNotEmpty) ||
-            raw['additionalProperties'] is Map);
+    final addsMembers =
+        (siblingProperties is Map && siblingProperties.isNotEmpty) ||
+        (siblingRequired is List && siblingRequired.isNotEmpty) ||
+        raw['additionalProperties'] is Map;
+    // Siblings that only declare the schema an object (`type: object`, a
+    // boolean `additionalProperties`, an empty `properties`) add no member of
+    // their own, but keep an `allOf` of only untyped members an object class
+    // instead of an untyped alias.
+    final definesObject =
+        raw['type'] == 'object' ||
+        raw.containsKey('additionalProperties') ||
+        raw.containsKey('properties') ||
+        raw.containsKey('required');
+    final hasSiblings = name != null && (addsMembers || definesObject);
     // The siblings are parsed before the members: they win a name conflict
     // when merged, so their inline enums must claim the hoisted names first.
     // Whether they apply depends on the members, so what they hoisted is taken
@@ -329,7 +338,10 @@ final class SchemaParser {
           schema is ObjectSchema ||
           (schema is AllOfSchema && !isUntypedSchema(schema)),
     );
-    if (sibling != null && (composesObject || untypedMembers.isNotEmpty)) {
+    if (sibling != null &&
+        (addsMembers
+            ? composesObject || untypedMembers.isNotEmpty
+            : !composesObject && untypedMembers.isNotEmpty)) {
       schemas.removeWhere(untypedMembers.contains);
       schemas.insert(0, sibling);
     } else if (sibling != null) {

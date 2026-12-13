@@ -14,6 +14,7 @@ import 'generated/generated.dart';
 class _RecordingAdapter implements HttpClientAdapter {
   final bodies = <String, List<int>>{};
   final requests = <String, String>{};
+  final contentTypes = <String, String?>{};
 
   @override
   Future<ResponseBody> fetch(
@@ -29,9 +30,18 @@ class _RecordingAdapter implements HttpClientAdapter {
     }
     final key = options.headers['x-case'] as String? ?? options.uri.path;
     bodies[key] = body.takeBytes();
+    contentTypes[key] = options.contentType;
     requests[options.uri.path] = '${options.uri} ${options.headers['X-Trace']}';
-    if (options.uri.path == '/note' || options.uri.path.startsWith('/lookup/'))
+    if (const {
+          '/note',
+          '/form-alias',
+          '/multipart-alias',
+          '/multipart-upload',
+          '/tags',
+        }.contains(options.uri.path) ||
+        options.uri.path.startsWith('/lookup/')) {
       return ResponseBody.fromString('', 204);
+    }
     final answer = switch (options.uri.path) {
       '/things' => [
         1,
@@ -39,6 +49,7 @@ class _RecordingAdapter implements HttpClientAdapter {
         'a',
         {'k': 1},
       ],
+      '/either' => null,
       _ => 3,
     };
     return ResponseBody.fromString(
@@ -128,6 +139,7 @@ Future<void> main(List<String> args, SendPort port) async {
     Uint8List.fromList([1, 2, 3]),
     headers: {'x-case': 'bytes'},
   );
+  await api.echoAnything([1, 'a'], headers: {'x-case': 'list'});
   await api.sendNote(body: 'on', headers: {'x-case': 'optional string'});
   await api.sendNote(headers: {'x-case': 'omitted'});
   results['wire'] = {
@@ -135,7 +147,40 @@ Future<void> main(List<String> args, SendPort port) async {
       key: utf8.decode(value, allowMalformed: true),
   };
   results['wire bytes'] = adapter.bodies['bytes'];
+  results['wire content type'] = adapter.contentTypes['list'];
   results['things'] = await api.listThings();
+
+  // A form body typed by an untyped schema is sent as it is.
+  await api.sendFormAlias({'a': '1', 'b': 'x y'}, headers: {'x-case': 'form'});
+  await api.sendMultipartAlias(
+    FormData.fromMap({'k': 'v'}),
+    headers: {'x-case': 'multipart'},
+  );
+  results['form body'] = utf8.decode(adapter.bodies['form']!);
+  results['form content type'] = adapter.contentTypes['form'];
+  results['multipart body'] = utf8.decode(adapter.bodies['multipart']!);
+
+  // A multipart property typed by an untyped alias is a JSON part as it is.
+  await api.sendUpload(Upload(meta: {'a': 1}), headers: {'x-case': 'upload'});
+  results['upload body'] = utf8.decode(adapter.bodies['upload']!);
+
+  // A response typed by a union with an untyped branch decodes a null body.
+  final nullEither = await api.getEither();
+  results['null either'] =
+      nullEither is EitherAnything && nullEither.value == null;
+
+  // Untyped query items are nullable.
+  final List<Object?> tags = [1, 'a'];
+  await api.findTags(tags: tags);
+
+  // allOf of untyped members only is untyped; an object-defining sibling
+  // keeps the schema an object.
+  const TwoUntyped twoUntyped = 3;
+  results['two untyped'] = twoUntyped;
+  results['typed box'] = TypedBox.fromJson({}).toJson();
+  results['closed box'] = ClosedBox.fromJson({}).toJson();
+  results['open box'] = OpenBox.fromJson({}).toJson();
+  results['empty box'] = EmptyBox.fromJson({}).toJson();
 
   // Parameters typed by an untyped alias are sent as they are.
   await api.lookup('k', filter: 'f', xTrace: 't');
@@ -155,6 +200,15 @@ Future<void> main(List<String> args, SendPort port) async {
   final envelope = Envelope.fromJson({'choice': 3, 'maybe': 's'});
   results['envelope'] = envelope.choice is EitherAnything;
   results['envelope json'] = envelope.toJson();
+
+  // A required property typed by such a union takes an explicit null, but the
+  // key must be there.
+  final nullChoice = Envelope.fromJson({'choice': null});
+  results['null choice'] =
+      nullChoice.choice is EitherAnything &&
+      (nullChoice.choice as EitherAnything).value == null;
+  results['null choice json'] = nullChoice.toJson();
+  results['missing choice'] = _throws(() => Envelope.fromJson({}));
 
   // A required untyped property must be present (null is fine): a oneOf
   // dispatches on it.

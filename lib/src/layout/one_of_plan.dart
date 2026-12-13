@@ -247,6 +247,11 @@ final class OneOfPlan {
   /// generated wrapper and the service call sites widen to `Object?`.
   bool isPolymorphic(String wrapperSpecName) =>
       branchesOf(wrapperSpecName).any((b) => b is ValueBranch);
+
+  /// Whether [wrapperSpecName] has an untyped branch, which holds `null`.
+  bool admitsNull(String wrapperSpecName) => branchesOf(
+    wrapperSpecName,
+  ).any((b) => b is ValueBranch && isUntypedSchema(b.schema));
 }
 
 /// Whether [schema] can be declared as a Dart class that `implements` a sealed

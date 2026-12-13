@@ -87,6 +87,59 @@ void main() {
       },
     );
 
+    test('an allOf of only untyped members is untyped', () {
+      const sourceMap = SourceMap.empty();
+      final schema = SchemaParser(sourceMap, RefResolver({}, sourceMap)).parse(
+        {
+          'allOf': [<String, dynamic>{}, <String, dynamic>{}],
+        },
+        '#',
+        name: 'Both',
+      );
+      expect(isUntypedSchema(schema), isTrue);
+    });
+
+    for (final sibling
+        in <String, Object>{
+          'type': 'object',
+          'additionalProperties': false,
+          'additionalProperties ': true,
+          'properties': <String, dynamic>{},
+          'required': <String>[],
+        }.entries) {
+      test(
+        'an untyped allOf beside "${sibling.key.trim()}" stays an object',
+        () {
+          const sourceMap = SourceMap.empty();
+          final schema = SchemaParser(
+            sourceMap,
+            RefResolver({}, sourceMap),
+          ).parse(
+            {
+              'allOf': [<String, dynamic>{}],
+              sibling.key.trim(): sibling.value,
+            },
+            '#',
+            name: 'Box',
+          );
+          expect(isUntypedSchema(schema), isFalse);
+          expect((schema as AllOfSchema).schemas.single, isA<ObjectSchema>());
+        },
+      );
+    }
+
+    test('an untyped allOf alone stays untyped', () {
+      const sourceMap = SourceMap.empty();
+      final schema = SchemaParser(sourceMap, RefResolver({}, sourceMap)).parse(
+        {
+          'allOf': [<String, dynamic>{}],
+        },
+        '#',
+        name: 'Box',
+      );
+      expect(isUntypedSchema(schema), isTrue);
+    });
+
     test('an untyped property is AnySchema', () {
       final schema =
           _parse({

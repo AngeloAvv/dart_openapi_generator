@@ -270,10 +270,13 @@ A required untyped property is a required constructor parameter that may be `nul
 `toJson` writes it as `"key": null` when it is; an optional one is omitted when `null`. An
 untyped request body is taken as `Object` (`Object?` when optional) and an untyped response is returned as
 `Future<Object?>`; an array response of untyped items is a `Future<List<Object?>>`. When the
-body media type is JSON, a `String` body is JSON-encoded (`"on"` is sent, not `on`), so it
-arrives as a JSON string; a `Uint8List` or a `Stream<List<int>>` is sent as it is, and an omitted
-optional body is not sent. A component that is itself untyped, or an `allOf` of only an untyped
-schema, becomes `typedef Name = Object?;`.
+body media type is JSON, the declared content type is always set and a `String` body is
+JSON-encoded (`"on"` is sent, not `on`), so it arrives as a JSON string; a `Uint8List` or a
+`Stream<List<int>>` is sent as it is, and an omitted optional body is not sent. A form or multipart
+body typed by an untyped schema is sent as it is as well. A component that is itself untyped, or an
+`allOf` of only untyped schemas, becomes `typedef Name = Object?;`; beside `type: object`,
+`properties`, `required` or `additionalProperties` it stays an object. A union with an untyped
+branch accepts `null`: a required property of that type only needs its key to be present.
 Equality of such a field compares the values with `==`, so two equal lists held as `Object?`
 are not equal unless they are the same instance. A schema with `properties`,
 `additionalProperties` or `required` and no `type` is still an object.

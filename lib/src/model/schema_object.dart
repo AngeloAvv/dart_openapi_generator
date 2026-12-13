@@ -267,12 +267,17 @@ bool isBinarySchema(SchemaObject schema) => switch (schema) {
   _ => false,
 };
 
+/// Whether [schema] is a `oneOf` with an untyped branch: that branch holds
+/// whatever value arrives, `null` included, so the union decodes `null` too.
+bool unionAdmitsNull(SchemaObject schema) =>
+    schema is OneOfSchema && schema.variants.any(isUntypedSchema);
+
 /// Whether [schema] accepts any JSON value: an [AnySchema], or an `allOf`
-/// wrapping only one (`Alias: {allOf: [{$ref: Anything}]}`). Neither has a
+/// wrapping only untyped schemas (`Alias: {allOf: [{$ref: Anything}]}`). Neither has a
 /// class: the value is passed through as an `Object?`.
 bool isUntypedSchema(SchemaObject schema) => switch (schema) {
   AnySchema() => true,
   AllOfSchema(:final schemas) =>
-    schemas.length == 1 && isUntypedSchema(schemas.first),
+    schemas.isNotEmpty && schemas.every(isUntypedSchema),
   _ => false,
 };

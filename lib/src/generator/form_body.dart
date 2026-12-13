@@ -323,6 +323,7 @@ final class FormBodyEncoder {
   bool _hasToJson(SchemaObject schema) =>
       isCyclicRef(schema) ||
       (schema.name != null &&
+          !isUntypedSchema(schema) &&
           (schema is ObjectSchema ||
               schema is AllOfSchema ||
               schema is OneOfSchema));

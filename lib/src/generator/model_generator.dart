@@ -593,6 +593,13 @@ final class ModelGenerator {
               "json[${dartStringLiteral(p.specName)}]",
               nullable: false,
             );
+            // A union with an untyped branch decodes an explicit null: only a
+            // missing key is rejected.
+            final schema = p.schema;
+            if (schema != null && unionAdmitsNull(schema)) {
+              final key = dartStringLiteral(p.specName);
+              return "  ${p.fieldName}: json.containsKey($key)\n      ? $decode\n      : (throw ArgumentError.notNull(${dartStringLiteral('$className.${p.specName}')})),";
+            }
             return "  ${p.fieldName}: json[${dartStringLiteral(p.specName)}] == null\n      ? (throw ArgumentError.notNull(${dartStringLiteral('$className.${p.specName}')}))\n      : $decode,";
           }
         })
