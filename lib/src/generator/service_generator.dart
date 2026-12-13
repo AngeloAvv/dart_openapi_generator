@@ -1108,7 +1108,10 @@ final class ServiceGenerator {
           refer('StateError').call([literalString(errorMsg)]).thrown.statement,
         ]),
       ),
-      if (isList && innerType != null)
+      // Untyped items: whatever the server sent, `null` included.
+      if (isList && innerType == 'Object?')
+        refer('data').returned.statement
+      else if (isList && innerType != null)
         refer('data')
             .property('map')
             .call([
@@ -1180,6 +1183,12 @@ final class ServiceGenerator {
       ),
     );
   }
+
+  /// The data of an untyped JSON body. A `String` is a JSON string value, so
+  /// it is encoded (`"on"`, not `on`); bytes and streams, and a body left out,
+  /// are handed to Dio as they are.
+  Expression _untypedJsonBodyExpr() =>
+      CodeExpression(const Code('body is String ? jsonEncode(body) : body'));
 
   Expression _buildBodyExpr(String bodyType, bool bodyRequired) {
     final needsToJson =
@@ -1285,7 +1294,7 @@ final class ServiceGenerator {
   }
 
   String _schemaToType(SchemaObject schema, OperationItem op) {
-    if (schema is AnySchema) return 'Object?';
+    if (isUntypedSchema(schema)) return 'Object?';
     if (schema is ArraySchema) {
       final itemType = _itemType(schema.items, op);
       return 'List<$itemType>';
@@ -1309,7 +1318,7 @@ final class ServiceGenerator {
   }
 
   String _itemType(SchemaObject items, OperationItem op) {
-    if (items is AnySchema) return 'Object?';
+    if (isUntypedSchema(items)) return 'Object?';
     if (items.name != null) {
       try {
         return _registry.dartClassName(items.name!);
@@ -1372,8 +1381,12 @@ final class ServiceGenerator {
         return _BodyPlan(
           type: type,
           required: required,
-          isTyped: schema is! AnySchema,
-          data: _buildBodyExpr(type, required),
+          isTyped: !isUntypedSchema(schema),
+          data:
+              isUntypedSchema(schema)
+                  ? _untypedJsonBodyExpr()
+                  : _buildBodyExpr(type, required),
+          needsJsonEncode: isUntypedSchema(schema),
           // Dio sends a map as `application/json` by default; any other JSON
           // media type has to be set explicitly.
           contentType:
@@ -1631,7 +1644,7 @@ final class ServiceGenerator {
     final schema = op.requestBody?.schema;
     if (schema == null) return 'Map<String, dynamic>';
     // Untyped: nullable when optional, so the `?` is added by the caller.
-    if (schema is AnySchema) return 'Object';
+    if (isUntypedSchema(schema)) return 'Object';
 
     if (schema is ArraySchema) {
       final itemType = _itemType(schema.items, op);

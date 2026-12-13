@@ -1,9 +1,55 @@
 // Driver of test/e2e/untyped_schemas_e2e_test.dart. Not analyzed in place: the
 // test copies it next to the code generated from `untyped_schemas.yaml`, then
 // runs it in its own isolate.
+import 'dart:convert';
 import 'dart:isolate';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
 
 import 'generated/generated.dart';
+
+/// Records the bytes of each request as they go on the wire and answers with
+/// a canned JSON body.
+class _RecordingAdapter implements HttpClientAdapter {
+  final bodies = <String, List<int>>{};
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    final body = BytesBuilder();
+    if (requestStream != null) {
+      await for (final chunk in requestStream) {
+        body.add(chunk);
+      }
+    }
+    final key = options.headers['x-case'] as String? ?? options.uri.path;
+    bodies[key] = body.takeBytes();
+    if (options.uri.path == '/note') return ResponseBody.fromString('', 204);
+    final answer = switch (options.uri.path) {
+      '/things' => [
+        1,
+        null,
+        'a',
+        {'k': 1},
+      ],
+      _ => 3,
+    };
+    return ResponseBody.fromString(
+      jsonEncode(answer),
+      200,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
 
 Future<void> main(List<String> args, SendPort port) async {
   final results = <String, Object?>{};
@@ -49,6 +95,44 @@ Future<void> main(List<String> args, SendPort port) async {
       Setting.fromJson({'value': 1}) == Setting.fromJson({'value': 1});
   results['copyWith'] =
       Setting.fromJson({'value': 1}).copyWith(value: 'x').value;
+
+  // An untyped schema aliased through an allOf is passed through too.
+  final aliased = Aliased.fromJson({
+    'alias': {'a': 1},
+    'aliases': [1, null, 'x'],
+  });
+  results['alias'] = aliased.alias;
+  results['aliases'] = List<Object?>.of(aliased.aliases!);
+  results['aliased json'] = jsonDecode(jsonEncode(aliased.toJson()));
+
+  // A required untyped writeOnly property is sent even when null; an optional
+  // one is omitted.
+  final credentials = Credentials(secret: null);
+  results['credentials json'] = credentials.toJson();
+  results['credentials with values json'] =
+      Credentials(secret: 's', hint: 'h').toJson();
+
+  // The bytes an untyped JSON body puts on the wire.
+  final adapter = _RecordingAdapter();
+  final api =
+      ApiClient(
+        dio: Dio(BaseOptions(baseUrl: 'https://api.example.com'))
+          ..httpClientAdapter = adapter,
+      ).default_;
+  await api.echoAnything('on', headers: {'x-case': 'string'});
+  await api.echoAnything({'a': 1}, headers: {'x-case': 'map'});
+  await api.echoAnything(
+    Uint8List.fromList([1, 2, 3]),
+    headers: {'x-case': 'bytes'},
+  );
+  await api.sendNote(body: 'on', headers: {'x-case': 'optional string'});
+  await api.sendNote(headers: {'x-case': 'omitted'});
+  results['wire'] = {
+    for (final MapEntry(:key, :value) in adapter.bodies.entries)
+      key: utf8.decode(value, allowMalformed: true),
+  };
+  results['wire bytes'] = adapter.bodies['bytes'];
+  results['things'] = await api.listThings();
 
   port.send(results);
 }

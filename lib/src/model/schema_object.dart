@@ -266,3 +266,13 @@ bool isBinarySchema(SchemaObject schema) => switch (schema) {
   ArraySchema(:final items) => items is PrimitiveSchema && items.isBinary,
   _ => false,
 };
+
+/// Whether [schema] accepts any JSON value: an [AnySchema], or an `allOf`
+/// wrapping only one (`Alias: {allOf: [{$ref: Anything}]}`). Neither has a
+/// class: the value is passed through as an `Object?`.
+bool isUntypedSchema(SchemaObject schema) => switch (schema) {
+  AnySchema() => true,
+  AllOfSchema(:final schemas) =>
+    schemas.length == 1 && isUntypedSchema(schemas.first),
+  _ => false,
+};

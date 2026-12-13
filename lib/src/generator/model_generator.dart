@@ -204,6 +204,7 @@ final class ModelGenerator {
       EnumSchema() => _enumSpecs(specName, schema),
       PrimitiveSchema() => _primitiveSpecs(specName, schema),
       ArraySchema() => _arraySpecs(specName, schema, selfFile),
+      AllOfSchema() when isUntypedSchema(schema) => _anySpecs(specName),
       AllOfSchema() => _allOfSpecs(
         specName,
         schema,
@@ -271,6 +272,8 @@ final class ModelGenerator {
       _addImportForName(selfFile, cyclicRefTargetName(schema), imports);
       return;
     }
+    // An untyped alias is a typedef of `Object?`: nothing to import.
+    if (isUntypedSchema(schema)) return;
     final name = switch (schema) {
       EnumSchema() ||
       ObjectSchema() ||
@@ -622,7 +625,7 @@ final class ModelGenerator {
               return "  if (${p.fieldName}.isNotEmpty) 'additionalProperties': ${p.fieldName},";
             }
           } else if (p.isAny) {
-            return p.isRequired && !p.isReadOnly && !p.isWriteOnly
+            return p.isRequired && !p.isReadOnly
                 ? "  ${dartStringLiteral(p.specName)}: ${p.fieldName},"
                 : "  if (${p.fieldName} != null) ${dartStringLiteral(p.specName)}: ${p.fieldName},";
           } else if (p.isNullable) {
@@ -1463,7 +1466,7 @@ final class ModelGenerator {
       // A readOnly property is absent from what the caller builds, and a
       // writeOnly one from what the server answers: `required` only holds in
       // the other direction, so the one class has to accept both.
-      final isAny = prop.schema is AnySchema;
+      final isAny = isUntypedSchema(prop.schema);
       // An untyped value may be null: `Object?`, with no wrapper nullability.
       final isNullable =
           isAny ||
@@ -1569,7 +1572,9 @@ final class ModelGenerator {
   bool _isGeneratedType(SchemaObject schema) {
     return (schema is ObjectSchema && schema.name != null) ||
         (schema is EnumSchema && schema.name != null) ||
-        (schema is AllOfSchema && schema.name != null) ||
+        (schema is AllOfSchema &&
+            schema.name != null &&
+            !isUntypedSchema(schema)) ||
         (schema is OneOfSchema && schema.name != null);
   }
 
@@ -1594,6 +1599,7 @@ final class ModelGenerator {
       // An enum no property owns (an additionalProperties value, a oneOf
       // variant's property...) has no class: its wire type is all there is.
       EnumSchema() => _enumWireType(schema),
+      AllOfSchema() when isUntypedSchema(schema) => 'Object?',
       AllOfSchema() when schema.name != null => _registry.dartClassName(
         schema.name!,
       ),
@@ -1754,6 +1760,8 @@ final class ModelGenerator {
   }
 
   String _allOfFromJsonVar(AllOfSchema schema, String varName) {
+    // An untyped alias is a typedef of `Object?` with no fromJson.
+    if (isUntypedSchema(schema)) return varName;
     final cls = _registry.dartClassName(schema.name!);
     // Single-ref wrapper: the member may be a primitive or an enum rather than
     // an object, so it must not be cast to a Map.

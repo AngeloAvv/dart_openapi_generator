@@ -266,9 +266,14 @@ A schema that does not constrain its type (`{}`, or one with only `title`, `desc
 `not`) accepts any JSON value, so it is typed `Object?` and passed through unchanged by
 `fromJson` and `toJson`: a property `value: {}` is `Object? value`, an array of them is
 `List<Object?>`, and an untyped `additionalProperties` value gives `Map<String, Object?>`.
-A required untyped property is a required constructor parameter that may be `null`. An
-untyped request body is taken as `Object`, and an untyped response is returned as
-`Future<Object?>`. A component that is itself untyped becomes `typedef Name = Object?;`.
+A required untyped property is a required constructor parameter that may be `null`, and
+`toJson` writes it as `"key": null` when it is; an optional one is omitted when `null`. An
+untyped request body is taken as `Object` (`Object?` when optional) and an untyped response is returned as
+`Future<Object?>`; an array response of untyped items is a `Future<List<Object?>>`. When the
+body media type is JSON, a `String` body is JSON-encoded (`"on"` is sent, not `on`), so it
+arrives as a JSON string; a `Uint8List` or a `Stream<List<int>>` is sent as it is, and an omitted
+optional body is not sent. A component that is itself untyped, or an `allOf` of only an untyped
+schema, becomes `typedef Name = Object?;`.
 Equality of such a field compares the values with `==`, so two equal lists held as `Object?`
 are not equal unless they are the same instance. A schema with `properties`,
 `additionalProperties` or `required` and no `type` is still an object.

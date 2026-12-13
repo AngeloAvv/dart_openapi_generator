@@ -26,9 +26,47 @@ paths:
           content:
             application/json:
               schema: {title: Anything}
+  /things:
+    get:
+      operationId: listThings
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Anything'}
+  /note:
+    post:
+      operationId: sendNote
+      requestBody:
+        content:
+          application/json:
+            schema: {}
+      responses:
+        '204':
+          description: ok
 components:
   schemas:
     Anything: {}
+    Alias:
+      allOf:
+        - $ref: '#/components/schemas/Anything'
+    Aliased:
+      type: object
+      required: [alias]
+      properties:
+        alias: {$ref: '#/components/schemas/Alias'}
+        aliases:
+          type: array
+          items: {$ref: '#/components/schemas/Alias'}
+    Credentials:
+      type: object
+      required: [secret]
+      properties:
+        secret: {writeOnly: true}
+        hint: {writeOnly: true}
     Setting:
       type: object
       required: [value]

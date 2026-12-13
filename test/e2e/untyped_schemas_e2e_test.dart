@@ -80,6 +80,47 @@ void main() {
     expect(results['absent json has meta'], isFalse);
   });
 
+  test('a required untyped writeOnly property is sent even when null', () {
+    expect(results['credentials json'], {'secret': null});
+    expect(results['credentials with values json'], {
+      'secret': 's',
+      'hint': 'h',
+    });
+  });
+
+  test('an untyped allOf alias is a pass-through value', () {
+    expect(results['alias'], {'a': 1});
+    expect(results['aliases'], [1, null, 'x']);
+    expect(results['aliased json'], {
+      'alias': {'a': 1},
+      'aliases': [1, null, 'x'],
+    });
+    final alias =
+        files.entries.firstWhere((e) => e.key.endsWith('alias.dart')).value;
+    expect(alias, contains('typedef Alias = Object?;'));
+  });
+
+  test('an untyped JSON body is sent as JSON', () {
+    final wire = results['wire'] as Map;
+    expect(wire['string'], '"on"');
+    expect(wire['optional string'], '"on"');
+    expect(wire['map'], '{"a":1}');
+    expect(wire['omitted'], '');
+    expect(results['wire bytes'], [1, 2, 3]);
+  });
+
+  test('an array of untyped items is returned as it is', () {
+    expect(results['things'], [
+      1,
+      null,
+      'a',
+      {'k': 1},
+    ]);
+    final service =
+        files.entries.firstWhere((e) => e.value.contains('listThings')).value;
+    expect(service, contains('Future<List<Object?>> listThings('));
+  });
+
   test('equality and copyWith keep working', () {
     expect(results['equal'], isTrue);
     expect(results['copyWith'], 'x');
@@ -90,7 +131,10 @@ void main() {
         files.entries.firstWhere((e) => e.value.contains('echoAnything')).value;
     expect(service, contains('Future<Object?> echoAnything('));
     expect(service, contains('    Object body, {'));
-    expect(service, contains('data: body,'));
+    expect(
+      service,
+      contains('data: body is String ? jsonEncode(body) : body,'),
+    );
     expect(service, contains('return response.data;'));
   });
 
