@@ -55,6 +55,72 @@ final class OperationParser {
 
   const OperationParser(this._sourceMap, this._schemaParser, this._refResolver);
 
+  /// The names the models of inline request and response schemas of [paths]
+  /// may get (`<Base>Request`, `<Base>Response`), read from the raw document
+  /// before anything is parsed, so that nothing else is given one of them.
+  ///
+  /// Errors are left to [parseOperations], which reports them.
+  Set<String> inlineModelNames(Map<String, dynamic> paths) {
+    final names = <String>{};
+    final baseNames = <String>{};
+
+    // Whether the media type of [content] that would be typed carries an
+    // inline schema (anything but a `$ref`).
+    bool isInline(Object? content) {
+      if (content is! Map) return false;
+      final mediaType = selectMediaType(content.keys.map((k) => k.toString()));
+      final media = mediaType == null ? null : content[mediaType];
+      final schema = media is Map ? media['schema'] : null;
+      return schema is Map && schema.isNotEmpty && schema[r'$ref'] == null;
+    }
+
+    try {
+      paths.forEach((pathKey, pathItemRaw) {
+        if (pathItemRaw is! Map) return;
+        final (pathItem, sources) = _resolvePathItem(
+          Map<String, dynamic>.from(pathItemRaw),
+          '#/paths/${_encodePointerSegment(pathKey.toString())}',
+        );
+        for (final method in _kStandardMethods) {
+          final op = pathItem[method];
+          if (op is! Map) continue;
+          final natural = operationBaseName(
+            op['operationId'] as String?,
+            method,
+            pathKey.toString(),
+          );
+          if (natural.isEmpty) continue;
+          final base = uniqueName(natural, baseNames);
+          final pointer = '${sources[method]}/$method';
+          if (op['requestBody'] case final Map body) {
+            final (resolved, _) = _followRefs(
+              Map<String, dynamic>.from(body),
+              '$pointer/requestBody',
+              'request body',
+            );
+            if (isInline(resolved['content'])) names.add('${base}Request');
+          }
+          if (op['responses'] case final Map responses) {
+            for (final MapEntry(:key, :value) in responses.entries) {
+              if (value is! Map) continue;
+              final (resolved, _) = _followRefs(
+                Map<String, dynamic>.from(value),
+                '$pointer/responses/$key',
+                'response',
+              );
+              if (isInline(resolved['content'])) {
+                names.add('$base${responseSuffix(key.toString())}');
+              }
+            }
+          }
+        }
+      });
+    } on OpenApiParseException {
+      // Reported by parseOperations.
+    }
+    return names;
+  }
+
   /// Parses [paths] map (raw `paths:` object) into [OperationItem] list.
   ///
   /// [specVersion] controls version-specific behaviour (e.g., 3.2 features).

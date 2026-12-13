@@ -120,10 +120,7 @@ final class RefResolver {
       // A component schema keeps its key as its name, e.g.
       // '/components/schemas/User' → 'User'. Any other target gets a name
       // derived from its pointer.
-      final isComponent =
-          segments.length == 4 &&
-          segments[1] == 'components' &&
-          segments[2] == 'schemas';
+      final isComponent = _isComponentSchema(segments);
       final componentName =
           isComponent
               ? _unescape(segments.last)
@@ -143,6 +140,23 @@ final class RefResolver {
       _inProgress.remove(pointer);
     }
   }
+
+  /// The spec name of the schema [ref] points at when it is not a component
+  /// schema (`#/components/schemas/Order/$defs/Cat` → `OrderCat`), resolving it
+  /// if nothing referenced it yet; null for a component reference or a value
+  /// that is not a pointer (a bare schema name).
+  String? pointerTargetName(String ref, String callerPointer) {
+    if (!ref.startsWith('#/')) return null;
+    final segments = canonical(ref).substring(1).split('/');
+    if (_isComponentSchema(segments)) return null;
+    final target = resolve(ref, callerPointer);
+    return isCyclicRef(target) ? cyclicRefTargetName(target) : target.name;
+  }
+
+  static bool _isComponentSchema(List<String> segments) =>
+      segments.length == 4 &&
+      segments[1] == 'components' &&
+      segments[2] == 'schemas';
 
   static String _unescape(String segment) =>
       segment.replaceAll('~1', '/').replaceAll('~0', '~');

@@ -59,6 +59,13 @@ final class OpenApiParser {
       schemaParser,
       refResolver,
     );
+    // The models of inline operation bodies are named after their operation:
+    // no `$ref` pointer target may take such a name first.
+    schemaParser.reserveClassNames(
+      operationParser.inlineModelNames(
+        Map<String, dynamic>.from(rawMap['paths'] as Map? ?? {}),
+      ),
+    );
 
     // --- (3) Resolve component schemas ---
     final schemas = <String, dynamic>{};

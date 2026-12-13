@@ -21,6 +21,7 @@ class _Adapter implements HttpClientAdapter {
       'billing': {'street': 'Main St'},
       'shipping': {'street': 'Side St'},
       'contact': {'email': 'a@example.com'},
+      'pet': {'kind': 'cat', 'lives': 9},
       'lines': [
         {
           'sku': 'x',
@@ -52,6 +53,10 @@ Future<void> main(List<String> args, SendPort port) async {
     'billing': billing?.street,
     'shipping': order.shipping?.street,
     'contact': contact?.email,
+    'pet': switch (order.pet) {
+      OrderCat(:final lives) => lives,
+      _ => null,
+    },
     'line': line.sku,
     'next': line.next?.sku,
     'roundTrip': order.toJson(),

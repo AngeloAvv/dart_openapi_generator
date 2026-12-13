@@ -1,7 +1,3 @@
-import 'dart:io';
-import 'dart:isolate';
-
-import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
 import '../support/fixtures.dart';
@@ -14,37 +10,9 @@ void main() {
   late Map<String, String> files;
 
   setUpAll(() async {
-    final dir = await Directory.systemTemp.createTemp('non_component_refs_e2e');
-    addTearDown(() => dir.delete(recursive: true));
-
     final generated = await generateFixture('non_component_refs.yaml');
     files = generated.files;
-    for (final MapEntry(:key, :value) in files.entries) {
-      File(p.join(dir.path, 'generated', key))
-        ..createSync(recursive: true)
-        ..writeAsStringSync(value);
-    }
-    final driver = p.join(p.dirname(await fixturePath('')), 'e2e', 'driver');
-    final main = File(
-      p.join(driver, 'non_component_refs_driver.dart'),
-    ).copySync(p.join(dir.path, 'main.dart'));
-
-    final port = ReceivePort();
-    final errors = ReceivePort();
-    await Isolate.spawnUri(
-      main.uri,
-      const [],
-      port.sendPort,
-      packageConfig: await Isolate.packageConfig,
-      onError: errors.sendPort,
-    );
-    final message = await Future.any([
-      port.first,
-      errors.first.then((error) => throw StateError('Driver failed: $error')),
-    ]);
-    port.close();
-    errors.close();
-    results = Map<String, Object?>.from(message as Map);
+    results = await runGeneratedDriver(files, 'non_component_refs_driver.dart');
   });
 
   test(r'a $defs target becomes a class named after its pointer', () {
@@ -63,6 +31,13 @@ void main() {
     );
   });
 
+  test(
+    'a discriminator mapping to pointers selects the generated variants',
+    () {
+      expect(results['pet'], 9);
+    },
+  );
+
   test('a pointer into a property reuses that property as a class', () {
     expect(results['contact'], 'a@example.com');
   });
@@ -70,6 +45,10 @@ void main() {
   test(r'a recursive $defs schema round-trips', () {
     expect(results['line'], 'x');
     expect(results['next'], 'y');
-    expect((results['roundTrip'] as Map)['billing'], {'street': 'Main St'});
+    final roundTrip = results['roundTrip'] as Map;
+    expect(roundTrip['billing'], {'street': 'Main St'});
+    final lines = roundTrip['lines'] as List;
+    expect(lines.single['sku'], 'x');
+    expect(lines.single['next']['sku'], 'y');
   });
 }

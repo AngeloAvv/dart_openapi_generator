@@ -39,7 +39,21 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Order/$defs/Line'
+        pet:
+          $ref: '#/components/schemas/Pet'
       $defs:
+        Cat:
+          type: object
+          required: [kind]
+          properties:
+            kind: {type: string}
+            lives: {type: integer}
+        Dog:
+          type: object
+          required: [kind]
+          properties:
+            kind: {type: string}
+            good: {type: boolean}
         Address:
           type: object
           properties:
@@ -54,3 +68,12 @@ components:
       type: object
       properties:
         label: {type: string}
+    Pet:
+      oneOf:
+        - $ref: '#/components/schemas/Order/$defs/Cat'
+        - $ref: '#/components/schemas/Order/$defs/Dog'
+      discriminator:
+        propertyName: kind
+        mapping:
+          cat: '#/components/schemas/Order/$defs/Cat'
+          dog: '#/components/schemas/Order/$defs/Dog'

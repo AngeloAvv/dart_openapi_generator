@@ -5,13 +5,26 @@ import 'package:dart_openapi_generator/src/parser/openapi_parser.dart';
 import 'package:dart_openapi_generator/src/parser/source_map.dart';
 import 'package:test/test.dart';
 
-SpecDocument _parse(Map<String, dynamic> schemas) =>
-    const OpenApiParser().parse({
-      'openapi': '3.1.0',
-      'info': {'title': 'Test', 'version': '1.0.0'},
-      'paths': <String, dynamic>{},
-      'components': {'schemas': schemas},
-    }, const SourceMap({}));
+SpecDocument _parse(
+  Map<String, dynamic> schemas, {
+  Map<String, dynamic> extra = const {},
+}) => const OpenApiParser().parse({
+  'openapi': '3.1.0',
+  'info': {'title': 'Test', 'version': '1.0.0'},
+  'paths': <String, dynamic>{},
+  'components': {'schemas': schemas},
+  ...extra,
+}, const SourceMap({}));
+
+SpecDocument _parseSpec(
+  Map<String, dynamic> schemas,
+  Map<String, dynamic> paths,
+) => const OpenApiParser().parse({
+  'openapi': '3.1.0',
+  'info': {'title': 'Test', 'version': '1.0.0'},
+  'paths': paths,
+  'components': {'schemas': schemas},
+}, const SourceMap({}));
 
 Map<String, dynamic> _ref(String pointer) => {r'$ref': pointer};
 
@@ -133,6 +146,212 @@ void main() {
           ),
         ),
       );
+    });
+
+    test('a name taken by an inline response model is not reused', () {
+      final doc = _parseSpec(
+        {
+          'Order': {
+            'type': 'object',
+            'properties': {
+              'reply': _ref('#/components/schemas/Order/\$defs/Response'),
+            },
+            r'$defs': {
+              'Response': {
+                'type': 'object',
+                'properties': {
+                  'code': {'type': 'integer'},
+                },
+              },
+            },
+          },
+        },
+        {
+          '/order': {
+            'get': {
+              'operationId': 'order',
+              'responses': {
+                '200': {
+                  'description': 'ok',
+                  'content': {
+                    'application/json': {
+                      'schema': {
+                        'type': 'object',
+                        'properties': {
+                          'id': {'type': 'string'},
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      );
+      final inline = doc.schemas['OrderResponse']! as ObjectSchema;
+      expect(inline.properties.single.specName, 'id');
+      final reply = (doc.schemas['Order']! as ObjectSchema).properties.single;
+      expect(reply.schema.name, 'OrderResponse2');
+      final target = doc.schemas['OrderResponse2']! as ObjectSchema;
+      expect(target.properties.single.specName, 'code');
+    });
+
+    test('a discriminator mapping to a pointer uses the allocated names', () {
+      final doc = _parse({
+        'Order': {
+          'type': 'object',
+          'properties': {
+            'pet': {
+              'oneOf': [
+                _ref('#/components/schemas/Order/\$defs/Cat'),
+                _ref('#/components/schemas/Order/\$defs/Dog'),
+              ],
+              'discriminator': {
+                'propertyName': 'kind',
+                'mapping': {
+                  'cat': '#/components/schemas/Order/\$defs/Cat',
+                  'dog': '#/components/schemas/Order/\$defs/Dog',
+                },
+              },
+            },
+          },
+          r'$defs': {
+            'Cat': {
+              'type': 'object',
+              'properties': {
+                'kind': {'type': 'string'},
+              },
+            },
+            'Dog': {
+              'type': 'object',
+              'properties': {
+                'kind': {'type': 'string'},
+              },
+            },
+          },
+        },
+      });
+      final pet =
+          (doc.schemas['Order']! as ObjectSchema).properties.single.schema
+              as OneOfSchema;
+      expect(pet.variants.map((v) => v.name), ['OrderCat', 'OrderDog']);
+      expect(pet.discriminatorMapping!.values.map((v) => v.split('/').last), [
+        'OrderCat',
+        'OrderDog',
+      ]);
+    });
+
+    test('a pointer target survives the discarded allOf siblings', () {
+      final doc = _parse({
+        'Order': {
+          'allOf': [
+            {'type': 'string'},
+          ],
+          'properties': {
+            'address': _ref('#/components/schemas/Order/\$defs/Address'),
+          },
+          r'$defs': {
+            'Address': {
+              'type': 'object',
+              'properties': {
+                'status': {
+                  'enum': ['a', 'b'],
+                },
+              },
+            },
+          },
+        },
+        'Other': {
+          'type': 'object',
+          'properties': {
+            'address': _ref('#/components/schemas/Order/\$defs/Address'),
+          },
+        },
+      });
+      final other = (doc.schemas['Other']! as ObjectSchema).properties.single;
+      expect(other.schema.name, 'OrderAddress');
+      expect(doc.schemas.keys, contains('OrderAddress'));
+      expect(doc.schemas.keys, contains('OrderAddressStatus'));
+    });
+
+    test('discarded allOf siblings keep the names their pointers took', () {
+      final doc = _parse({
+        'Order': {
+          'allOf': [
+            {'type': 'string'},
+          ],
+          'properties': {
+            'address': _ref('#/components/schemas/Order/\$defs/Address'),
+            'Address': {
+              'type': 'object',
+              'properties': {
+                'zip': {'type': 'string'},
+              },
+            },
+          },
+          r'$defs': {
+            'Address': {
+              'type': 'object',
+              'properties': {
+                'street': {'type': 'string'},
+              },
+            },
+          },
+        },
+        'Other': {
+          'type': 'object',
+          'properties': {
+            'address': _ref('#/components/schemas/Order/properties/Address'),
+          },
+        },
+      });
+      final other = (doc.schemas['Other']! as ObjectSchema).properties.single;
+      expect(other.schema.name, 'OrderAddress2');
+      expect(
+        (doc.schemas['OrderAddress']! as ObjectSchema)
+            .properties
+            .single
+            .specName,
+        'street',
+      );
+      expect(
+        (doc.schemas['OrderAddress2']! as ObjectSchema)
+            .properties
+            .single
+            .specName,
+        'zip',
+      );
+    });
+
+    test('a ref resolved by discarded siblings keeps its enums', () {
+      final doc = _parse(
+        {
+          'X': {
+            'allOf': [
+              {'type': 'string'},
+            ],
+            'properties': {'p': _ref('#/\$defs/Foo')},
+          },
+          'Y': {
+            'type': 'object',
+            'properties': {'p': _ref('#/\$defs/Foo')},
+          },
+        },
+        extra: {
+          r'$defs': {
+            'Foo': {
+              'type': 'object',
+              'properties': {
+                'status': {
+                  'enum': ['a', 'b'],
+                },
+              },
+            },
+          },
+        },
+      );
+      expect(doc.schemas.keys, contains('FooStatus'));
     });
   });
 }
