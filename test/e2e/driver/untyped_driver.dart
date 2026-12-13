@@ -13,6 +13,7 @@ import 'generated/generated.dart';
 /// a canned JSON body.
 class _RecordingAdapter implements HttpClientAdapter {
   final bodies = <String, List<int>>{};
+  final requests = <String, String>{};
 
   @override
   Future<ResponseBody> fetch(
@@ -28,7 +29,9 @@ class _RecordingAdapter implements HttpClientAdapter {
     }
     final key = options.headers['x-case'] as String? ?? options.uri.path;
     bodies[key] = body.takeBytes();
-    if (options.uri.path == '/note') return ResponseBody.fromString('', 204);
+    requests[options.uri.path] = '${options.uri} ${options.headers['X-Trace']}';
+    if (options.uri.path == '/note' || options.uri.path.startsWith('/lookup/'))
+      return ResponseBody.fromString('', 204);
     final answer = switch (options.uri.path) {
       '/things' => [
         1,
@@ -133,6 +136,20 @@ Future<void> main(List<String> args, SendPort port) async {
   };
   results['wire bytes'] = adapter.bodies['bytes'];
   results['things'] = await api.listThings();
+
+  // Parameters typed by an untyped alias are sent as they are.
+  await api.lookup('k', filter: 'f', xTrace: 't');
+  results['lookup'] = adapter.requests['/lookup/k'];
+
+  // An allOf beside an untyped member keeps its own properties.
+  results['box'] = Box.fromJson({'id': 4}).id;
+  results['box json'] = Box(id: 4).toJson();
+
+  // A union branch that is an untyped alias holds the value as it is.
+  final either = Either.fromJson({'a': 1});
+  results['either'] = either is EitherAnything ? either.value : 'wrong branch';
+  results['either json'] = either.toJson();
+  results['either string'] = Either.fromJson('s').toJson();
 
   port.send(results);
 }

@@ -252,7 +252,8 @@ final class OneOfPlan {
 /// Whether [schema] can be declared as a Dart class that `implements` a sealed
 /// wrapper. Enums, arrays and primitives cannot, so they are held by value.
 bool _isClassShaped(SchemaObject schema) =>
-    schema is ObjectSchema || schema is AllOfSchema || schema is OneOfSchema;
+    !isUntypedSchema(schema) &&
+    (schema is ObjectSchema || schema is AllOfSchema || schema is OneOfSchema);
 
 /// Name fragment appended to the wrapper name for a value-held branch:
 /// `String`, `Int`, `Double`, `Bool`, `DateTime`, `<Item>List`, or the

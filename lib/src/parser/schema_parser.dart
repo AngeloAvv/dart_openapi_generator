@@ -321,10 +321,16 @@ final class SchemaParser {
         ),
       );
     }
+    // An untyped member constrains nothing, so beside siblings it is dropped
+    // and the siblings stay the object; alone it keeps the alias untyped.
+    final untypedMembers = schemas.where(isUntypedSchema).toList();
     final composesObject = schemas.any(
-      (schema) => schema is ObjectSchema || schema is AllOfSchema,
+      (schema) =>
+          schema is ObjectSchema ||
+          (schema is AllOfSchema && !isUntypedSchema(schema)),
     );
-    if (sibling != null && composesObject) {
+    if (sibling != null && (composesObject || untypedMembers.isNotEmpty)) {
+      schemas.removeWhere(untypedMembers.contains);
       schemas.insert(0, sibling);
     } else if (sibling != null) {
       for (final key in siblingByKey) {

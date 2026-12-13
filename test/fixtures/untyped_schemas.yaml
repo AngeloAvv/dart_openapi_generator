@@ -47,8 +47,35 @@ paths:
       responses:
         '204':
           description: ok
+  /lookup/{key}:
+    get:
+      operationId: lookup
+      parameters:
+        - name: key
+          in: path
+          required: true
+          schema: {$ref: '#/components/schemas/Alias'}
+        - name: filter
+          in: query
+          schema: {$ref: '#/components/schemas/Alias'}
+        - name: X-Trace
+          in: header
+          schema: {$ref: '#/components/schemas/Alias'}
+      responses:
+        '204':
+          description: ok
 components:
   schemas:
+    Box:
+      allOf:
+        - {}
+      properties:
+        id: {type: integer}
+      required: [id]
+    Either:
+      oneOf:
+        - $ref: '#/components/schemas/Alias'
+        - type: string
     Anything: {}
     Alias:
       allOf:

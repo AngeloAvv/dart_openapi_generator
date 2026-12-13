@@ -1828,6 +1828,8 @@ final class ModelGenerator {
 
     final schema = p.schema;
     if (schema == null) return p.fieldName;
+    // An untyped alias is an `Object?` with no toJson.
+    if (isUntypedSchema(schema)) return p.fieldName;
 
     if (schema is PrimitiveSchema) {
       return _primitiveToJson(schema, p.fieldName, p.isNullable);

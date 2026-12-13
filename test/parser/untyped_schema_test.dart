@@ -55,6 +55,38 @@ void main() {
       );
     });
 
+    test('an allOf of only an untyped member stays untyped', () {
+      final schema = _parse({
+        'allOf': [{}],
+      });
+      expect(isUntypedSchema(schema), isTrue);
+    });
+
+    test(
+      'an allOf beside siblings keeps them and drops the untyped member',
+      () {
+        const sourceMap = SourceMap.empty();
+        final parser = SchemaParser(sourceMap, RefResolver({}, sourceMap));
+        final schema = parser.parse(
+          {
+            'allOf': [{}],
+            'properties': {
+              'id': {'type': 'integer'},
+            },
+            'required': ['id'],
+          },
+          '#',
+          name: 'Box',
+        );
+        expect(isUntypedSchema(schema), isFalse);
+        final members = (schema as AllOfSchema).schemas;
+        expect(members, hasLength(1));
+        final box = members.single as ObjectSchema;
+        expect(box.properties.map((p) => p.specName), ['id']);
+        expect(box.required, ['id']);
+      },
+    );
+
     test('an untyped property is AnySchema', () {
       final schema =
           _parse({

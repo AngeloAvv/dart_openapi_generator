@@ -100,6 +100,30 @@ void main() {
     expect(alias, contains('typedef Alias = Object?;'));
   });
 
+  test(
+    'path, query and header parameters of an untyped alias pass through',
+    () {
+      expect(results['lookup'], 'https://api.example.com/lookup/k?filter=f t');
+      final service =
+          files.entries.firstWhere((e) => e.value.contains('lookup')).value;
+      expect(service, isNot(contains('.toJson()')));
+    },
+  );
+
+  test('an allOf beside an untyped member keeps its own properties', () {
+    expect(results['box'], 4);
+    expect(results['box json'], {'id': 4});
+    final box =
+        files.entries.firstWhere((e) => e.key.endsWith('box.dart')).value;
+    expect(box, isNot(contains('typedef Box')));
+  });
+
+  test('a union branch that is an untyped alias holds the value', () {
+    expect(results['either'], {'a': 1});
+    expect(results['either json'], {'a': 1});
+    expect(results['either string'], 's');
+  });
+
   test('an untyped JSON body is sent as JSON', () {
     final wire = results['wire'] as Map;
     expect(wire['string'], '"on"');

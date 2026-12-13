@@ -923,6 +923,9 @@ final class ServiceGenerator {
 
   ParameterValueKind _parameterKind(SchemaObject schema) {
     final effective = _effectiveSchema(schema);
+    if (isUntypedSchema(schema) || isUntypedSchema(effective)) {
+      return ParameterValueKind.primitive;
+    }
     return switch (effective) {
       ArraySchema() => ParameterValueKind.array,
       // A union with a non-object branch serializes to any JSON value
@@ -1741,6 +1744,8 @@ final class ServiceGenerator {
   /// Primitives and anonymous schemas do not.
   bool _paramNeedsToJson(SchemaObject schema) {
     final effective = _effectiveSchema(schema);
+    // An untyped alias is an `Object?`, not a generated class.
+    if (isUntypedSchema(schema) || isUntypedSchema(effective)) return false;
     return switch (effective) {
       EnumSchema() when effective.name != null => true,
       ObjectSchema() when effective.name != null => true,
