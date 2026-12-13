@@ -59,6 +59,33 @@ paths:
       responses:
         "204":
           description: created
+  /animals/tagged:
+    post:
+      operationId: tagAnimal
+      tags: [Animals]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/Animal'
+                - type: object
+                  properties:
+                    extra:
+                      type: string
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Animal'
+                  - type: object
+                    properties:
+                      note:
+                        type: string
   /vehicles/{id}:
     get:
       operationId: getVehicle

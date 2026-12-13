@@ -101,6 +101,19 @@ void main() {
     expect(method, isNot(contains('Object body')));
   });
 
+  test('an inline allOf over the base keeps the inherited members', () async {
+    final generated = await generateFixture('allof_base_discriminator.yaml');
+    for (final name in ['tag_animal_request', 'tag_animal_response']) {
+      final model = generated.files['models/$name.dart'];
+      expect(model, isNotNull, reason: name);
+      expect(model, contains('kind'), reason: name);
+    }
+    expect(
+      generated.files['models/tag_animal_request.dart'],
+      contains('extra'),
+    );
+  });
+
   test('lenient mode and lenient_unions apply to the base', () async {
     final lenient = await generateFixture(
       'allof_base_discriminator.yaml',

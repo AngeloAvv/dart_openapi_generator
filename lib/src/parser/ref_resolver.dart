@@ -25,6 +25,11 @@ final class RefResolver {
   final _resolved = <String, SchemaObject>{};
   final _inProgress = <String>{};
 
+  /// Components rebuilt after they were first parsed, by pointer. Plain
+  /// references resolve to them; the members of an `allOf` keep resolving to
+  /// the original in [_resolved].
+  final _replaced = <String, SchemaObject>{};
+
   RefResolver(this._document, this._sourceMap);
 
   /// The canonical form of the same-document reference [ref]: its fragment
@@ -50,9 +55,10 @@ final class RefResolver {
   }
 
   /// Makes later resolutions of the component [name] return [schema], for a
-  /// component that was rebuilt after it was first parsed.
+  /// component that was rebuilt after it was first parsed. A reference that
+  /// resolves with `inherit: true` still gets the original component.
   void replaceComponent(String name, SchemaObject schema) {
-    _resolved['/components/schemas/${_encode(name)}'] = schema;
+    _replaced['/components/schemas/${_encode(name)}'] = schema;
   }
 
   static String _encode(String segment) =>
@@ -64,11 +70,23 @@ final class RefResolver {
   /// Throws [OpenApiParseException] if:
   ///   - [ref] does not start with `'#/'` (external refs are unsupported in v0.1.0)
   ///   - The pointed-to location does not exist in the document
-  SchemaObject resolve(String ref, String callerPointer) {
+  ///
+  /// With [inherit] the original component is returned even when it was
+  /// replaced: an `allOf` member contributes the members the schema declares,
+  /// not the union a discriminated base was turned into.
+  SchemaObject resolve(
+    String ref,
+    String callerPointer, {
+    bool inherit = false,
+  }) {
     _requireSameDocument(ref, callerPointer);
 
     // Convert '#/components/schemas/Foo' → '/components/schemas/Foo'
     final pointer = canonical(ref).substring(1);
+
+    if (!inherit && _replaced.containsKey(pointer)) {
+      return _replaced[pointer]!;
+    }
 
     // Memoization: already resolved → return cached result
     if (_resolved.containsKey(pointer)) {

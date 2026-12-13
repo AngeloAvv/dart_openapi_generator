@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:dart_openapi_generator/src/model/schema_object.dart';
+import 'package:dart_openapi_generator/src/model/spec_document.dart';
 import 'package:dart_openapi_generator/src/parser/discriminated_base.dart';
 import 'package:dart_openapi_generator/src/parser/openapi_parser.dart';
 import 'package:dart_openapi_generator/src/parser/source_map.dart';
@@ -19,6 +20,7 @@ Object? _plain(Object? node) => switch (node) {
 
 void main() {
   late Map<String, SchemaObject> schemas;
+  late SpecDocument spec;
 
   setUpAll(() async {
     final raw = loadYaml(
@@ -26,13 +28,11 @@ void main() {
         await fixturePath('allof_base_discriminator.yaml'),
       ).readAsStringSync(),
     );
-    schemas =
-        const OpenApiParser()
-            .parse(
-              Map<String, dynamic>.from(_plain(raw)! as Map),
-              const SourceMap.empty(),
-            )
-            .schemas;
+    spec = const OpenApiParser().parse(
+      Map<String, dynamic>.from(_plain(raw)! as Map),
+      const SourceMap.empty(),
+    );
+    schemas = spec.schemas;
   });
 
   group('discriminator on an allOf base', () {
@@ -92,6 +92,28 @@ void main() {
       });
       expect(promoted['Base'], isA<ObjectSchema>());
     }, timeout: const Timeout(Duration(seconds: 10)));
+
+    test('an operation that references the base gets the union', () {
+      final get = spec.operations.firstWhere(
+        (o) => o.operationId == 'getAnimal',
+      );
+      expect(get.responses['200']!.schema, isA<OneOfSchema>());
+    });
+
+    test('an inline allOf over the base inherits its object members', () {
+      final tag = spec.operations.firstWhere(
+        (o) => o.operationId == 'tagAnimal',
+      );
+      for (final schema in [
+        tag.requestBody!.schema!,
+        tag.responses['200']!.schema!,
+      ]) {
+        schema as AllOfSchema;
+        final base = schema.schemas.first;
+        expect(base, isA<ObjectSchema>());
+        expect((base as ObjectSchema).required, ['kind']);
+      }
+    });
 
     test('a base nobody extends stays an object', () {
       final objectOnly = const OpenApiParser().parse({
