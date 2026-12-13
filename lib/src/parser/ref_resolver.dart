@@ -49,6 +49,15 @@ final class RefResolver {
     _schemaParser = parser;
   }
 
+  /// Makes later resolutions of the component [name] return [schema], for a
+  /// component that was rebuilt after it was first parsed.
+  void replaceComponent(String name, SchemaObject schema) {
+    _resolved['/components/schemas/${_encode(name)}'] = schema;
+  }
+
+  static String _encode(String segment) =>
+      segment.replaceAll('~', '~0').replaceAll('/', '~1');
+
   /// Resolves [ref] (a `$ref` value, e.g., `'#/components/schemas/User'`) to
   /// a [SchemaObject].
   ///

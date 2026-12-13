@@ -93,6 +93,14 @@ void main() {
     },
   );
 
+  test('a form body typed as a subtype keeps its typed encoding', () async {
+    final generated = await generateFixture('allof_base_discriminator.yaml');
+    final animals = generated.files['services/animals_api.dart']!;
+    final method = methodSource(animals, 'createBirdForm');
+    expect(method, contains('Bird body'));
+    expect(method, isNot(contains('Object body')));
+  });
+
   test('lenient mode and lenient_unions apply to the base', () async {
     final lenient = await generateFixture(
       'allof_base_discriminator.yaml',
