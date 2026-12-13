@@ -59,6 +59,13 @@ final class OpenApiParser {
       schemaParser,
       refResolver,
     );
+    // The models of inline operation bodies are named after their operation:
+    // no `$ref` pointer target may take such a name first.
+    schemaParser.reserveClassNames(
+      operationParser.inlineModelNames(
+        Map<String, dynamic>.from(rawMap['paths'] as Map? ?? {}),
+      ),
+    );
 
     // --- (3) Resolve component schemas ---
     final schemas = <String, dynamic>{};
@@ -133,6 +140,12 @@ final class OpenApiParser {
     // register them so ModelGenerator emits a class for each. Done after the
     // operations are parsed, since inline bodies hoist theirs too.
     for (final entry in schemaParser.hoistedEnums.entries) {
+      resolvedSchemas.putIfAbsent(entry.key, () => entry.value);
+    }
+
+    // Schemas reached through a `$ref` that is not a component schema
+    // (`$defs`, a nested property) are generated like component schemas.
+    for (final entry in refResolver.pointerSchemas.entries) {
       resolvedSchemas.putIfAbsent(entry.key, () => entry.value);
     }
 

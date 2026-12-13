@@ -57,6 +57,26 @@ final class SchemaParser {
     _refResolver.bindParser(this);
   }
 
+  /// Takes [names] out of the spec names a `$ref` pointer or a hoisted enum may
+  /// be given: the names of models generated for inline operation bodies.
+  void reserveClassNames(Iterable<String> names) {
+    _takenClassNames.addAll(names.map(toPascalCase));
+  }
+
+  /// A spec name for a schema reached through a `$ref` pointer: [base] in
+  /// PascalCase, suffixed with a counter while the name is taken.
+  String allocateClassName(String base) {
+    final pascal = toPascalCase(base);
+    var candidate = pascal;
+    var counter = 2;
+    while (_takenClassNames.contains(toPascalCase(candidate))) {
+      candidate = '$pascal$counter';
+      counter++;
+    }
+    _takenClassNames.add(toPascalCase(candidate));
+    return candidate;
+  }
+
   /// Enums hoisted out of inline property schemas so far, by spec name.
   Map<String, EnumSchema> get hoistedEnums => Map.unmodifiable(_hoisted);
 
@@ -239,9 +259,7 @@ final class SchemaParser {
     // when merged, so their inline enums must claim the hoisted names first.
     // Whether they apply depends on the members, so what they hoisted is taken
     // back when it turns out they do not.
-    final hoistedBefore = _hoisted.keys.toSet();
     final byKeyBefore = _hoistedByKey.keys.toSet();
-    final takenBefore = _takenClassNames.toSet();
     final sibling =
         hasSiblings
             ? _parseObject(
@@ -259,9 +277,13 @@ final class SchemaParser {
               name,
             )
             : null;
-    final siblingHoisted = _hoisted.keys.toSet().difference(hoistedBefore);
-    final siblingByKey = _hoistedByKey.keys.toSet().difference(byKeyBefore);
-    final siblingTaken = _takenClassNames.difference(takenBefore);
+    // Only the enums the siblings declare themselves are theirs to take back:
+    // the ones hoisted while resolving a `$ref` belong to its target, which
+    // stays cached and keeps pointing at them.
+    final siblingByKey = {
+      for (final key in _hoistedByKey.keys)
+        if (!byKeyBefore.contains(key) && key.$1 == name) key,
+    };
     final schemas = <SchemaObject>[];
     for (var i = 0; i < allOfList.length; i++) {
       schemas.add(
@@ -280,9 +302,11 @@ final class SchemaParser {
     if (sibling != null && composesObject) {
       schemas.insert(0, sibling);
     } else if (sibling != null) {
-      siblingHoisted.forEach(_hoisted.remove);
-      siblingByKey.forEach(_hoistedByKey.remove);
-      _takenClassNames.removeAll(siblingTaken);
+      for (final key in siblingByKey) {
+        final hoisted = _hoistedByKey.remove(key)!;
+        _hoisted.remove(hoisted.name);
+        _takenClassNames.remove(toPascalCase(hoisted.name!));
+      }
     }
     // OpenAPI 3.0 nullable $ref wrapper: { type: object, allOf: [{$ref}], nullable: true }
     // When allOf has exactly one entry that resolved to a named schema, propagate
@@ -368,9 +392,15 @@ final class SchemaParser {
       }
       final rawMapping = discriminatorMap['mapping'] as Map?;
       if (rawMapping != null) {
-        discriminatorMapping = Map<String, String>.from(
-          rawMapping.map((k, v) => MapEntry(k.toString(), v.toString())),
-        );
+        discriminatorMapping = {
+          for (final MapEntry(:key, :value) in rawMapping.entries)
+            key.toString():
+                _refResolver.pointerTargetName(
+                  value.toString(),
+                  '$pointer/discriminator/mapping/$key',
+                ) ??
+                value.toString(),
+        };
       }
 
       // Validate discriminator: every resolved variant must have the property
