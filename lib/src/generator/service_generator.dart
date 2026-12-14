@@ -2050,9 +2050,10 @@ final class ServiceGenerator {
   /// Reports every `operationId` used by more than one operation, once per id.
   ///
   /// `operationId` must be unique, but merged or hand-written specs break that.
-  /// The generated code stays valid anyway: operations are named in spec order,
-  /// the first one keeps the plain name and the others get a numeric suffix
-  /// (`getThing`, `getThing2`), for the method and for the inline models.
+  /// The generated code stays valid anyway: operations are named in spec order
+  /// (paths as written, methods in the parser's fixed order), the first one
+  /// keeps the plain name and the others get a numeric suffix (`getThing`,
+  /// `getThing2`), for the method and for the inline models.
   void _warnDuplicateOperationIds(SpecDocument document) {
     final byId = <String, List<OperationItem>>{};
     for (final op in document.operations) {
