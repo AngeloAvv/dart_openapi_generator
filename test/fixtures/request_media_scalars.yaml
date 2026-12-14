@@ -1,0 +1,74 @@
+openapi: 3.0.3
+info:
+  title: Request media scalars
+  version: 1.0.0
+servers:
+  - url: https://api.example.com
+paths:
+  /counts:
+    post:
+      operationId: createCount
+      tags: [Counts]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                label:
+                  type: string
+          application/vnd.count+json:
+            schema:
+              type: integer
+      responses:
+        '204':
+          description: Created
+  /totals:
+    post:
+      operationId: createTotal
+      tags: [Counts]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                label:
+                  type: string
+          application/vnd.total+json:
+            schema:
+              $ref: '#/components/schemas/Total'
+      responses:
+        '204':
+          description: Created
+  /notes:
+    post:
+      operationId: createNote
+      tags: [Notes]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                text:
+                  type: string
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties:
+                title:
+                  type: string
+      responses:
+        '204':
+          description: Created
+components:
+  schemas:
+    Total:
+      type: integer
+    CreateNoteFormRequest:
+      type: object
+      properties:
+        unrelated:
+          type: string

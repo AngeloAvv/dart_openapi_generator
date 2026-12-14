@@ -58,6 +58,7 @@ final class OpenApiParser {
       sourceMap,
       schemaParser,
       refResolver,
+      componentNames: componentNames,
     );
     // The models of inline operation bodies are named after their operation:
     // no `$ref` pointer target may take such a name first.

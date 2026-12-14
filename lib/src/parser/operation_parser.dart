@@ -55,7 +55,16 @@ final class OperationParser {
   final SchemaParser _schemaParser;
   final RefResolver _refResolver;
 
-  const OperationParser(this._sourceMap, this._schemaParser, this._refResolver);
+  /// The names of the component schemas: a model of a further media type
+  /// never takes one of them.
+  final Set<String> _componentNames;
+
+  const OperationParser(
+    this._sourceMap,
+    this._schemaParser,
+    this._refResolver, {
+    Set<String> componentNames = const {},
+  }) : _componentNames = componentNames;
 
   /// The names the models of inline request and response schemas of [paths]
   /// may get (`<Base>Request`, `<Base>Response`), read from the raw document
@@ -135,7 +144,7 @@ final class OperationParser {
       });
       // The further media types come after every primary name, in the order
       // the operations are parsed: the same suffixes are handed out there.
-      final taken = {...names};
+      final taken = {...names, ..._componentNames};
       for (final (base, content) in pending) {
         final mediaTypes = content.keys.map((k) => k.toString()).toList();
         final suffixes = _allocateSuffixes(
@@ -204,7 +213,7 @@ final class OperationParser {
     // Model names of the primary bodies and responses of every operation,
     // and then of the further media types as they are handed out: a model of
     // one request body never takes the name of another.
-    final modelNames = {..._scanInlineNames(paths).primary};
+    final modelNames = {..._scanInlineNames(paths).primary, ..._componentNames};
 
     paths.forEach((pathKey, pathItemRaw) {
       if (pathItemRaw is! Map) return;

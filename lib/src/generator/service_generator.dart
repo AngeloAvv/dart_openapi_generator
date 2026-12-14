@@ -1225,6 +1225,23 @@ final class ServiceGenerator {
   Expression _untypedJsonBodyExpr() =>
       CodeExpression(const Code('body is String ? jsonEncode(body) : body'));
 
+  /// The data of a JSON body that is a single scalar (`type: integer`, a
+  /// string, ...): it has no `toJson`, so it is encoded as a JSON value. A
+  /// `DateTime` is sent as its ISO-8601 string.
+  Expression _scalarJsonBodyExpr(PrimitiveSchema schema, bool bodyRequired) {
+    final value =
+        _paramBaseType(schema) == 'DateTime'
+            ? 'body.toIso8601String()'
+            : 'body';
+    return CodeExpression(
+      Code(
+        bodyRequired
+            ? 'jsonEncode($value)'
+            : 'body == null ? null : jsonEncode($value)',
+      ),
+    );
+  }
+
   Expression _buildBodyExpr(String bodyType, bool bodyRequired) {
     final needsToJson =
         bodyType != 'Map<String, dynamic>' &&
@@ -1413,6 +1430,7 @@ final class ServiceGenerator {
           );
         }
         final type = _resolveBodyType(op);
+        final isScalar = schema is PrimitiveSchema;
         return _BodyPlan(
           type: type,
           required: required,
@@ -1420,8 +1438,10 @@ final class ServiceGenerator {
           data:
               isUntypedSchema(schema)
                   ? _untypedJsonBodyExpr()
+                  : isScalar
+                  ? _scalarJsonBodyExpr(schema, required)
                   : _buildBodyExpr(type, required),
-          needsJsonEncode: isUntypedSchema(schema),
+          needsJsonEncode: isUntypedSchema(schema) || isScalar,
           // Dio sends a map as `application/json` by default; any other JSON
           // media type has to be set explicitly, and so does an untyped body,
           // which may be a list or a scalar Dio would send as `toString()`,
@@ -1429,6 +1449,7 @@ final class ServiceGenerator {
           contentType:
               mediaType == 'application/json' &&
                       !isUntypedSchema(schema) &&
+                      !isScalar &&
                       !(schema is ArraySchema && isUntypedSchema(schema.items))
                   ? null
                   : CodeExpression(Code(dartStringLiteral(mediaType))),
@@ -1693,6 +1714,10 @@ final class ServiceGenerator {
     if (schema == null) return 'Map<String, dynamic>';
     // Untyped: nullable when optional, so the `?` is added by the caller.
     if (isUntypedSchema(schema)) return 'Object';
+
+    // A scalar body is its Dart scalar, even when it is a named component
+    // (that one is only a typedef).
+    if (schema is PrimitiveSchema) return _paramBaseType(schema);
 
     if (schema is ArraySchema) {
       final itemType = _itemType(schema.items, op);

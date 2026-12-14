@@ -1,0 +1,45 @@
+import 'package:test/test.dart';
+
+import '../support/fixtures.dart';
+
+void main() {
+  group('scalar and component bodies of further media types', () {
+    late Map<String, String> files;
+    late String counts;
+    late String notes;
+    setUpAll(() async {
+      files = (await generateFixture('request_media_scalars.yaml')).files;
+      String api(String name) =>
+          files.entries.firstWhere((e) => e.key.contains(name)).value;
+      counts = api('counts_api');
+      notes = api('notes_api');
+    });
+
+    test('an inline scalar body is its Dart scalar', () {
+      final method = methodSource(counts, 'createCountVndCountJson');
+      expect(method, contains('int? body'));
+      expect(method, contains('jsonEncode(body)'));
+      expect(method, isNot(contains('toJson')));
+    });
+
+    test('a scalar component body is not serialized with toJson', () {
+      final method = methodSource(counts, 'createTotalVndTotalJson');
+      expect(method, contains('int body'));
+      expect(method, contains('jsonEncode(body)'));
+      expect(method, isNot(contains('toJson')));
+    });
+
+    test('a variant model never takes the name of a component', () {
+      final variant = methodSource(notes, 'createNoteForm2');
+      expect(variant, contains('CreateNoteForm2Request'));
+      final component =
+          files.entries
+              .firstWhere(
+                (e) => e.key.endsWith('create_note_form_request.dart'),
+              )
+              .value;
+      expect(component, contains('unrelated'));
+      expect(component, isNot(contains('title')));
+    });
+  });
+}
