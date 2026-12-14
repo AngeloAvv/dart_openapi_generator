@@ -92,7 +92,11 @@ final class OpenApiParser {
     }
 
     // A discriminated base extended through allOf is a union of its subtypes.
-    final promoted = promoteDiscriminatedBases(resolvedSchemas, schemas);
+    final promoted = promoteDiscriminatedBases(
+      resolvedSchemas,
+      schemas,
+      sourceMap,
+    );
     for (final MapEntry(key: name, value: schema) in promoted.entries) {
       // Operations resolve `$ref`s through the cache: they must get the
       // promoted base and the renamed subtypes too.

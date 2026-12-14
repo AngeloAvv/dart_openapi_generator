@@ -293,6 +293,7 @@ final client = MyApiClient(
 | `allOf` | Flat merge of all `object` members, recursively through members that are `allOf` themselves; a member that is not an object (e.g. a `oneOf`) is reported as a warning |
 | `discriminator` on an `allOf` base | The base becomes a sealed class over the subtypes extending it; `fromJson` dispatches on the discriminator (explicit `mapping` or schema names) |
 | `oneOf` with `discriminator` | Sealed class + switch expression dispatch; opt-in `Unknown<Name>` variant for values the client does not know |
+| `discriminator.defaultMapping` | A missing or unmapped discriminator value decodes into the default schema, for `oneOf` and `allOf` bases; it takes precedence over the `Unknown<Name>` variant |
 | `oneOf` without `discriminator` | Sealed class + `fromJson` that tries each variant, most specific first |
 | `anyOf` | Not supported; causes a build error |
 | `servers` | `servers[0]` with its variable defaults is the default base URL; every server is listed in `static const List<String> servers`, and a server with `variables` gets a `static String serverN({...})` builder (typed enum for variables with `enum`) |

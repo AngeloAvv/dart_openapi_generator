@@ -1,0 +1,103 @@
+# Feature: discriminator.defaultMapping (OpenAPI 3.2) on a oneOf (Shape) and on
+# an allOf base (Animal): a missing or unmapped discriminator value decodes into
+# the default schema instead of failing or becoming an Unknown variant.
+openapi: "3.2.0"
+info:
+  title: "Discriminator Default Mapping Fixture"
+  version: "1.0.0"
+servers:
+  - url: https://api.example.com
+paths:
+  /scene:
+    get:
+      operationId: getScene
+      tags: [Scene]
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Scene'
+components:
+  schemas:
+    Scene:
+      type: object
+      required: [shapes, animals]
+      properties:
+        shapes:
+          type: array
+          items:
+            $ref: '#/components/schemas/Shape'
+        animals:
+          type: array
+          items:
+            $ref: '#/components/schemas/Animal'
+    Shape:
+      oneOf:
+        - $ref: '#/components/schemas/Circle'
+        - $ref: '#/components/schemas/Square'
+        - $ref: '#/components/schemas/GenericShape'
+      discriminator:
+        propertyName: kind
+        mapping:
+          circle: '#/components/schemas/Circle'
+          square: '#/components/schemas/Square'
+        defaultMapping: '#/components/schemas/GenericShape'
+    Circle:
+      type: object
+      required: [kind, radius]
+      properties:
+        kind:
+          type: string
+        radius:
+          type: integer
+    Square:
+      type: object
+      required: [kind, side]
+      properties:
+        kind:
+          type: string
+        side:
+          type: integer
+    GenericShape:
+      type: object
+      properties:
+        kind:
+          type: string
+        label:
+          type: string
+    Animal:
+      type: object
+      properties:
+        kind:
+          type: string
+      discriminator:
+        propertyName: kind
+        mapping:
+          dog: '#/components/schemas/Dog'
+          cat: '#/components/schemas/Cat'
+        defaultMapping: '#/components/schemas/OtherAnimal'
+    Dog:
+      allOf:
+        - $ref: '#/components/schemas/Animal'
+        - type: object
+          required: [barks]
+          properties:
+            barks:
+              type: boolean
+    Cat:
+      allOf:
+        - $ref: '#/components/schemas/Animal'
+        - type: object
+          required: [lives]
+          properties:
+            lives:
+              type: integer
+    OtherAnimal:
+      allOf:
+        - $ref: '#/components/schemas/Animal'
+        - type: object
+          properties:
+            species:
+              type: string

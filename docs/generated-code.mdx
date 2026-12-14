@@ -477,6 +477,28 @@ The name is `Unknown` followed by the union's name, with a counter when a compon
 has it (`UnknownMarket2`). A missing or `null` discriminator is still an `ArgumentError`.
 The generated `model_class_modifier` applies to it like to any other model.
 
+### Default mapping
+
+OpenAPI 3.2's `discriminator.defaultMapping` names the schema to use when the discriminator
+value is missing or not listed in `mapping`. It works on a `oneOf` and on an `allOf` base:
+
+```yaml
+Shape:
+  oneOf:
+    - $ref: '#/components/schemas/Circle'
+    - $ref: '#/components/schemas/GenericShape'
+  discriminator:
+    propertyName: kind
+    mapping:
+      circle: '#/components/schemas/Circle'
+    defaultMapping: '#/components/schemas/GenericShape'
+```
+
+`Shape.fromJson` decodes any other value, and a payload without `kind` (or with `kind: null`), into
+`GenericShape`. The default takes precedence over [`unknown_discriminator: lenient`](/options-reference#unknown_discriminator-1):
+no `Unknown<Name>` variant is generated for that union. The default must be one of the variants of
+the `oneOf` (or a schema extending the `allOf` base), otherwise the build fails.
+
 ### Without a discriminator
 
 `fromJson` tries the variants and returns the first that decodes:

@@ -136,6 +136,9 @@ final class AllOfSchema extends SchemaObject {
 /// [variants] is the list of resolved variant schemas (after `$ref` resolution).
 /// [discriminatorPropertyName] is the value of `discriminator.propertyName`.
 /// [discriminatorMapping] is the optional `discriminator.mapping` object.
+/// [discriminatorDefaultMapping] is the spec name of the schema
+/// `discriminator.defaultMapping` names: the variant a missing or unmapped
+/// discriminator value decodes into.
 /// Discriminator validation happens at parse time in SchemaParser,
 /// not here.
 @immutable
@@ -143,6 +146,7 @@ final class OneOfSchema extends SchemaObject {
   final List<SchemaObject> variants;
   final String? discriminatorPropertyName;
   final Map<String, String>? discriminatorMapping;
+  final String? discriminatorDefaultMapping;
 
   const OneOfSchema({
     super.name,
@@ -151,6 +155,7 @@ final class OneOfSchema extends SchemaObject {
     required this.variants,
     this.discriminatorPropertyName,
     this.discriminatorMapping,
+    this.discriminatorDefaultMapping,
   });
 }
 
