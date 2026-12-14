@@ -364,7 +364,15 @@ final class SchemaParser {
 
       final rawDefault = discriminatorMap['defaultMapping'];
       if (rawDefault is String) {
-        discriminatorDefaultMapping = rawDefault.split('/').last;
+        // A reference names the schema it resolves to, which is how the
+        // variants are named: an alias takes the name of its target.
+        discriminatorDefaultMapping =
+            rawDefault.startsWith('#')
+                ? _refResolver
+                        .resolve(rawDefault, '$pointer/discriminator')
+                        .name ??
+                    rawDefault.split('/').last
+                : rawDefault.split('/').last;
         if (!variants.any((v) => v.name == discriminatorDefaultMapping)) {
           throw OpenApiParseException(
             '"discriminator.defaultMapping" names "$rawDefault", which is not '

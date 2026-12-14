@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:dart_openapi_generator/src/model/openapi_parse_exception.dart';
 import 'package:dart_openapi_generator/src/model/schema_object.dart';
 import 'package:dart_openapi_generator/src/parser/openapi_parser.dart';
 import 'package:dart_openapi_generator/src/parser/source_map.dart';
@@ -123,6 +124,103 @@ void main() {
         },
       };
       expect(() => _parse(spec), throwsA(anything));
+    });
+
+    Map<String, Object?> animalSpec(String defaultMapping) => {
+      'openapi': '3.2.0',
+      'info': {'title': 't', 'version': '1'},
+      'paths': <String, Object?>{},
+      'components': {
+        'schemas': {
+          'Animal': {
+            'type': 'object',
+            'properties': {
+              'kind': {'type': 'string'},
+            },
+            'discriminator': {
+              'propertyName': 'kind',
+              'defaultMapping': defaultMapping,
+            },
+          },
+          'Dog': {
+            'allOf': [
+              {r'$ref': '#/components/schemas/Animal'},
+              {
+                'type': 'object',
+                'properties': {
+                  'barks': {'type': 'boolean'},
+                },
+              },
+            ],
+          },
+          'Stray': {
+            'type': 'object',
+            'properties': {
+              'kind': {'type': 'string'},
+            },
+          },
+        },
+      },
+    };
+
+    test('an allOf default that is unresolved, unrelated or the base itself '
+        'is rejected', () {
+      for (final bad in [
+        '#/components/schemas/NoSuch',
+        '#/components/schemas/Stray',
+        '#/components/schemas/Animal',
+      ]) {
+        expect(
+          () => _parse(animalSpec(bad)),
+          throwsA(
+            isA<OpenApiParseException>().having(
+              (e) => e.jsonPointer,
+              'jsonPointer',
+              '#/components/schemas/Animal/discriminator/defaultMapping',
+            ),
+          ),
+          reason: bad,
+        );
+      }
+    });
+
+    test('a percent-encoded allOf default names its subtype', () {
+      final animal =
+          _parse(animalSpec('#/components/schemas/Do%67'))['Animal']
+              as OneOfSchema;
+      expect(animal.discriminatorDefaultMapping, 'Dog');
+    });
+
+    test('a oneOf default naming an alias of a variant is accepted', () {
+      final spec = {
+        'openapi': '3.2.0',
+        'info': {'title': 't', 'version': '1'},
+        'paths': <String, Object?>{},
+        'components': {
+          'schemas': {
+            'GenericShape': {
+              'type': 'object',
+              'properties': {
+                'k': {'type': 'string'},
+              },
+            },
+            'Alias': {r'$ref': '#/components/schemas/GenericShape'},
+            'U': {
+              'oneOf': [
+                {r'$ref': '#/components/schemas/Alias'},
+              ],
+              'discriminator': {
+                'propertyName': 'k',
+                'defaultMapping': '#/components/schemas/Alias',
+              },
+            },
+          },
+        },
+      };
+      expect(
+        (_parse(spec)['U'] as OneOfSchema).discriminatorDefaultMapping,
+        'GenericShape',
+      );
     });
   });
 }

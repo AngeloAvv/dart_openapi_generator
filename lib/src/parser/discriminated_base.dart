@@ -1,4 +1,7 @@
+import '../model/openapi_parse_exception.dart';
 import '../model/schema_object.dart';
+import 'ref_resolver.dart';
+import 'source_map.dart';
 
 /// Turns every component object schema that declares a `discriminator` and is
 /// extended through `allOf` into a [OneOfSchema] over its subtypes.
@@ -14,8 +17,9 @@ import '../model/schema_object.dart';
 /// `discriminator` is read from. A base nobody extends stays an object.
 Map<String, SchemaObject> promoteDiscriminatedBases(
   Map<String, SchemaObject> schemas,
-  Map<String, dynamic> rawSchemas,
-) {
+  Map<String, dynamic> rawSchemas, [
+  SourceMap? sourceMap,
+]) {
   final promoted = <String, SchemaObject>{};
   // A composition that wraps a single schema takes that schema's name (the
   // nullable `$ref` wrapper), so `Dog: {allOf: [{$ref: Animal}]}` is parsed as
@@ -41,12 +45,24 @@ Map<String, SchemaObject> promoteDiscriminatedBases(
           other,
     ]..sort();
 
-    // A default naming the base itself would decode through the base forever.
+    // A default has to be a schema extending the base: naming the base itself
+    // would decode through it forever.
     final rawDefault = discriminator['defaultMapping'];
-    final defaultName =
-        rawDefault is String && _specName(rawDefault) != name
-            ? _specName(rawDefault)
-            : null;
+    String? defaultName;
+    if (rawDefault is String) {
+      defaultName = _specName(rawDefault);
+      if (defaultName == name || !extending.contains(defaultName)) {
+        final pointer =
+            '/components/schemas/${_encode(name)}/discriminator/defaultMapping';
+        throw OpenApiParseException(
+          '"discriminator.defaultMapping" names "$rawDefault", which is not a '
+          'schema extending "$name" through allOf. Point it at a subtype or '
+          'remove it.',
+          jsonPointer: '#$pointer',
+          sourceSpan: sourceMap?.spanAt(pointer),
+        );
+      }
+    }
 
     // The mapped schemas decide when there is a mapping, otherwise every
     // schema extending the base is a variant named after itself.
@@ -57,7 +73,7 @@ Map<String, SchemaObject> promoteDiscriminatedBases(
         ...extending,
       // The default extends the base, so it is a variant even when the
       // mapping does not list it.
-      if (defaultName != null && extending.contains(defaultName)) defaultName,
+      if (defaultName != null) defaultName,
     ];
     final variants = <SchemaObject>[];
     final named = <String, SchemaObject>{};
@@ -123,4 +139,10 @@ Map<String, String>? _mapping(Object? raw, String base) {
   };
 }
 
-String _specName(String reference) => reference.split('/').last;
+/// The schema name a reference or bare name stands for, percent-decoded the
+/// way [RefResolver] decodes the references it resolves.
+String _specName(String reference) =>
+    RefResolver.canonical(reference).split('/').last;
+
+String _encode(String segment) =>
+    segment.replaceAll('~', '~0').replaceAll('/', '~1');
