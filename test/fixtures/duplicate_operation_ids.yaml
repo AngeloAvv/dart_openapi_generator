@@ -1,0 +1,62 @@
+openapi: 3.0.3
+info: {title: Duplicate operation ids, version: "1"}
+servers:
+  - url: https://api.example.com
+paths:
+  /a:
+    get:
+      operationId: getThing
+      tags: [a]
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  x: {type: string}
+  /b:
+    get:
+      operationId: getThing
+      tags: [b]
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  y: {type: integer}
+  /c:
+    get:
+      operationId: getThing
+      tags: [a]
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  z: {type: boolean}
+    post:
+      operationId: getThing
+      tags: [a]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                body: {type: string}
+      responses:
+        '204': {description: ok}
+  /unique:
+    get:
+      operationId: listThings
+      tags: [a]
+      responses:
+        '204': {description: ok}

@@ -31,7 +31,7 @@ void main() {
     expect(results['bodies'], ['x', 'y']);
     final service = files['services/files_api.dart']!;
     expect(methodSource(service, 'fetch'), contains('FetchResponse'));
-    expect(methodSource(service, 'fetch2'), contains('Fetch2response'));
+    expect(methodSource(service, 'fetch2'), contains('Fetch2Response'));
   });
 
   test('a tag starting with a digit gets a valid service class', () async {
