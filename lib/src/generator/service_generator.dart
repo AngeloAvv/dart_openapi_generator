@@ -1228,10 +1228,12 @@ final class ServiceGenerator {
   /// The data of a JSON body that is a single scalar (`type: integer`, a
   /// string, ...): it has no `toJson`, so it is encoded as a JSON value. A
   /// `DateTime` is sent as its ISO-8601 string.
-  Expression _scalarJsonBodyExpr(PrimitiveSchema schema, bool bodyRequired) {
+  Expression _scalarJsonBodyExpr(SchemaObject schema, bool bodyRequired) {
     final value =
         _paramBaseType(schema) == 'DateTime'
             ? 'body.toIso8601String()'
+            : schema is EnumSchema && schema.name != null
+            ? 'body.toJson()'
             : 'body';
     return CodeExpression(
       Code(
@@ -1430,7 +1432,7 @@ final class ServiceGenerator {
           );
         }
         final type = _resolveBodyType(op);
-        final isScalar = schema is PrimitiveSchema;
+        final isScalar = schema is PrimitiveSchema || schema is EnumSchema;
         return _BodyPlan(
           type: type,
           required: required,
@@ -1720,7 +1722,12 @@ final class ServiceGenerator {
     if (schema is PrimitiveSchema) return _paramBaseType(schema);
 
     if (schema is ArraySchema) {
-      final itemType = _itemType(schema.items, op);
+      // Scalar items are their Dart scalars; the other items are looked up.
+      final items = schema.items;
+      final itemType =
+          items is PrimitiveSchema
+              ? _paramBaseType(items)
+              : _itemType(items, op);
       return 'List<$itemType>';
     }
     if (schema.name != null) {

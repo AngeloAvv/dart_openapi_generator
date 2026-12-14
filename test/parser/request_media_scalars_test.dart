@@ -29,6 +29,18 @@ void main() {
       expect(method, isNot(contains('toJson')));
     });
 
+    test('an inline enum body is sent as a JSON string', () {
+      final method = methodSource(counts, 'createLevelVndLevelJson');
+      expect(method, contains('jsonEncode(body)'));
+      expect(method, isNot(contains('toJson')));
+    });
+
+    test('an array body of scalars is a list of that scalar', () {
+      final method = methodSource(counts, 'createIdsVndIdsJson');
+      expect(method, contains('List<int>? body'));
+      expect(method, isNot(contains('List<Map<String, dynamic>>')));
+    });
+
     test('a variant model never takes the name of a component', () {
       final variant = methodSource(notes, 'createNoteForm2');
       expect(variant, contains('CreateNoteForm2Request'));

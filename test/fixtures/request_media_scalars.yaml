@@ -42,6 +42,45 @@ paths:
       responses:
         '204':
           description: Created
+  /levels:
+    post:
+      operationId: createLevel
+      tags: [Counts]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                label:
+                  type: string
+          application/vnd.level+json:
+            schema:
+              type: string
+              enum: [low, high]
+      responses:
+        '204':
+          description: Created
+  /ids:
+    post:
+      operationId: createIds
+      tags: [Counts]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                label:
+                  type: string
+          application/vnd.ids+json:
+            schema:
+              type: array
+              items:
+                type: integer
+      responses:
+        '204':
+          description: Created
   /notes:
     post:
       operationId: createNote
