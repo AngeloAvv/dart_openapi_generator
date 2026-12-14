@@ -284,10 +284,10 @@ final class SchemaParser {
     // their own, but keep an `allOf` of only untyped members an object class
     // instead of an untyped alias.
     final rawType = raw['type'];
-    final effectiveType =
-        rawType is List
-            ? _normalizeTypeArray(rawType, raw, pointer).$1
-            : rawType;
+    final normalizedType =
+        rawType is List ? _normalizeTypeArray(rawType, raw, pointer) : null;
+    final effectiveType = normalizedType != null ? normalizedType.$1 : rawType;
+    final allOfNullable = raw['nullable'] == true || normalizedType?.$2 == true;
     final definesObject =
         effectiveType == 'object' ||
         raw.containsKey('additionalProperties') ||
@@ -365,14 +365,14 @@ final class SchemaParser {
         name: schemas.first.name,
         description: raw['description'] as String?,
         schemas: schemas,
-        isNullable: raw['nullable'] == true,
+        isNullable: allOfNullable,
       );
     }
     return AllOfSchema(
       name: name,
       description: raw['description'] as String?,
       schemas: schemas,
-      isNullable: raw['nullable'] == true,
+      isNullable: allOfNullable,
     );
   }
 

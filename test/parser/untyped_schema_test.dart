@@ -147,6 +147,7 @@ void main() {
         );
         expect(isUntypedSchema(schema), isFalse);
         expect((schema as AllOfSchema).schemas.single, isA<ObjectSchema>());
+        expect(schema.isNullable, type.contains('null'));
       });
     }
 
