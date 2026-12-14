@@ -247,12 +247,18 @@ final class OneOfPlan {
   /// generated wrapper and the service call sites widen to `Object?`.
   bool isPolymorphic(String wrapperSpecName) =>
       branchesOf(wrapperSpecName).any((b) => b is ValueBranch);
+
+  /// Whether [wrapperSpecName] has an untyped branch, which holds `null`.
+  bool admitsNull(String wrapperSpecName) => branchesOf(
+    wrapperSpecName,
+  ).any((b) => b is ValueBranch && isUntypedSchema(b.schema));
 }
 
 /// Whether [schema] can be declared as a Dart class that `implements` a sealed
 /// wrapper. Enums, arrays and primitives cannot, so they are held by value.
 bool _isClassShaped(SchemaObject schema) =>
-    schema is ObjectSchema || schema is AllOfSchema || schema is OneOfSchema;
+    !isUntypedSchema(schema) &&
+    (schema is ObjectSchema || schema is AllOfSchema || schema is OneOfSchema);
 
 /// Name fragment appended to the wrapper name for a value-held branch:
 /// `String`, `Int`, `Double`, `Bool`, `DateTime`, `<Item>List`, or the

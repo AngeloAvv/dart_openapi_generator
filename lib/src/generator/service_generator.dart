@@ -683,6 +683,7 @@ final class ServiceGenerator {
     final bool isVoid = returnType == 'Future<void>';
     final bool isList = returnType.startsWith('Future<List<');
     final bool isMap = returnType == 'Future<Map<String, dynamic>>';
+    final bool isAny = returnType == 'Future<Object?>';
     // For a list response the union class is the *item* type, so
     // `Future<List<X>>` has to be unwrapped twice before asking the layout —
     // otherwise a list of a polymorphic union is decoded as if every element
@@ -711,6 +712,7 @@ final class ServiceGenerator {
         isVoid: isVoid,
         isList: isList,
         isPolymorphic: isPolymorphic,
+        isAny: isAny,
         responseKind: responseKind,
         body: body,
       ),
@@ -723,6 +725,9 @@ final class ServiceGenerator {
         isUndecoded:
             responseKind == _ResponseKind.text ||
             responseKind == _ResponseKind.bytes,
+        isAny: isAny,
+        isNullDecoded:
+            !isList && innerType != null && _layout.unionAdmitsNull(innerType),
       ),
     ]);
   }
@@ -920,6 +925,9 @@ final class ServiceGenerator {
 
   ParameterValueKind _parameterKind(SchemaObject schema) {
     final effective = _effectiveSchema(schema);
+    if (isUntypedSchema(schema) || isUntypedSchema(effective)) {
+      return ParameterValueKind.primitive;
+    }
     return switch (effective) {
       ArraySchema() => ParameterValueKind.array,
       // A union with a non-object branch serializes to any JSON value
@@ -963,6 +971,7 @@ final class ServiceGenerator {
     required bool isVoid,
     required bool isList,
     required bool isPolymorphic,
+    required bool isAny,
     required _ResponseKind responseKind,
     required _BodyPlan body,
   }) {
@@ -989,6 +998,8 @@ final class ServiceGenerator {
             ? 'Uint8List'
             // A list of a polymorphic union is still a JSON list at the top
             // level; only its elements are untyped.
+            : isAny
+            ? 'Object?'
             : isList
             ? 'List<dynamic>'
             // A polymorphic oneOf may arrive as an object or as a list, so the
@@ -1051,8 +1062,14 @@ final class ServiceGenerator {
     required bool isMap,
     required bool isPolymorphic,
     required bool isUndecoded,
+    required bool isAny,
+    bool isNullDecoded = false,
   }) {
     if (isVoid) return const [];
+    // An untyped response is whatever the server sent, `null` included.
+    if (isAny) {
+      return [refer('response').property('data').returned.statement];
+    }
     if (isUndecoded) {
       return [
         declareFinal(
@@ -1089,6 +1106,17 @@ final class ServiceGenerator {
             ? 'Expected JSON map response body but received null.'
             : 'Expected JSON response body but received null.';
 
+    // A union with an untyped branch decodes a `null` body as that branch.
+    if (isNullDecoded) {
+      return [
+        refer(innerType!)
+            .property('fromJson')
+            .call([refer('response').property('data')])
+            .returned
+            .statement,
+      ];
+    }
+
     return [
       declareFinal('data').assign(refer('response').property('data')).statement,
       ifStatement(
@@ -1097,7 +1125,10 @@ final class ServiceGenerator {
           refer('StateError').call([literalString(errorMsg)]).thrown.statement,
         ]),
       ),
-      if (isList && innerType != null)
+      // Untyped items: whatever the server sent, `null` included.
+      if (isList && innerType == 'Object?')
+        refer('data').returned.statement
+      else if (isList && innerType != null)
         refer('data')
             .property('map')
             .call([
@@ -1170,9 +1201,17 @@ final class ServiceGenerator {
     );
   }
 
+  /// The data of an untyped JSON body. A `String` is a JSON string value, so
+  /// it is encoded (`"on"`, not `on`); bytes and streams, and a body left out,
+  /// are handed to Dio as they are.
+  Expression _untypedJsonBodyExpr() =>
+      CodeExpression(const Code('body is String ? jsonEncode(body) : body'));
+
   Expression _buildBodyExpr(String bodyType, bool bodyRequired) {
     final needsToJson =
-        bodyType != 'Map<String, dynamic>' && !bodyType.startsWith('List<');
+        bodyType != 'Map<String, dynamic>' &&
+        bodyType != 'Object' &&
+        !bodyType.startsWith('List<');
     if (!needsToJson) return refer('body');
     return bodyRequired
         ? refer('body').property('toJson').call([])
@@ -1272,6 +1311,7 @@ final class ServiceGenerator {
   }
 
   String _schemaToType(SchemaObject schema, OperationItem op) {
+    if (isUntypedSchema(schema)) return 'Object?';
     if (schema is ArraySchema) {
       final itemType = _itemType(schema.items, op);
       return 'List<$itemType>';
@@ -1295,6 +1335,7 @@ final class ServiceGenerator {
   }
 
   String _itemType(SchemaObject items, OperationItem op) {
+    if (isUntypedSchema(items)) return 'Object?';
     if (items.name != null) {
       try {
         return _registry.dartClassName(items.name!);
@@ -1357,12 +1398,20 @@ final class ServiceGenerator {
         return _BodyPlan(
           type: type,
           required: required,
-          isTyped: true,
-          data: _buildBodyExpr(type, required),
+          isTyped: !isUntypedSchema(schema),
+          data:
+              isUntypedSchema(schema)
+                  ? _untypedJsonBodyExpr()
+                  : _buildBodyExpr(type, required),
+          needsJsonEncode: isUntypedSchema(schema),
           // Dio sends a map as `application/json` by default; any other JSON
-          // media type has to be set explicitly.
+          // media type has to be set explicitly, and so does an untyped body,
+          // which may be a list or a scalar Dio would send as `toString()`,
+          // like a list of untyped items.
           contentType:
-              mediaType == 'application/json'
+              mediaType == 'application/json' &&
+                      !isUntypedSchema(schema) &&
+                      !(schema is ArraySchema && isUntypedSchema(schema.items))
                   ? null
                   : CodeExpression(Code(dartStringLiteral(mediaType))),
         );
@@ -1389,6 +1438,15 @@ final class ServiceGenerator {
         op,
         requestBody,
         'the "$mediaType" request body declares no schema',
+      );
+    }
+
+    // An untyped schema has no fields to encode: the value is sent as it is.
+    if (isUntypedSchema(schema) || isUntypedSchema(_formSchema(schema))) {
+      return _planUntypedBody(
+        op,
+        requestBody,
+        'the "$mediaType" request body schema is untyped',
       );
     }
 
@@ -1615,6 +1673,8 @@ final class ServiceGenerator {
   String _resolveBodyType(OperationItem op) {
     final schema = op.requestBody?.schema;
     if (schema == null) return 'Map<String, dynamic>';
+    // Untyped: nullable when optional, so the `?` is added by the caller.
+    if (isUntypedSchema(schema)) return 'Object';
 
     if (schema is ArraySchema) {
       final itemType = _itemType(schema.items, op);
@@ -1671,6 +1731,7 @@ final class ServiceGenerator {
       ArraySchema() =>
         'List<${_paramBaseType(schema.items)}'
             '${_isNullableItem(schema.items) ? '?' : ''}>',
+      AnySchema() => 'Object',
       ObjectSchema() when schema.name != null => _registry.dartClassName(
         schema.name!,
       ),
@@ -1700,7 +1761,9 @@ final class ServiceGenerator {
   /// Whether an array item admits `null`, directly or through the anonymous
   /// `allOf` wrapper of OpenAPI 3.0.
   bool _isNullableItem(SchemaObject items) =>
-      items.isNullable || _effectiveSchema(items).isNullable;
+      isUntypedSchema(items) ||
+      items.isNullable ||
+      _effectiveSchema(items).isNullable;
 
   /// Returns true when a query/header param needs `.toJson()` to serialize correctly.
   ///
@@ -1708,6 +1771,8 @@ final class ServiceGenerator {
   /// Primitives and anonymous schemas do not.
   bool _paramNeedsToJson(SchemaObject schema) {
     final effective = _effectiveSchema(schema);
+    // An untyped alias is an `Object?`, not a generated class.
+    if (isUntypedSchema(schema) || isUntypedSchema(effective)) return false;
     return switch (effective) {
       EnumSchema() when effective.name != null => true,
       ObjectSchema() when effective.name != null => true,

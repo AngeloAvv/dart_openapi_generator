@@ -3,7 +3,7 @@ import 'package:meta/meta.dart';
 /// Base sealed class for all OpenAPI schema representations.
 ///
 /// Public subtypes: [ObjectSchema], [EnumSchema], [PrimitiveSchema],
-/// [ArraySchema], [AllOfSchema], [OneOfSchema], [NullSchema].
+/// [ArraySchema], [AllOfSchema], [OneOfSchema], [NullSchema], [AnySchema].
 ///
 /// Private sentinel: [_CyclicRefSchema] — emitted by [RefResolver]
 /// when a `$ref` cycle is detected. Generators must check for this with
@@ -164,6 +164,14 @@ final class NullSchema extends SchemaObject {
   const NullSchema({super.name, super.description});
 }
 
+/// A schema that does not constrain the type of its value: `{}`, or one with
+/// only annotations (`title`, `description`) or `not`. It accepts any JSON
+/// value and is generated as `Object?`, passed through unchanged.
+@immutable
+final class AnySchema extends SchemaObject {
+  const AnySchema({super.name, super.description});
+}
+
 /// Sentinel subtype emitted by [RefResolver] when a `$ref` cycle is detected.
 ///
 /// Represents a forward reference to a schema that is still being resolved.
@@ -258,3 +266,29 @@ bool isBinarySchema(SchemaObject schema) => switch (schema) {
   ArraySchema(:final items) => items is PrimitiveSchema && items.isBinary,
   _ => false,
 };
+
+/// Whether [schema] is a `oneOf` with an untyped branch: that branch holds
+/// whatever value arrives, `null` included, so the union decodes `null` too.
+bool unionAdmitsNull(SchemaObject schema) =>
+    schema is OneOfSchema && schema.variants.any(isUntypedSchema);
+
+/// Whether [schema] accepts any JSON value: an [AnySchema], or an `allOf`
+/// wrapping only untyped schemas (`Alias: {allOf: [{$ref: Anything}]}`). Neither has a
+/// class: the value is passed through as an `Object?`.
+bool isUntypedSchema(SchemaObject schema) =>
+    _isUntypedSchema(schema, Map<SchemaObject, bool>.identity());
+
+// Memoized by identity: a shared member of several `allOf` is classified once.
+bool _isUntypedSchema(SchemaObject schema, Map<SchemaObject, bool> memo) {
+  final cached = memo[schema];
+  if (cached != null) return cached;
+  final result = switch (schema) {
+    AnySchema() => true,
+    AllOfSchema(:final schemas) =>
+      schemas.isNotEmpty &&
+          schemas.every((member) => _isUntypedSchema(member, memo)),
+    _ => false,
+  };
+  memo[schema] = result;
+  return result;
+}

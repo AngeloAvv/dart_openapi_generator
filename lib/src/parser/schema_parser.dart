@@ -189,6 +189,11 @@ final class SchemaParser {
       return _parseArray(raw, jsonPointer, name, isNullable);
     }
 
+    // 8a. nothing constrains the type → AnySchema (`Object?`)
+    if (effectiveType == null && !_hasStructure(raw)) {
+      return AnySchema(name: name, description: raw['description'] as String?);
+    }
+
     // 8. type: object OR properties present OR no type (implicit object) → ObjectSchema
     // IMPORTANT: type==null with no enum/array/oneOf/allOf = implicit object (Pitfall 6)
     if (effectiveType == 'object' ||
@@ -225,6 +230,26 @@ final class SchemaParser {
 
   // --- Private helpers ---
 
+  /// Keywords that say what a schema without `type` describes: an object, an
+  /// array, a constant. A schema with none of them accepts any value.
+  static const _structuralKeywords = {
+    'properties',
+    'additionalProperties',
+    'patternProperties',
+    'required',
+    'items',
+    'prefixItems',
+    'enum',
+    'const',
+    'oneOf',
+    'allOf',
+    'anyOf',
+    r'$ref',
+  };
+
+  bool _hasStructure(Map<String, dynamic> raw) =>
+      raw.keys.any(_structuralKeywords.contains);
+
   AllOfSchema _parseAllOf(
     Map<String, dynamic> raw,
     String pointer,
@@ -250,11 +275,25 @@ final class SchemaParser {
     // ignores siblings altogether.
     final siblingProperties = raw['properties'];
     final siblingRequired = raw['required'];
-    final hasSiblings =
-        name != null &&
-        ((siblingProperties is Map && siblingProperties.isNotEmpty) ||
-            (siblingRequired is List && siblingRequired.isNotEmpty) ||
-            raw['additionalProperties'] is Map);
+    final addsMembers =
+        (siblingProperties is Map && siblingProperties.isNotEmpty) ||
+        (siblingRequired is List && siblingRequired.isNotEmpty) ||
+        raw['additionalProperties'] is Map;
+    // Siblings that only declare the schema an object (`type: object`, a
+    // boolean `additionalProperties`, an empty `properties`) add no member of
+    // their own, but keep an `allOf` of only untyped members an object class
+    // instead of an untyped alias.
+    final rawType = raw['type'];
+    final normalizedType =
+        rawType is List ? _normalizeTypeArray(rawType, raw, pointer) : null;
+    final effectiveType = normalizedType != null ? normalizedType.$1 : rawType;
+    final allOfNullable = raw['nullable'] == true || normalizedType?.$2 == true;
+    final definesObject =
+        effectiveType == 'object' ||
+        raw.containsKey('additionalProperties') ||
+        raw.containsKey('properties') ||
+        raw.containsKey('required');
+    final hasSiblings = name != null && (addsMembers || definesObject);
     // The siblings are parsed before the members: they win a name conflict
     // when merged, so their inline enums must claim the hoisted names first.
     // Whether they apply depends on the members, so what they hoisted is taken
@@ -296,10 +335,19 @@ final class SchemaParser {
         ),
       );
     }
+    // An untyped member constrains nothing, so beside siblings it is dropped
+    // and the siblings stay the object; alone it keeps the alias untyped.
+    final untypedMembers = schemas.where(isUntypedSchema).toList();
     final composesObject = schemas.any(
-      (schema) => schema is ObjectSchema || schema is AllOfSchema,
+      (schema) =>
+          schema is ObjectSchema ||
+          (schema is AllOfSchema && !isUntypedSchema(schema)),
     );
-    if (sibling != null && composesObject) {
+    if (sibling != null &&
+        (addsMembers
+            ? composesObject || untypedMembers.isNotEmpty
+            : !composesObject && untypedMembers.isNotEmpty)) {
+      schemas.removeWhere(untypedMembers.contains);
       schemas.insert(0, sibling);
     } else if (sibling != null) {
       for (final key in siblingByKey) {
@@ -317,14 +365,14 @@ final class SchemaParser {
         name: schemas.first.name,
         description: raw['description'] as String?,
         schemas: schemas,
-        isNullable: raw['nullable'] == true,
+        isNullable: allOfNullable,
       );
     }
     return AllOfSchema(
       name: name,
       description: raw['description'] as String?,
       schemas: schemas,
-      isNullable: raw['nullable'] == true,
+      isNullable: allOfNullable,
     );
   }
 
@@ -500,6 +548,7 @@ final class SchemaParser {
         discriminatorMapping: schema.discriminatorMapping,
       ),
       NullSchema() => NullSchema(description: description),
+      AnySchema() => AnySchema(description: description),
       // Cyclic-ref sentinel: not constructible from here.
       _ => schema,
     };

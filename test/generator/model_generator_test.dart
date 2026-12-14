@@ -700,6 +700,52 @@ void main() {
         expect(src, contains("json['password'] == null ? null"));
       });
     }
+
+    test(
+      'a required untyped property needs its key, an optional one does not',
+      () {
+        const object = ObjectSchema(
+          name: 'Meta',
+          properties: [
+            SchemaProperty(
+              specName: 'info',
+              schema: AnySchema(),
+              isRequired: true,
+              isReadOnly: true,
+            ),
+            SchemaProperty(
+              specName: 'value',
+              schema: AnySchema(),
+              isRequired: true,
+            ),
+            SchemaProperty(
+              specName: 'secret',
+              schema: AnySchema(),
+              isRequired: true,
+              isWriteOnly: true,
+            ),
+            SchemaProperty(
+              specName: 'extra',
+              schema: AnySchema(),
+              isRequired: false,
+            ),
+          ],
+          required: ['info', 'value', 'secret'],
+        );
+        final src = _source(
+          _makeDoc(schemas: {'Meta': object}),
+          'models/meta.dart',
+        );
+        for (final key in ['info', 'value']) {
+          expect(src, contains("json.containsKey('$key')"));
+          expect(src, contains("(throw ArgumentError.notNull('Meta.$key'))"));
+        }
+        expect(src, isNot(contains("json.containsKey('secret')")));
+        expect(src, isNot(contains("json.containsKey('extra')")));
+        expect(src, contains("secret: json['secret'],"));
+        expect(src, contains("extra: json['extra'],"));
+      },
+    );
   });
 
   group('ModelGenerator — oneOf sealed class', () {

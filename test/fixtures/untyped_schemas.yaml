@@ -1,0 +1,233 @@
+openapi: 3.1.0
+info: {title: Untyped, version: "1"}
+servers:
+  - url: https://api.example.com
+paths:
+  /settings:
+    get:
+      operationId: getSetting
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Setting'}
+  /anything:
+    post:
+      operationId: echoAnything
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {}
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {title: Anything}
+  /things:
+    get:
+      operationId: listThings
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Anything'}
+  /flags:
+    post:
+      operationId: sendFlags
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items: {}
+      responses:
+        '204':
+          description: ok
+  /note:
+    post:
+      operationId: sendNote
+      requestBody:
+        content:
+          application/json:
+            schema: {}
+      responses:
+        '204':
+          description: ok
+  /choice:
+    get:
+      operationId: getChoice
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Choice'}
+  /lookup/{key}:
+    get:
+      operationId: lookup
+      parameters:
+        - name: key
+          in: path
+          required: true
+          schema: {$ref: '#/components/schemas/Alias'}
+        - name: filter
+          in: query
+          schema: {$ref: '#/components/schemas/Alias'}
+        - name: X-Trace
+          in: header
+          schema: {$ref: '#/components/schemas/Alias'}
+      responses:
+        '204':
+          description: ok
+  /form-alias:
+    post:
+      operationId: sendFormAlias
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: {$ref: '#/components/schemas/Alias'}
+      responses:
+        '204':
+          description: ok
+  /multipart-alias:
+    post:
+      operationId: sendMultipartAlias
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: {$ref: '#/components/schemas/Alias'}
+      responses:
+        '204':
+          description: ok
+  /multipart-upload:
+    post:
+      operationId: sendUpload
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: {$ref: '#/components/schemas/Upload'}
+      responses:
+        '204':
+          description: ok
+  /either:
+    get:
+      operationId: getEither
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Either'}
+  /tags:
+    get:
+      operationId: findTags
+      parameters:
+        - name: tags
+          in: query
+          schema:
+            type: array
+            items:
+              allOf:
+                - {}
+      responses:
+        '204':
+          description: ok
+components:
+  schemas:
+    Box:
+      allOf:
+        - {}
+      properties:
+        id: {type: integer}
+      required: [id]
+    Either:
+      oneOf:
+        - $ref: '#/components/schemas/Alias'
+        - type: string
+    Envelope:
+      type: object
+      required: [choice]
+      properties:
+        choice: {$ref: '#/components/schemas/Either'}
+        maybe: {$ref: '#/components/schemas/Either'}
+    Choice:
+      oneOf:
+        - $ref: '#/components/schemas/ChoiceA'
+        - $ref: '#/components/schemas/ChoiceB'
+    ChoiceA:
+      type: object
+      required: [metadata]
+      properties:
+        metadata: {readOnly: true}
+    ChoiceB:
+      type: object
+      required: [name]
+      properties:
+        name: {type: string}
+    Anything: {}
+    Alias:
+      allOf:
+        - $ref: '#/components/schemas/Anything'
+    Aliased:
+      type: object
+      required: [alias]
+      properties:
+        alias: {$ref: '#/components/schemas/Alias'}
+        aliases:
+          type: array
+          items: {$ref: '#/components/schemas/Alias'}
+    Credentials:
+      type: object
+      required: [secret]
+      properties:
+        secret: {writeOnly: true}
+        hint: {writeOnly: true}
+    Setting:
+      type: object
+      required: [value]
+      properties:
+        value: {}
+        meta: {title: Meta}
+        negated: {not: {type: string}}
+        described: {description: Any JSON value}
+        ref: {$ref: '#/components/schemas/Anything'}
+        list:
+          type: array
+          items: {}
+        attributes:
+          type: object
+          additionalProperties: {}
+    Upload:
+      type: object
+      properties:
+        meta: {$ref: '#/components/schemas/Alias'}
+    TwoUntyped:
+      allOf:
+        - {}
+        - {}
+    TypedBox:
+      type: object
+      allOf:
+        - {}
+    ClosedBox:
+      allOf:
+        - {}
+      additionalProperties: false
+    OpenBox:
+      allOf:
+        - {}
+      additionalProperties: true
+    EmptyBox:
+      allOf:
+        - {}
+      properties: {}
