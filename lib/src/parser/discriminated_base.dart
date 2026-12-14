@@ -62,6 +62,16 @@ Map<String, SchemaObject> promoteDiscriminatedBases(
           sourceSpan: sourceMap?.spanAt(pointer),
         );
       }
+      // An alias of a subtype is that subtype: it takes the subtype's name so
+      // the default and a mapping entry for the subtype share one variant.
+      final seen = <String>{defaultName};
+      var hop = rawSchemas[defaultName];
+      while (hop is Map && hop.length == 1 && hop[r'$ref'] is String) {
+        final next = _specName(hop[r'$ref'] as String);
+        if (!seen.add(next) || !extending.contains(next)) break;
+        defaultName = next;
+        hop = rawSchemas[next];
+      }
     }
 
     // The mapped schemas decide when there is a mapping, otherwise every

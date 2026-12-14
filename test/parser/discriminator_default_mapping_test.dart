@@ -191,6 +191,21 @@ void main() {
       expect(animal.discriminatorDefaultMapping, 'Dog');
     });
 
+    test('an allOf default naming an alias of a mapped subtype shares its '
+        'variant', () {
+      final spec = animalSpec('#/components/schemas/DogAlias');
+      final schemas = (spec['components'] as Map)['schemas'] as Map;
+      schemas['DogAlias'] = {r'$ref': '#/components/schemas/Dog'};
+      (schemas['Animal'] as Map)['discriminator'] = {
+        'propertyName': 'kind',
+        'mapping': {'dog': '#/components/schemas/Dog'},
+        'defaultMapping': '#/components/schemas/DogAlias',
+      };
+      final animal = _parse(spec)['Animal'] as OneOfSchema;
+      expect(animal.discriminatorDefaultMapping, 'Dog');
+      expect(animal.variants, hasLength(1));
+    });
+
     test('a oneOf default naming an alias of a variant is accepted', () {
       final spec = {
         'openapi': '3.2.0',
