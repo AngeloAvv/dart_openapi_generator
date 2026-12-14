@@ -66,7 +66,7 @@ Map<String, SchemaObject> promoteDiscriminatedBases(
       // the default and a mapping entry for the subtype share one variant.
       final seen = <String>{defaultName};
       var hop = rawSchemas[defaultName];
-      while (hop is Map && hop.length == 1 && hop[r'$ref'] is String) {
+      while (hop is Map && hop[r'$ref'] is String) {
         final next = _specName(hop[r'$ref'] as String);
         if (!seen.add(next) || !extending.contains(next)) break;
         defaultName = next;
