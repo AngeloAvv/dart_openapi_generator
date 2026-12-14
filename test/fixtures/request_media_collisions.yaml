@@ -115,9 +115,45 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Upload'
+  /docs:
+    post:
+      operationId: createDoc
+      tags: [Docs]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title:
+                  type: string
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Doc'
+      responses:
+        '204':
+          description: Created
+    get:
+      operationId: findDocs
+      tags: [Docs]
+      parameters:
+        - name: doc
+          in: query
+          schema:
+            $ref: '#/components/schemas/Doc'
+      responses:
+        '204':
+          description: Found
 components:
   schemas:
     Upload:
+      type: object
+      required: [file]
+      properties:
+        file:
+          type: string
+          format: binary
+    Doc:
       type: object
       required: [file]
       properties:

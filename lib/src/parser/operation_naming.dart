@@ -139,6 +139,9 @@ Map<String, List<String>> nonMultipartUses(
     for (final response in op.responses.values) {
       if (response.schema case final schema?) walk(schema);
     }
+    for (final parameter in op.parameters) {
+      walk(parameter.schema);
+    }
     for (final name in found) {
       uses.putIfAbsent(name, () => []).add(label);
     }

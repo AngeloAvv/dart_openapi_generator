@@ -59,5 +59,13 @@ void main() {
       );
       expect(methodSource(uploads, 'createUpload'), contains('Upload? body'));
     });
+
+    test('a file model used by a query parameter stays a plain model', () {
+      expect(model('doc.dart'), isNot(contains('MultipartFile')));
+      expect(
+        model('create_doc_multipart_request.dart'),
+        contains('MultipartFile'),
+      );
+    });
   });
 }

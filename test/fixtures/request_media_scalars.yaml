@@ -81,6 +81,50 @@ paths:
       responses:
         '204':
           description: Created
+  /stamps:
+    post:
+      operationId: createStamps
+      tags: [Counts]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                label:
+                  type: string
+          application/vnd.stamps+json:
+            schema:
+              type: array
+              items:
+                type: string
+                format: date-time
+                nullable: true
+      responses:
+        '204':
+          description: Created
+  /grid:
+    post:
+      operationId: createGrid
+      tags: [Counts]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                label:
+                  type: string
+          application/vnd.grid+json:
+            schema:
+              type: array
+              items:
+                type: array
+                items:
+                  type: integer
+      responses:
+        '204':
+          description: Created
   /notes:
     post:
       operationId: createNote

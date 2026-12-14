@@ -1442,6 +1442,17 @@ final class ServiceGenerator {
                   ? _untypedJsonBodyExpr()
                   : isScalar
                   ? _scalarJsonBodyExpr(schema, required)
+                  : _hasDateTimeItems(schema)
+                  ? CodeExpression(
+                    Code(
+                      _dateTimeArrayExpr(
+                        schema as ArraySchema,
+                        'body',
+                        !required,
+                        0,
+                      ),
+                    ),
+                  )
                   : _buildBodyExpr(type, required),
           needsJsonEncode: isUntypedSchema(schema) || isScalar,
           // Dio sends a map as `application/json` by default; any other JSON
@@ -1452,6 +1463,7 @@ final class ServiceGenerator {
               mediaType == 'application/json' &&
                       !isUntypedSchema(schema) &&
                       !isScalar &&
+                      !_isPlainValueArray(schema) &&
                       !(schema is ArraySchema && isUntypedSchema(schema.items))
                   ? null
                   : CodeExpression(Code(dartStringLiteral(mediaType))),
@@ -1711,6 +1723,62 @@ final class ServiceGenerator {
   // Request body type resolution
   // ---------------------------------------------------------------------------
 
+  /// The Dart type of an item of an array body: scalars, nested arrays and
+  /// unnamed enums are their wire types, the other items are looked up. An
+  /// item that admits `null` is nullable.
+  String _bodyItemType(SchemaObject items, OperationItem op) {
+    final String type;
+    if (items is PrimitiveSchema) {
+      type = _paramBaseType(items);
+    } else if (items is ArraySchema && items.name == null) {
+      type = 'List<${_bodyItemType(items.items, op)}>';
+    } else if (items is EnumSchema && items.name == null) {
+      type = switch (items.enumType) {
+        'integer' => 'int',
+        'number' => 'double',
+        'boolean' => 'bool',
+        _ => 'String',
+      };
+    } else {
+      type = _itemType(items, op);
+    }
+    return _isNullableItem(items) && !type.endsWith('?') ? '$type?' : type;
+  }
+
+  /// Whether a JSON array body holds `DateTime`s, directly or nested.
+  bool _hasDateTimeItems(SchemaObject schema) =>
+      schema is ArraySchema &&
+      (schema.items is PrimitiveSchema
+          ? _paramBaseType(schema.items) == 'DateTime'
+          : _hasDateTimeItems(schema.items));
+
+  /// Whether a JSON array body needs an explicit content type: Dio only
+  /// infers JSON for maps and lists of maps.
+  bool _isPlainValueArray(SchemaObject schema) =>
+      schema is ArraySchema &&
+      !isUntypedSchema(schema.items) &&
+      (schema.items is PrimitiveSchema ||
+          schema.items is EnumSchema ||
+          schema.items is ArraySchema);
+
+  /// The data of a JSON array body that holds `DateTime`s: each one is sent
+  /// as its ISO-8601 string.
+  String _dateTimeArrayExpr(
+    ArraySchema schema,
+    String value,
+    bool nullable,
+    int depth,
+  ) {
+    final item = 'e$depth';
+    final dot = nullable ? '?.' : '.';
+    final items = schema.items;
+    final inner =
+        items is ArraySchema
+            ? _dateTimeArrayExpr(items, item, _isNullableItem(items), depth + 1)
+            : '$item${_isNullableItem(items) ? '?.' : '.'}toIso8601String()';
+    return '$value${dot}map(($item) => $inner).toList()';
+  }
+
   String _resolveBodyType(OperationItem op) {
     final schema = op.requestBody?.schema;
     if (schema == null) return 'Map<String, dynamic>';
@@ -1723,12 +1791,7 @@ final class ServiceGenerator {
 
     if (schema is ArraySchema) {
       // Scalar items are their Dart scalars; the other items are looked up.
-      final items = schema.items;
-      final itemType =
-          items is PrimitiveSchema
-              ? _paramBaseType(items)
-              : _itemType(items, op);
-      return 'List<$itemType>';
+      return 'List<${_bodyItemType(schema.items, op)}>';
     }
     if (schema.name != null) {
       try {

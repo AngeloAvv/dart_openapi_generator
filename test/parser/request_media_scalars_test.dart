@@ -41,6 +41,22 @@ void main() {
       expect(method, isNot(contains('List<Map<String, dynamic>>')));
     });
 
+    test('an array body of scalars is sent with its JSON content type', () {
+      final method = methodSource(counts, 'createIdsVndIdsJson');
+      expect(method, contains('application/vnd.ids+json'));
+    });
+
+    test('a nullable date-time item is sent as an ISO-8601 string', () {
+      final method = methodSource(counts, 'createStampsVndStampsJson');
+      expect(method, contains('List<DateTime?>? body'));
+      expect(method, contains('toIso8601String()'));
+    });
+
+    test('a nested array body is a list of lists of its scalar', () {
+      final method = methodSource(counts, 'createGridVndGridJson');
+      expect(method, contains('List<List<int>>? body'));
+    });
+
     test('a variant model never takes the name of a component', () {
       final variant = methodSource(notes, 'createNoteForm2');
       expect(variant, contains('CreateNoteForm2Request'));
