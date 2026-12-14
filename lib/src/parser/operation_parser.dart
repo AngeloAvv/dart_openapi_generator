@@ -20,6 +20,9 @@ const _kStandardMethods = {
   'trace',
 };
 
+/// Methods whose request body is never sent: they get no alternative bodies.
+const _kBodylessMethods = {'get', 'head', 'options'};
+
 /// PathItem metadata keys that are not operations.
 const _kPathItemMetadataKeys = {
   'summary',
@@ -60,14 +63,26 @@ final class OperationParser {
   ///
   /// Errors are left to [parseOperations], which reports them.
   Set<String> inlineModelNames(Map<String, dynamic> paths) {
+    final (:primary, :variants) = _scanInlineNames(paths);
+    return {...primary, ...variants};
+  }
+
+  /// The inline model names of [paths], split into those of the primary
+  /// request bodies and responses, and those of the request bodies of the
+  /// further media types, which are numbered around the first ones.
+  ({Set<String> primary, Set<String> variants}) _scanInlineNames(
+    Map<String, dynamic> paths,
+  ) {
     final names = <String>{};
+    final variantNames = <String>{};
     final baseNames = <String>{};
+    final pending = <(String, Map)>[];
 
     // Whether the media type of [content] that would be typed carries an
     // inline schema (anything but a `$ref`).
-    bool isInline(Object? content) {
+    bool isInline(Object? content, [String? mediaType]) {
       if (content is! Map) return false;
-      final mediaType = selectMediaType(content.keys.map((k) => k.toString()));
+      mediaType ??= selectMediaType(content.keys.map((k) => k.toString()));
       final media = mediaType == null ? null : content[mediaType];
       final schema = media is Map ? media['schema'] : null;
       return schema is Map && schema.isNotEmpty && schema[r'$ref'] == null;
@@ -98,6 +113,10 @@ final class OperationParser {
               'request body',
             );
             if (isInline(resolved['content'])) names.add('${base}Request');
+            if (!_kBodylessMethods.contains(method) &&
+                resolved['content'] is Map) {
+              pending.add((base, resolved['content'] as Map));
+            }
           }
           if (op['responses'] case final Map responses) {
             for (final MapEntry(:key, :value) in responses.entries) {
@@ -114,10 +133,60 @@ final class OperationParser {
           }
         }
       });
+      // The further media types come after every primary name, in the order
+      // the operations are parsed: the same suffixes are handed out there.
+      final taken = {...names};
+      for (final (base, content) in pending) {
+        final mediaTypes = content.keys.map((k) => k.toString()).toList();
+        final suffixes = _allocateSuffixes(
+          base,
+          requestMediaTypeSuffixes(mediaTypes, selectMediaType(mediaTypes)),
+          taken,
+        );
+        for (final MapEntry(:key, :value) in suffixes.entries) {
+          // A multipart body gets a model of its own even when it is a `$ref`.
+          if (_isTypedMediaType(key) &&
+              (isInline(content, key) ||
+                  classifyMediaType(key) == MediaTypeKind.multipart)) {
+            variantNames.add('$base${value}Request');
+          }
+        }
+      }
     } on OpenApiParseException {
       // Reported by parseOperations.
     }
-    return names;
+    return (primary: names, variants: variantNames);
+  }
+
+  /// Whether the generator types the schema of [mediaType].
+  bool _isTypedMediaType(String mediaType) => switch (classifyMediaType(
+    mediaType,
+  )) {
+    MediaTypeKind.json ||
+    MediaTypeKind.formUrlEncoded ||
+    MediaTypeKind.multipart => true,
+    _ => false,
+  };
+
+  /// [suffixes] with the ones whose `<base><suffix>Request` model name is in
+  /// [taken] numbered (`Form` → `Form_2_`); the names given out are added to
+  /// [taken].
+  Map<String, String> _allocateSuffixes(
+    String base,
+    Map<String, String> suffixes,
+    Set<String> taken,
+  ) {
+    final result = <String, String>{};
+    for (final MapEntry(:key, :value) in suffixes.entries) {
+      var suffix = value;
+      var n = 1;
+      while (!taken.add('$base${suffix}Request')) {
+        n++;
+        suffix = '${value}_${n}_';
+      }
+      result[key] = suffix;
+    }
+    return result;
   }
 
   /// Parses [paths] map (raw `paths:` object) into [OperationItem] list.
@@ -132,6 +201,10 @@ final class OperationParser {
     // Base names handed out so far: two operations that convert to the same
     // one would share their inline schema names.
     final baseNames = <String>{};
+    // Model names of the primary bodies and responses of every operation,
+    // and then of the further media types as they are handed out: a model of
+    // one request body never takes the name of another.
+    final modelNames = {..._scanInlineNames(paths).primary};
 
     paths.forEach((pathKey, pathItemRaw) {
       if (pathItemRaw is! Map) return;
@@ -192,6 +265,7 @@ final class OperationParser {
             pathServers,
             documentSecurity,
             baseNames,
+            modelNames,
           ),
         );
       }
@@ -230,6 +304,7 @@ final class OperationParser {
     List<ServerObject> pathServers,
     List<SecurityRequirement> documentSecurity,
     Set<String> baseNames,
+    Set<String> modelNames,
   ) {
     final operationId = op['operationId'] as String?;
     final naturalBase = operationBaseName(operationId, method, path);
@@ -259,7 +334,13 @@ final class OperationParser {
         '$pointer/requestBody',
         'request body',
       );
-      requestBody = _parseRequestBody(body, bodyPointer, '${baseName}Request');
+      requestBody = _parseRequestBody(
+        body,
+        bodyPointer,
+        '${baseName}Request',
+        withAlternatives: !_kBodylessMethods.contains(method),
+        modelNames: modelNames,
+      );
     }
 
     // Responses
@@ -478,12 +559,22 @@ final class OperationParser {
   RequestBodyObject _parseRequestBody(
     Map<String, dynamic> raw,
     String pointer,
-    String owner,
-  ) {
+    String owner, {
+    required bool withAlternatives,
+    required Set<String> modelNames,
+  }) {
     final content = raw['content'] as Map? ?? const {};
     final mediaTypes = content.keys.map((k) => k.toString()).toList();
     final primary = selectMediaType(mediaTypes);
-    final suffixes = requestMediaTypeSuffixes(mediaTypes, primary);
+    final base = owner.substring(0, owner.length - 'Request'.length);
+    final suffixes =
+        withAlternatives
+            ? _allocateSuffixes(
+              base,
+              requestMediaTypeSuffixes(mediaTypes, primary),
+              modelNames,
+            )
+            : const <String, String>{};
 
     RequestBodyObject parseOne(String? mediaType, String suffix) {
       final mediaTypeObject = content[mediaType] as Map?;
@@ -508,8 +599,7 @@ final class OperationParser {
                   mediaType!,
                   pointer,
                   // `<Base>Request` → `<Base><Suffix>Request`.
-                  '${owner.substring(0, owner.length - 'Request'.length)}'
-                  '${suffix}Request',
+                  '$base${suffix}Request',
                 )
                 : null,
         encoding: _parseEncoding(mediaTypeObject?['encoding']),

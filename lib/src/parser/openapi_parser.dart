@@ -108,10 +108,12 @@ final class OpenApiParser {
 
     // --- (4) Parse operations ---
     final pathsRaw = rawMap['paths'] as Map? ?? {};
-    final operations = operationParser.parseOperations(
-      Map<String, dynamic>.from(pathsRaw),
-      specVersion,
-      documentSecurity: parseSecurity(rawMap['security']) ?? const [],
+    final operations = withOwnMultipartModels(
+      operationParser.parseOperations(
+        Map<String, dynamic>.from(pathsRaw),
+        specVersion,
+        documentSecurity: parseSecurity(rawMap['security']) ?? const [],
+      ),
     );
 
     // Register inline (non-$ref) request/response body schemas so

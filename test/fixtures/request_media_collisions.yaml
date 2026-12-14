@@ -1,0 +1,126 @@
+openapi: 3.0.3
+info:
+  title: Request media collisions
+  version: 1.0.0
+servers:
+  - url: https://api.example.com
+paths:
+  /notes:
+    post:
+      operationId: createNote
+      tags: [Notes]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                text:
+                  type: string
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties:
+                title:
+                  type: string
+      responses:
+        '204':
+          description: Created
+    get:
+      operationId: listNotes
+      tags: [Notes]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                filter:
+                  type: string
+          application/x-www-form-urlencoded:
+            schema:
+              anyOf:
+                - type: string
+                - type: integer
+      responses:
+        '204':
+          description: Listed
+  /notes/form:
+    post:
+      operationId: createNoteForm
+      tags: [Other]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                body:
+                  type: string
+      responses:
+        '204':
+          description: Created
+  /items:
+    post:
+      operationId: createItem
+      tags: [Items]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+      responses:
+        '204':
+          description: Created
+  /items/multipart:
+    post:
+      operationId: createItemMultipart
+      tags: [Items]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                other:
+                  type: string
+      responses:
+        '204':
+          description: Created
+  /uploads:
+    post:
+      operationId: createUpload
+      tags: [Uploads]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Upload'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Upload'
+      responses:
+        '200':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Upload'
+components:
+  schemas:
+    Upload:
+      type: object
+      required: [file]
+      properties:
+        file:
+          type: string
+          format: binary

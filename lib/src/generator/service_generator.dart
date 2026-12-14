@@ -2037,21 +2037,28 @@ final class ServiceGenerator {
   _allocateMethodNames(List<OperationItem> ops) {
     final bases = <String>[];
     final keys = <Object>[];
-    for (final op in ops) {
-      bases.add(
-        toMemberIdentifier(
-          '${_methodBaseName(op)}${op.requestBody?.suffix ?? ''}',
-        ),
-      );
-      keys.add(op);
-    }
-    final seen = <String>{};
-    for (final op in ops) {
-      for (final verb in op.additionalMethods) {
-        final key = '${op.path}::$verb';
-        if (!seen.add(key)) continue;
-        bases.add(toMemberIdentifier('$verb${_pathToMethodSuffix(op.path)}'));
-        keys.add(key);
+    // The operations come first, then the additional-method stubs, and the
+    // methods of the further media types last: those are numbered around the
+    // names the spec's own operations have.
+    for (final variants in [false, true]) {
+      for (final op in ops) {
+        if ((op.requestBody?.suffix.isNotEmpty ?? false) != variants) continue;
+        bases.add(
+          toMemberIdentifier(
+            '${_methodBaseName(op)}${op.requestBody?.suffix ?? ''}',
+          ),
+        );
+        keys.add(op);
+      }
+      if (variants) break;
+      final seen = <String>{};
+      for (final op in ops) {
+        for (final verb in op.additionalMethods) {
+          final key = '${op.path}::$verb';
+          if (!seen.add(key)) continue;
+          bases.add(toMemberIdentifier('$verb${_pathToMethodSuffix(op.path)}'));
+          keys.add(key);
+        }
       }
     }
     final names = allocateUniqueNames(bases, reserved: _reservedFunctionNames);

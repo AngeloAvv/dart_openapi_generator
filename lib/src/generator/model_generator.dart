@@ -156,7 +156,7 @@ final class ModelGenerator {
       for (final name in multipartBodies)
         if (hasFiles(document.schemas[name])) name,
     };
-    final uses = nonMultipartUses(document, withFiles);
+    final uses = nonMultipartUses(document.operations, withFiles);
     for (final name in uses.keys.toList()..sort()) {
       onWarning?.call(
         'Model "$name" is sent as a multipart/form-data body, so its binary '
