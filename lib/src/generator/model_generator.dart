@@ -145,16 +145,21 @@ final class ModelGenerator {
     SpecDocument document,
     Set<String> multipartBodies,
   ) {
-    bool hasFiles(SchemaObject? schema) => switch (schema) {
-      ObjectSchema(:final properties) => properties.any(
-        (p) => isBinarySchema(p.schema),
-      ),
-      AllOfSchema(:final schemas) => schemas.any(hasFiles),
-      _ => false,
-    };
+    bool hasFiles(SchemaObject? schema, Set<SchemaObject> visited) {
+      if (schema == null || !visited.add(schema)) return false;
+      return switch (schema) {
+        ObjectSchema(:final properties) => properties.any(
+          (p) => isBinarySchema(p.schema),
+        ),
+        AllOfSchema(:final schemas) => schemas.any((s) => hasFiles(s, visited)),
+        _ => false,
+      };
+    }
+
     final withFiles = {
       for (final name in multipartBodies)
-        if (hasFiles(document.schemas[name])) name,
+        if (hasFiles(document.schemas[name], Set<SchemaObject>.identity()))
+          name,
     };
     final uses = nonMultipartUses(document.operations, withFiles);
     for (final name in uses.keys.toList()..sort()) {

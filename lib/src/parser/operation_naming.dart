@@ -164,18 +164,22 @@ Map<String, List<String>> nonMultipartUses(
 /// The body gets a copy of the schema named after it (`<Base><Suffix>Request`)
 /// and the component keeps its plain types.
 List<OperationItem> withOwnMultipartModels(List<OperationItem> operations) {
-  bool hasFiles(SchemaObject schema) => switch (schema) {
-    ObjectSchema(:final properties) => properties.any(
-      (p) => isBinarySchema(p.schema),
-    ),
-    AllOfSchema(:final schemas) => schemas.any(hasFiles),
-    _ => false,
-  };
+  bool hasFiles(SchemaObject schema, Set<SchemaObject> visited) {
+    if (!visited.add(schema)) return false;
+    return switch (schema) {
+      ObjectSchema(:final properties) => properties.any(
+        (p) => isBinarySchema(p.schema),
+      ),
+      AllOfSchema(:final schemas) => schemas.any((s) => hasFiles(s, visited)),
+      _ => false,
+    };
+  }
+
   bool isFileModel(RequestBodyObject body) =>
       body.kind == MediaTypeKind.multipart &&
       body.schema != null &&
       body.schema!.name != null &&
-      hasFiles(body.schema!);
+      hasFiles(body.schema!, Set<SchemaObject>.identity());
 
   final candidates = <String>{
     for (final op in operations)
