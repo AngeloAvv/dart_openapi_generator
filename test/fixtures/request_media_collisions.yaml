@@ -144,8 +144,51 @@ paths:
       responses:
         '204':
           description: Found
+  /packs:
+    post:
+      operationId: createPack
+      tags: [Packs]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title:
+                  type: string
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Pack'
+      responses:
+        '204':
+          description: Created
+    get:
+      operationId: findPacks
+      tags: [Packs]
+      parameters:
+        - name: filter
+          in: query
+          schema:
+            nullable: true
+            allOf:
+              - $ref: '#/components/schemas/Filter'
+      responses:
+        '204':
+          description: Found
 components:
   schemas:
+    Filter:
+      type: object
+      properties:
+        pack:
+          $ref: '#/components/schemas/Pack'
+    Pack:
+      type: object
+      required: [file]
+      properties:
+        file:
+          type: string
+          format: binary
     Upload:
       type: object
       required: [file]

@@ -93,12 +93,16 @@ Map<String, List<String>> nonMultipartUses(
     final label = op.operationId ?? '${op.method.toUpperCase()} ${op.path}';
     final found = <String>{};
     final visited = <String>{};
+    final visitedInstances = Set<SchemaObject>.identity();
     void walk(SchemaObject schema) {
       final name = schema.name;
       if (name != null) {
         if (names.contains(name)) found.add(name);
-        if (!visited.add(name)) return;
+        // A wrapper (`allOf: [$ref]`) shares the name of the object it
+        // references: only objects are deduplicated by name.
+        if (schema is ObjectSchema && !visited.add(name)) return;
       }
+      if (!visitedInstances.add(schema)) return;
       switch (schema) {
         case ObjectSchema(:final properties, :final additionalProperties):
           for (final property in properties) {

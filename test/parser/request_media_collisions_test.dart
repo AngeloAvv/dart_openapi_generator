@@ -67,5 +67,13 @@ void main() {
         contains('MultipartFile'),
       );
     });
+
+    test('a file model nested in a wrapped query parameter stays plain', () {
+      expect(model('pack.dart'), isNot(contains('MultipartFile')));
+      expect(
+        model('create_pack_multipart_request.dart'),
+        contains('MultipartFile'),
+      );
+    });
   });
 }
