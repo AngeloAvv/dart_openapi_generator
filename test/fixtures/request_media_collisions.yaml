@@ -175,8 +175,50 @@ paths:
       responses:
         '204':
           description: Found
+  /attachments:
+    post:
+      operationId: createAttachment
+      tags: [Attachments]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title:
+                  type: string
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Attachment'
+      responses:
+        '204':
+          description: Created
+  /bundles:
+    post:
+      operationId: createBundle
+      tags: [Bundles]
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              allOf:
+                - allOf:
+                    - type: object
+                      properties:
+                        meta:
+                          $ref: '#/components/schemas/Attachment'
+      responses:
+        '204':
+          description: Created
 components:
   schemas:
+    Attachment:
+      type: object
+      required: [file]
+      properties:
+        file:
+          type: string
+          format: binary
     Filter:
       type: object
       properties:

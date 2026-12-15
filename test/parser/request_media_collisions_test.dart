@@ -75,5 +75,16 @@ void main() {
         contains('MultipartFile'),
       );
     });
+
+    test(
+      'a file model nested in allOf parts of a multipart body stays plain',
+      () {
+        expect(model('attachment.dart'), isNot(contains('MultipartFile')));
+        expect(
+          model('create_attachment_multipart_request.dart'),
+          contains('MultipartFile'),
+        );
+      },
+    );
   });
 }

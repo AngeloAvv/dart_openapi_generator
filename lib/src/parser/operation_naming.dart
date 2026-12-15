@@ -123,19 +123,19 @@ Map<String, List<String>> nonMultipartUses(
     if (body != null) {
       if (op.requestBody!.kind == MediaTypeKind.multipart) {
         // The body itself is the multipart use; what it nests is not.
-        switch (body) {
-          case ObjectSchema(:final properties):
-            for (final property in properties) {
-              walk(property.schema);
-            }
-          case AllOfSchema(:final schemas):
-            for (final member in schemas.whereType<ObjectSchema>()) {
-              for (final property in member.properties) {
+        void parts(SchemaObject schema) {
+          switch (schema) {
+            case ObjectSchema(:final properties):
+              for (final property in properties) {
                 walk(property.schema);
               }
-            }
-          default:
+            case AllOfSchema(:final schemas):
+              schemas.forEach(parts);
+            default:
+          }
         }
+
+        parts(body);
       } else {
         walk(body);
       }
