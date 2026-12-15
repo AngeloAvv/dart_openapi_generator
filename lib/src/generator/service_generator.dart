@@ -263,8 +263,9 @@ final class ServiceGenerator {
       // Parameter imports (enum/object/allOf types used in path/query/header params)
       for (final param in op.parameters.map(_supportedContent)) {
         _addParamSchemaImport(param.schema, importSet);
-        // Header values stay Strings (see the header parameters).
-        if (param.location != 'header') {
+        // Header values stay Strings (see the header parameters), unless
+        // they are typed JSON.
+        if (param.location != 'header' || _isJsonParam(param)) {
           _addStrongImport(param.schema, importSet);
         }
       }
@@ -991,23 +992,44 @@ final class ServiceGenerator {
   Expression _arrayItemsExpr(Expression dart, SchemaObject schema) {
     final effective = _effectiveSchema(schema);
     if (effective is! ArraySchema) return dart;
-    final String? convert;
-    final dot = _isNullableItem(effective.items) ? '?.' : '.';
-    if (_strongText(
-          effective.items,
-          'e${_isNullableItem(effective.items) ? '?' : ''}',
-        )
-        case final text?) {
-      convert = text;
-    } else if (_paramIsDateTime(effective.items)) {
-      convert = 'e${dot}toIso8601String()';
-    } else if (_paramNeedsToJson(effective.items)) {
-      convert = 'e${dot}toJson()';
-    } else {
-      convert = null;
-    }
+    final convert = _wireConvert(
+      effective.items,
+      'e',
+      _isNullableItem(effective.items),
+      1,
+    );
     if (convert == null) return dart;
     return CodeExpression(Code('${_emit(dart)}.map((e) => $convert).toList()'));
+  }
+
+  /// The expression turning the item [value] of [schema] into its wire value,
+  /// or null when it is sent as it is. Nested arrays are converted down to
+  /// their items; [depth] names the variable of each level.
+  String? _wireConvert(
+    SchemaObject schema,
+    String value,
+    bool nullable,
+    int depth,
+  ) {
+    final effective = _effectiveSchema(schema);
+    final dot = nullable ? '?.' : '.';
+    if (effective is ArraySchema) {
+      final inner = 'e$depth';
+      final convert = _wireConvert(
+        effective.items,
+        inner,
+        _isNullableItem(effective.items),
+        depth + 1,
+      );
+      if (convert == null) return null;
+      return '$value${dot}map(($inner) => $convert).toList()';
+    }
+    if (_strongText(schema, '$value${nullable ? '?' : ''}') case final text?) {
+      return text;
+    }
+    if (_paramIsDateTime(schema)) return '$value${dot}toIso8601String()';
+    if (_paramNeedsToJson(schema)) return '$value${dot}toJson()';
+    return null;
   }
 
   ParameterValueKind _parameterKind(SchemaObject schema) {
@@ -1365,11 +1387,59 @@ final class ServiceGenerator {
   /// The value of the JSON `content` parameter [p], as encoded JSON text.
   Expression _jsonParamExpr(ParameterObject p, _ParameterNames names) {
     final dart = refer(names[p]!);
+    if (_hasJsonNumberDecimal(p.schema)) {
+      // `jsonEncode` cannot write a Decimal as a JSON number without rounding
+      // it, so the text is built around the digits of its `toString()`.
+      final isArray = _effectiveSchema(p.schema) is ArraySchema;
+      return CodeExpression(
+        Code(_jsonText(p.schema, names[p]!, !p.required && !isArray, 1)),
+      );
+    }
     final value =
         _effectiveSchema(p.schema) is ArraySchema
             ? _arrayItemsExpr(dart, p.schema)
             : _qpValueExpr(p, names);
     return refer('jsonEncode').call([value]);
+  }
+
+  /// Whether [schema] is a `type: number` Decimal, or an array of them.
+  bool _hasJsonNumberDecimal(SchemaObject schema) => switch (_effectiveSchema(
+    schema,
+  )) {
+    ArraySchema(:final items) => _hasJsonNumberDecimal(items),
+    PrimitiveSchema(:final primitiveType, :final format) =>
+      primitiveType == 'number' &&
+          format == 'decimal' &&
+          _scalars.isStrong(primitiveType, format),
+    _ => false,
+  };
+
+  /// The expression writing [value], of [schema], as JSON text, with every
+  /// `type: number` Decimal as a JSON number.
+  String _jsonText(
+    SchemaObject schema,
+    String value,
+    bool nullable,
+    int depth,
+  ) {
+    final effective = _effectiveSchema(schema);
+    final String text;
+    if (!_hasJsonNumberDecimal(schema)) {
+      final convert = _wireConvert(schema, value, false, depth);
+      text = 'jsonEncode(${convert ?? value})';
+    } else if (effective is ArraySchema) {
+      final inner = 'e$depth';
+      final item = _jsonText(
+        effective.items,
+        inner,
+        _isNullableItem(effective.items),
+        depth + 1,
+      );
+      text = "'[' + $value.map(($inner) => $item).join(',') + ']'";
+    } else {
+      text = '$value.toString()';
+    }
+    return nullable ? "($value == null ? 'null' : $text)" : text;
   }
 
   Expression _headerValueExpr(ParameterObject p, _ParameterNames names) =>

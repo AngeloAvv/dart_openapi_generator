@@ -1,0 +1,53 @@
+openapi: 3.0.3
+info:
+  title: Content parameter scalars
+  version: "1"
+servers:
+  - url: https://api.example.com
+paths:
+  /rich:
+    get:
+      operationId: rich
+      tags: [rich]
+      parameters:
+        - name: matrix
+          in: query
+          required: true
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: array
+                  items:
+                    type: string
+                    format: date-time
+        - name: amount
+          in: query
+          required: true
+          content:
+            application/json:
+              schema:
+                type: number
+                format: decimal
+        - name: amounts
+          in: query
+          required: true
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: number
+                  format: decimal
+        - name: X-Request
+          in: header
+          required: true
+          content:
+            application/json:
+              schema:
+                type: string
+                format: uuid
+      responses:
+        '204':
+          description: ok
