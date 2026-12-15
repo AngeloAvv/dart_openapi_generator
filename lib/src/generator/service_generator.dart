@@ -133,8 +133,9 @@ final class ServiceGenerator {
     List<String> non200Primary,
     List<String> untypedPrimary,
   ) {
-    final bodyPlans = {for (final op in ops) op: _planBody(op)};
-    final imports = _collectImports(ops, bodyPlans);
+    final methodOps = [for (final op in ops) ..._methodVariants(op)];
+    final bodyPlans = {for (final op in methodOps) op: _planBody(op)};
+    final imports = _collectImports(methodOps, bodyPlans);
     final dartImports = {
       if (bodyPlans.values.any((p) => p.needsJsonEncode)) 'dart:convert',
       if (ops.any((op) => _responseKind(op) == _ResponseKind.bytes))
@@ -142,9 +143,9 @@ final class ServiceGenerator {
     };
 
     // Sort ops alphabetically by derived method name
-    final methodNames = _allocateMethodNames(ops);
+    final methodNames = _allocateMethodNames(methodOps);
     final sortedOps =
-        ops.toList()..sort(
+        methodOps.toList()..sort(
           (a, b) =>
               methodNames.operations[a]!.compareTo(methodNames.operations[b]!),
         );
@@ -195,7 +196,12 @@ final class ServiceGenerator {
 
             // Emit additionalMethod stubs after all standard methods
             c.methods.addAll(
-              _buildAdditionalMethods(sortedOps, methodNames.additional),
+              _buildAdditionalMethods(
+                sortedOps
+                    .where((op) => op.requestBody?.suffix.isEmpty ?? true)
+                    .toList(),
+                methodNames.additional,
+              ),
             );
           }),
         );
@@ -321,7 +327,10 @@ final class ServiceGenerator {
     } else {
       // Inline schema: look up computed name
       final base = _methodBaseName(op);
-      specName = isRequest ? '${base}Request' : '${base}Response';
+      specName =
+          isRequest
+              ? '$base${op.requestBody?.suffix ?? ''}Request'
+              : '${base}Response';
     }
 
     final import = _modelImport(specName);
@@ -392,6 +401,13 @@ final class ServiceGenerator {
           op.operationId ??
           '${op.method.toUpperCase()} ${op.path}';
       m.docs.addAll(_docLines(docTitle));
+      if (op.requestBody case RequestBodyObject(
+        :final suffix,
+        :final mediaType?,
+      ) when suffix.isNotEmpty) {
+        m.docs.add('///');
+        m.docs.addAll(_docLines('Sends the request body as `$mediaType`.'));
+      }
       if (op.description != null && op.description != op.summary) {
         m.docs.add('///');
         m.docs.addAll(_docLines(op.description!));
@@ -1209,6 +1225,25 @@ final class ServiceGenerator {
   Expression _untypedJsonBodyExpr() =>
       CodeExpression(const Code('body is String ? jsonEncode(body) : body'));
 
+  /// The data of a JSON body that is a single scalar (`type: integer`, a
+  /// string, ...): it has no `toJson`, so it is encoded as a JSON value. A
+  /// `DateTime` is sent as its ISO-8601 string.
+  Expression _scalarJsonBodyExpr(SchemaObject schema, bool bodyRequired) {
+    final value =
+        _paramBaseType(schema) == 'DateTime'
+            ? 'body.toIso8601String()'
+            : schema is EnumSchema && schema.name != null
+            ? 'body.toJson()'
+            : 'body';
+    return CodeExpression(
+      Code(
+        bodyRequired
+            ? 'jsonEncode($value)'
+            : 'body == null ? null : jsonEncode($value)',
+      ),
+    );
+  }
+
   Expression _buildBodyExpr(String bodyType, bool bodyRequired) {
     final needsToJson =
         bodyType != 'Map<String, dynamic>' &&
@@ -1397,6 +1432,7 @@ final class ServiceGenerator {
           );
         }
         final type = _resolveBodyType(op);
+        final isScalar = schema is PrimitiveSchema || schema is EnumSchema;
         return _BodyPlan(
           type: type,
           required: required,
@@ -1404,8 +1440,21 @@ final class ServiceGenerator {
           data:
               isUntypedSchema(schema)
                   ? _untypedJsonBodyExpr()
+                  : isScalar
+                  ? _scalarJsonBodyExpr(schema, required)
+                  : _hasDateTimeItems(schema)
+                  ? CodeExpression(
+                    Code(
+                      _dateTimeArrayExpr(
+                        schema as ArraySchema,
+                        'body',
+                        !required,
+                        0,
+                      ),
+                    ),
+                  )
                   : _buildBodyExpr(type, required),
-          needsJsonEncode: isUntypedSchema(schema),
+          needsJsonEncode: isUntypedSchema(schema) || isScalar,
           // Dio sends a map as `application/json` by default; any other JSON
           // media type has to be set explicitly, and so does an untyped body,
           // which may be a list or a scalar Dio would send as `toString()`,
@@ -1413,6 +1462,8 @@ final class ServiceGenerator {
           contentType:
               mediaType == 'application/json' &&
                       !isUntypedSchema(schema) &&
+                      !isScalar &&
+                      !_isPlainValueArray(schema) &&
                       !(schema is ArraySchema && isUntypedSchema(schema.items))
                   ? null
                   : CodeExpression(Code(dartStringLiteral(mediaType))),
@@ -1672,15 +1723,75 @@ final class ServiceGenerator {
   // Request body type resolution
   // ---------------------------------------------------------------------------
 
+  /// The Dart type of an item of an array body: scalars, nested arrays and
+  /// unnamed enums are their wire types, the other items are looked up. An
+  /// item that admits `null` is nullable.
+  String _bodyItemType(SchemaObject items, OperationItem op) {
+    final String type;
+    if (items is PrimitiveSchema) {
+      type = _paramBaseType(items);
+    } else if (items is ArraySchema && items.name == null) {
+      type = 'List<${_bodyItemType(items.items, op)}>';
+    } else if (items is EnumSchema && items.name == null) {
+      type = switch (items.enumType) {
+        'integer' => 'int',
+        'number' => 'double',
+        'boolean' => 'bool',
+        _ => 'String',
+      };
+    } else {
+      type = _itemType(items, op);
+    }
+    return _isNullableItem(items) && !type.endsWith('?') ? '$type?' : type;
+  }
+
+  /// Whether a JSON array body holds `DateTime`s, directly or nested.
+  bool _hasDateTimeItems(SchemaObject schema) =>
+      schema is ArraySchema &&
+      (schema.items is PrimitiveSchema
+          ? _paramBaseType(schema.items) == 'DateTime'
+          : _hasDateTimeItems(schema.items));
+
+  /// Whether a JSON array body needs an explicit content type: Dio only
+  /// infers JSON for maps and lists of maps.
+  bool _isPlainValueArray(SchemaObject schema) =>
+      schema is ArraySchema &&
+      !isUntypedSchema(schema.items) &&
+      (schema.items is PrimitiveSchema ||
+          schema.items is EnumSchema ||
+          schema.items is ArraySchema);
+
+  /// The data of a JSON array body that holds `DateTime`s: each one is sent
+  /// as its ISO-8601 string.
+  String _dateTimeArrayExpr(
+    ArraySchema schema,
+    String value,
+    bool nullable,
+    int depth,
+  ) {
+    final item = 'e$depth';
+    final dot = nullable ? '?.' : '.';
+    final items = schema.items;
+    final inner =
+        items is ArraySchema
+            ? _dateTimeArrayExpr(items, item, _isNullableItem(items), depth + 1)
+            : '$item${_isNullableItem(items) ? '?.' : '.'}toIso8601String()';
+    return '$value${dot}map(($item) => $inner).toList()';
+  }
+
   String _resolveBodyType(OperationItem op) {
     final schema = op.requestBody?.schema;
     if (schema == null) return 'Map<String, dynamic>';
     // Untyped: nullable when optional, so the `?` is added by the caller.
     if (isUntypedSchema(schema)) return 'Object';
 
+    // A scalar body is its Dart scalar, even when it is a named component
+    // (that one is only a typedef).
+    if (schema is PrimitiveSchema) return _paramBaseType(schema);
+
     if (schema is ArraySchema) {
-      final itemType = _itemType(schema.items, op);
-      return 'List<$itemType>';
+      // Scalar items are their Dart scalars; the other items are looked up.
+      return 'List<${_bodyItemType(schema.items, op)}>';
     }
     if (schema.name != null) {
       try {
@@ -1691,7 +1802,7 @@ final class ServiceGenerator {
     }
     // Inline request body schema
     final base = _methodBaseName(op);
-    final computedName = '${base}Request';
+    final computedName = '$base${op.requestBody?.suffix ?? ''}Request';
     try {
       return _registry.dartClassName(computedName);
     } on StateError {
@@ -2021,17 +2132,28 @@ final class ServiceGenerator {
   _allocateMethodNames(List<OperationItem> ops) {
     final bases = <String>[];
     final keys = <Object>[];
-    for (final op in ops) {
-      bases.add(toMemberIdentifier(_methodBaseName(op)));
-      keys.add(op);
-    }
-    final seen = <String>{};
-    for (final op in ops) {
-      for (final verb in op.additionalMethods) {
-        final key = '${op.path}::$verb';
-        if (!seen.add(key)) continue;
-        bases.add(toMemberIdentifier('$verb${_pathToMethodSuffix(op.path)}'));
-        keys.add(key);
+    // The operations come first, then the additional-method stubs, and the
+    // methods of the further media types last: those are numbered around the
+    // names the spec's own operations have.
+    for (final variants in [false, true]) {
+      for (final op in ops) {
+        if ((op.requestBody?.suffix.isNotEmpty ?? false) != variants) continue;
+        bases.add(
+          toMemberIdentifier(
+            '${_methodBaseName(op)}${op.requestBody?.suffix ?? ''}',
+          ),
+        );
+        keys.add(op);
+      }
+      if (variants) break;
+      final seen = <String>{};
+      for (final op in ops) {
+        for (final verb in op.additionalMethods) {
+          final key = '${op.path}::$verb';
+          if (!seen.add(key)) continue;
+          bases.add(toMemberIdentifier('$verb${_pathToMethodSuffix(op.path)}'));
+          keys.add(key);
+        }
       }
     }
     final names = allocateUniqueNames(bases, reserved: _reservedFunctionNames);
@@ -2073,9 +2195,22 @@ final class ServiceGenerator {
     }
   }
 
+  /// [op], then one copy per further media type of its request body (see
+  /// [OperationItem.requestVariants]). A GET-like operation never sends its
+  /// body, so it has no variants.
+  List<OperationItem> _methodVariants(OperationItem op) =>
+      _getLikeMethods.contains(op.method.toLowerCase())
+          ? [op]
+          : op.requestVariants;
+
   /// How build warnings name [op].
-  String _opLabel(OperationItem op) =>
-      op.operationId ?? '${op.method} ${op.path}';
+  String _opLabel(OperationItem op) {
+    final label = op.operationId ?? '${op.method} ${op.path}';
+    final body = op.requestBody;
+    return body != null && body.suffix.isNotEmpty
+        ? '$label (${body.mediaType})'
+        : label;
+  }
 
   /// Turns free-form spec [text] into dartdoc lines: every line of [text]
   /// gets the `///` prefix, so a description with line breaks cannot leave

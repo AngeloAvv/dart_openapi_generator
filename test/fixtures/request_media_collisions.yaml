@@ -1,0 +1,380 @@
+openapi: 3.0.3
+info:
+  title: Request media collisions
+  version: 1.0.0
+servers:
+  - url: https://api.example.com
+paths:
+  /notes:
+    post:
+      operationId: createNote
+      tags: [Notes]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                text:
+                  type: string
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties:
+                title:
+                  type: string
+      responses:
+        '204':
+          description: Created
+    get:
+      operationId: listNotes
+      tags: [Notes]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                filter:
+                  type: string
+          application/x-www-form-urlencoded:
+            schema:
+              anyOf:
+                - type: string
+                - type: integer
+      responses:
+        '204':
+          description: Listed
+  /notes/form:
+    post:
+      operationId: createNoteForm
+      tags: [Other]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                body:
+                  type: string
+      responses:
+        '204':
+          description: Created
+  /items:
+    post:
+      operationId: createItem
+      tags: [Items]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+      responses:
+        '204':
+          description: Created
+  /items/multipart:
+    post:
+      operationId: createItemMultipart
+      tags: [Items]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                other:
+                  type: string
+      responses:
+        '204':
+          description: Created
+  /uploads:
+    post:
+      operationId: createUpload
+      tags: [Uploads]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Upload'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Upload'
+      responses:
+        '200':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Upload'
+  /docs:
+    post:
+      operationId: createDoc
+      tags: [Docs]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title:
+                  type: string
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Doc'
+      responses:
+        '204':
+          description: Created
+    get:
+      operationId: findDocs
+      tags: [Docs]
+      parameters:
+        - name: doc
+          in: query
+          schema:
+            $ref: '#/components/schemas/Doc'
+      responses:
+        '204':
+          description: Found
+  /packs:
+    post:
+      operationId: createPack
+      tags: [Packs]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title:
+                  type: string
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Pack'
+      responses:
+        '204':
+          description: Created
+    get:
+      operationId: findPacks
+      tags: [Packs]
+      parameters:
+        - name: filter
+          in: query
+          schema:
+            nullable: true
+            allOf:
+              - $ref: '#/components/schemas/Filter'
+      responses:
+        '204':
+          description: Found
+  /attachments:
+    post:
+      operationId: createAttachment
+      tags: [Attachments]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title:
+                  type: string
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Attachment'
+      responses:
+        '204':
+          description: Created
+  /bundles:
+    post:
+      operationId: createBundle
+      tags: [Bundles]
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              allOf:
+                - allOf:
+                    - type: object
+                      properties:
+                        meta:
+                          $ref: '#/components/schemas/Attachment'
+      responses:
+        '204':
+          description: Created
+  /chains:
+    post:
+      operationId: createChain
+      tags: [Chains]
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Chain0'
+      responses:
+        '204':
+          description: Created
+components:
+  schemas:
+    Attachment:
+      type: object
+      required: [file]
+      properties:
+        file:
+          type: string
+          format: binary
+    Filter:
+      type: object
+      properties:
+        pack:
+          $ref: '#/components/schemas/Pack'
+    Pack:
+      type: object
+      required: [file]
+      properties:
+        file:
+          type: string
+          format: binary
+    Upload:
+      type: object
+      required: [file]
+      properties:
+        file:
+          type: string
+          format: binary
+    Doc:
+      type: object
+      required: [file]
+      properties:
+        file:
+          type: string
+          format: binary
+    Chain0:
+      allOf:
+        - $ref: '#/components/schemas/Chain1'
+        - $ref: '#/components/schemas/Chain1'
+    Chain1:
+      allOf:
+        - $ref: '#/components/schemas/Chain2'
+        - $ref: '#/components/schemas/Chain2'
+    Chain2:
+      allOf:
+        - $ref: '#/components/schemas/Chain3'
+        - $ref: '#/components/schemas/Chain3'
+    Chain3:
+      allOf:
+        - $ref: '#/components/schemas/Chain4'
+        - $ref: '#/components/schemas/Chain4'
+    Chain4:
+      allOf:
+        - $ref: '#/components/schemas/Chain5'
+        - $ref: '#/components/schemas/Chain5'
+    Chain5:
+      allOf:
+        - $ref: '#/components/schemas/Chain6'
+        - $ref: '#/components/schemas/Chain6'
+    Chain6:
+      allOf:
+        - $ref: '#/components/schemas/Chain7'
+        - $ref: '#/components/schemas/Chain7'
+    Chain7:
+      allOf:
+        - $ref: '#/components/schemas/Chain8'
+        - $ref: '#/components/schemas/Chain8'
+    Chain8:
+      allOf:
+        - $ref: '#/components/schemas/Chain9'
+        - $ref: '#/components/schemas/Chain9'
+    Chain9:
+      allOf:
+        - $ref: '#/components/schemas/Chain10'
+        - $ref: '#/components/schemas/Chain10'
+    Chain10:
+      allOf:
+        - $ref: '#/components/schemas/Chain11'
+        - $ref: '#/components/schemas/Chain11'
+    Chain11:
+      allOf:
+        - $ref: '#/components/schemas/Chain12'
+        - $ref: '#/components/schemas/Chain12'
+    Chain12:
+      allOf:
+        - $ref: '#/components/schemas/Chain13'
+        - $ref: '#/components/schemas/Chain13'
+    Chain13:
+      allOf:
+        - $ref: '#/components/schemas/Chain14'
+        - $ref: '#/components/schemas/Chain14'
+    Chain14:
+      allOf:
+        - $ref: '#/components/schemas/Chain15'
+        - $ref: '#/components/schemas/Chain15'
+    Chain15:
+      allOf:
+        - $ref: '#/components/schemas/Chain16'
+        - $ref: '#/components/schemas/Chain16'
+    Chain16:
+      allOf:
+        - $ref: '#/components/schemas/Chain17'
+        - $ref: '#/components/schemas/Chain17'
+    Chain17:
+      allOf:
+        - $ref: '#/components/schemas/Chain18'
+        - $ref: '#/components/schemas/Chain18'
+    Chain18:
+      allOf:
+        - $ref: '#/components/schemas/Chain19'
+        - $ref: '#/components/schemas/Chain19'
+    Chain19:
+      allOf:
+        - $ref: '#/components/schemas/Chain20'
+        - $ref: '#/components/schemas/Chain20'
+    Chain20:
+      allOf:
+        - $ref: '#/components/schemas/Chain21'
+        - $ref: '#/components/schemas/Chain21'
+    Chain21:
+      allOf:
+        - $ref: '#/components/schemas/Chain22'
+        - $ref: '#/components/schemas/Chain22'
+    Chain22:
+      allOf:
+        - $ref: '#/components/schemas/Chain23'
+        - $ref: '#/components/schemas/Chain23'
+    Chain23:
+      allOf:
+        - $ref: '#/components/schemas/Chain24'
+        - $ref: '#/components/schemas/Chain24'
+    Chain24:
+      allOf:
+        - $ref: '#/components/schemas/Chain25'
+        - $ref: '#/components/schemas/Chain25'
+    Chain25:
+      allOf:
+        - $ref: '#/components/schemas/Chain26'
+        - $ref: '#/components/schemas/Chain26'
+    Chain26:
+      allOf:
+        - $ref: '#/components/schemas/Chain27'
+        - $ref: '#/components/schemas/Chain27'
+    Chain27:
+      allOf:
+        - $ref: '#/components/schemas/Chain28'
+        - $ref: '#/components/schemas/Chain28'
+    Chain28:
+      allOf:
+        - $ref: '#/components/schemas/Chain29'
+        - $ref: '#/components/schemas/Chain29'
+    Chain29:
+      type: object
+      properties:
+        name:
+          type: string

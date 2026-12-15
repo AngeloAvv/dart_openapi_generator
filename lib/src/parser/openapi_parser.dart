@@ -58,6 +58,7 @@ final class OpenApiParser {
       sourceMap,
       schemaParser,
       refResolver,
+      componentNames: componentNames,
     );
     // The models of inline operation bodies are named after their operation:
     // no `$ref` pointer target may take such a name first.
@@ -108,10 +109,12 @@ final class OpenApiParser {
 
     // --- (4) Parse operations ---
     final pathsRaw = rawMap['paths'] as Map? ?? {};
-    final operations = operationParser.parseOperations(
-      Map<String, dynamic>.from(pathsRaw),
-      specVersion,
-      documentSecurity: parseSecurity(rawMap['security']) ?? const [],
+    final operations = withOwnMultipartModels(
+      operationParser.parseOperations(
+        Map<String, dynamic>.from(pathsRaw),
+        specVersion,
+        documentSecurity: parseSecurity(rawMap['security']) ?? const [],
+      ),
     );
 
     // Register inline (non-$ref) request/response body schemas so
@@ -125,9 +128,14 @@ final class OpenApiParser {
 
     for (final op in operations) {
       final base = op.baseName;
-      final requestSchema = op.requestBody?.schema;
-      if (requestSchema != null && _isNameableInlineSchema(requestSchema)) {
-        registerInlineBodySchema('${base}Request', requestSchema);
+      for (final variant in op.requestVariants) {
+        final requestSchema = variant.requestBody?.schema;
+        if (requestSchema != null && _isNameableInlineSchema(requestSchema)) {
+          registerInlineBodySchema(
+            '$base${variant.requestBody!.suffix}Request',
+            requestSchema,
+          );
+        }
       }
       for (final response in op.responses.values) {
         final responseSchema = response.schema;

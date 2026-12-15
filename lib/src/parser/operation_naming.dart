@@ -60,7 +60,7 @@ String? requestBodySchemaName(OperationItem op) {
       schema is OneOfSchema ||
       schema is AllOfSchema;
   if (!nameable) return null;
-  return '${op.baseName}Request';
+  return '${op.baseName}${op.requestBody!.suffix}Request';
 }
 
 /// Spec names of the models sent as a `multipart/form-data` body by at least
@@ -71,9 +71,10 @@ String? requestBodySchemaName(OperationItem op) {
 /// file, so models never used that way keep the plain `String` they always
 /// had.
 Set<String> multipartBodySchemaNames(SpecDocument document) => {
-  for (final op in document.operations)
-    if (op.requestBody?.kind == MediaTypeKind.multipart)
-      if (requestBodySchemaName(op) case final name?) name,
+  for (final operation in document.operations)
+    for (final op in operation.requestVariants)
+      if (op.requestBody?.kind == MediaTypeKind.multipart)
+        if (requestBodySchemaName(op) case final name?) name,
 };
 
 /// The operations of [document] that use one of [names] other than as a
@@ -84,20 +85,24 @@ Set<String> multipartBodySchemaNames(SpecDocument document) => {
 /// A model sent as a multipart body has `MultipartFile` fields, which no JSON
 /// payload can carry: every use listed here breaks at runtime.
 Map<String, List<String>> nonMultipartUses(
-  SpecDocument document,
+  Iterable<OperationItem> operations,
   Set<String> names,
 ) {
   final uses = <String, List<String>>{};
-  for (final op in document.operations) {
+  for (final op in operations.expand((o) => o.requestVariants)) {
     final label = op.operationId ?? '${op.method.toUpperCase()} ${op.path}';
     final found = <String>{};
     final visited = <String>{};
+    final visitedInstances = Set<SchemaObject>.identity();
     void walk(SchemaObject schema) {
       final name = schema.name;
       if (name != null) {
         if (names.contains(name)) found.add(name);
-        if (!visited.add(name)) return;
+        // A wrapper (`allOf: [$ref]`) shares the name of the object it
+        // references: only objects are deduplicated by name.
+        if (schema is ObjectSchema && !visited.add(name)) return;
       }
+      if (!visitedInstances.add(schema)) return;
       switch (schema) {
         case ObjectSchema(:final properties, :final additionalProperties):
           for (final property in properties) {
@@ -118,19 +123,21 @@ Map<String, List<String>> nonMultipartUses(
     if (body != null) {
       if (op.requestBody!.kind == MediaTypeKind.multipart) {
         // The body itself is the multipart use; what it nests is not.
-        switch (body) {
-          case ObjectSchema(:final properties):
-            for (final property in properties) {
-              walk(property.schema);
-            }
-          case AllOfSchema(:final schemas):
-            for (final member in schemas.whereType<ObjectSchema>()) {
-              for (final property in member.properties) {
+        final partsVisited = Set<SchemaObject>.identity();
+        void parts(SchemaObject schema) {
+          if (!partsVisited.add(schema)) return;
+          switch (schema) {
+            case ObjectSchema(:final properties):
+              for (final property in properties) {
                 walk(property.schema);
               }
-            }
-          default:
+            case AllOfSchema(:final schemas):
+              schemas.forEach(parts);
+            default:
+          }
         }
+
+        parts(body);
       } else {
         walk(body);
       }
@@ -138,9 +145,98 @@ Map<String, List<String>> nonMultipartUses(
     for (final response in op.responses.values) {
       if (response.schema case final schema?) walk(schema);
     }
+    for (final parameter in op.parameters) {
+      walk(parameter.schema);
+    }
     for (final name in found) {
       uses.putIfAbsent(name, () => []).add(label);
     }
   }
   return uses;
+}
+
+/// [operations] where a `multipart/form-data` body of a further media type
+/// that is typed with a shared model of files gets a model of its own.
+///
+/// Binary properties of a multipart body are `MultipartFile`s: a component
+/// schema that is also used in a JSON body or response (see
+/// [nonMultipartUses]) would turn them into fields no JSON payload can carry.
+/// The body gets a copy of the schema named after it (`<Base><Suffix>Request`)
+/// and the component keeps its plain types.
+List<OperationItem> withOwnMultipartModels(List<OperationItem> operations) {
+  bool hasFiles(SchemaObject schema, Set<SchemaObject> visited) {
+    if (!visited.add(schema)) return false;
+    return switch (schema) {
+      ObjectSchema(:final properties) => properties.any(
+        (p) => isBinarySchema(p.schema),
+      ),
+      AllOfSchema(:final schemas) => schemas.any((s) => hasFiles(s, visited)),
+      _ => false,
+    };
+  }
+
+  bool isFileModel(RequestBodyObject body) =>
+      body.kind == MediaTypeKind.multipart &&
+      body.schema != null &&
+      body.schema!.name != null &&
+      hasFiles(body.schema!, Set<SchemaObject>.identity());
+
+  final candidates = <String>{
+    for (final op in operations)
+      for (final alternative in op.requestBody?.alternatives ?? const [])
+        if (isFileModel(alternative)) alternative.schema!.name!,
+  };
+  if (candidates.isEmpty) return operations;
+  final shared = nonMultipartUses(operations, candidates).keys.toSet();
+  if (shared.isEmpty) return operations;
+
+  SchemaObject unnamed(SchemaObject schema) => switch (schema) {
+    ObjectSchema() => ObjectSchema(
+      description: schema.description,
+      isNullable: schema.isNullable,
+      properties: schema.properties,
+      required: schema.required,
+      additionalProperties: schema.additionalProperties,
+    ),
+    AllOfSchema() => AllOfSchema(
+      description: schema.description,
+      isNullable: schema.isNullable,
+      schemas: schema.schemas,
+    ),
+    _ => schema,
+  };
+
+  return [
+    for (final op in operations)
+      if (op.requestBody case final body?
+          when body.alternatives.any(
+            (a) => isFileModel(a) && shared.contains(a.schema!.name),
+          ))
+        op.withRequestBody(
+          RequestBodyObject(
+            description: body.description,
+            required: body.required,
+            mediaType: body.mediaType,
+            schema: body.schema,
+            encoding: body.encoding,
+            suffix: body.suffix,
+            alternatives: [
+              for (final a in body.alternatives)
+                if (isFileModel(a) && shared.contains(a.schema!.name))
+                  RequestBodyObject(
+                    description: a.description,
+                    required: a.required,
+                    mediaType: a.mediaType,
+                    schema: unnamed(a.schema!),
+                    encoding: a.encoding,
+                    suffix: a.suffix,
+                  )
+                else
+                  a,
+            ],
+          ),
+        )
+      else
+        op,
+  ];
 }

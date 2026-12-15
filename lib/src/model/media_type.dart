@@ -67,3 +67,43 @@ String? selectMediaType(Iterable<String> mediaTypes) {
   }
   return mediaTypes.firstOrNull;
 }
+
+/// The method-name suffix of each media type of a request body, keyed by
+/// media type, in the order of [mediaTypes]. [primary] (the media type that
+/// keeps the plain method name) is left out.
+///
+/// `multipart/form-data` → `Multipart`, `application/x-www-form-urlencoded` →
+/// `Form`, anything else is named after its subtype
+/// (`application/octet-stream` → `OctetStream`, `application/vnd.api+json` →
+/// `VndApiJson`, `image/*` → `Image`). A suffix shared by several media types
+/// gets a number from the second one on.
+Map<String, String> requestMediaTypeSuffixes(
+  Iterable<String> mediaTypes,
+  String? primary,
+) {
+  final taken = <String, int>{};
+  final suffixes = <String, String>{};
+  for (final mediaType in mediaTypes) {
+    if (mediaType == primary) continue;
+    final essence = mediaTypeEssence(mediaType);
+    final String base;
+    switch (classifyMediaType(mediaType)) {
+      case MediaTypeKind.multipart:
+        base = 'Multipart';
+      case MediaTypeKind.formUrlEncoded:
+        base = 'Form';
+      default:
+        final parts = essence.split('/');
+        final subtype = parts.length > 1 ? parts[1] : parts[0];
+        final words = RegExp(r'[a-z0-9]+')
+            .allMatches(subtype.startsWith('*') ? parts[0] : subtype)
+            .map((m) => m.group(0)!);
+        final joined =
+            words.map((w) => w[0].toUpperCase() + w.substring(1)).join();
+        base = joined.isEmpty ? 'Any' : joined;
+    }
+    final count = taken.update(base, (n) => n + 1, ifAbsent: () => 1);
+    suffixes[mediaType] = count == 1 ? base : '$base$count';
+  }
+  return suffixes;
+}
