@@ -263,9 +263,8 @@ final class ServiceGenerator {
       // Parameter imports (enum/object/allOf types used in path/query/header params)
       for (final param in op.parameters.map(_supportedContent)) {
         _addParamSchemaImport(param.schema, importSet);
-        // Header values stay Strings (see the header parameters), unless
-        // they are typed JSON.
-        if (param.location != 'header' || _isJsonParam(param)) {
+        // Schema headers stay Strings; content headers use their schema type.
+        if (param.location != 'header' || param.contentMediaType != null) {
           _addStrongImport(param.schema, importSet);
         }
       }
@@ -1442,8 +1441,15 @@ final class ServiceGenerator {
     return nullable ? "($value == null ? 'null' : $text)" : text;
   }
 
-  Expression _headerValueExpr(ParameterObject p, _ParameterNames names) =>
-      _isJsonParam(p) ? _jsonParamExpr(p, names) : refer(names[p]!);
+  Expression _headerValueExpr(ParameterObject p, _ParameterNames names) {
+    if (_isJsonParam(p)) return _jsonParamExpr(p, names);
+    // A text content header typed as a DateTime would otherwise reach the
+    // transport as a DateTime, which it writes as an HTTP date.
+    if (p.contentMediaType != null && _paramIsDateTime(p.schema)) {
+      return _qpValueExpr(p, names);
+    }
+    return refer(names[p]!);
+  }
 
   Expression _qpValueExpr(ParameterObject p, _ParameterNames names) {
     final dart = names[p]!;
@@ -2144,7 +2150,9 @@ final class ServiceGenerator {
     List<ParameterObject> pathParams,
     _ParameterNames names,
   ) {
-    var result = path;
+    // Only the literal text is escaped: the interpolated expressions are Dart
+    // code and may contain string literals of their own.
+    var result = path.replaceAll("'", r"\'");
     for (final p in pathParams) {
       final dartName = names[p]!;
       // Uri.encodeComponent takes a String, so every parameter that is not one
@@ -2184,14 +2192,11 @@ final class ServiceGenerator {
         valueExpr = '$dartName.toString()';
       }
       result = result.replaceAll(
-        '{${p.name}}',
+        '{${p.name.replaceAll("'", r"\'")}}',
         '\${Uri.encodeComponent($valueExpr)}',
       );
     }
-    // Escape any single quotes present in the raw path so the emitted Dart
-    // string literal remains syntactically valid.
-    final escaped = result.replaceAll("'", r"\'");
-    return "'$escaped'";
+    return "'$result'";
   }
 
   /// Unwraps an anonymous `allOf` wrapper (the OpenAPI 3.0 `nullable` pattern,

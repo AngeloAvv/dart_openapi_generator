@@ -1,0 +1,65 @@
+openapi: 3.0.3
+info:
+  title: Content parameters as text and in paths
+  version: "1"
+servers:
+  - url: https://api.example.com
+paths:
+  /items/{amounts}:
+    get:
+      operationId: pathAmounts
+      tags: [paths]
+      parameters:
+        - name: amounts
+          in: path
+          required: true
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: number
+                  format: decimal
+      responses:
+        '204':
+          description: ok
+  /stamped:
+    get:
+      operationId: stamped
+      tags: [stamps]
+      parameters:
+        - name: X-Since
+          in: header
+          required: true
+          content:
+            text/plain:
+              schema:
+                type: string
+                format: date-time
+        - name: X-Until
+          in: header
+          required: false
+          content:
+            text/plain:
+              schema:
+                type: string
+                format: date-time
+      responses:
+        '204':
+          description: ok
+  /tagged:
+    get:
+      operationId: tagged
+      tags: [tags]
+      parameters:
+        - name: X-Request
+          in: header
+          required: true
+          content:
+            text/plain:
+              schema:
+                type: string
+                format: uuid
+      responses:
+        '204':
+          description: ok
