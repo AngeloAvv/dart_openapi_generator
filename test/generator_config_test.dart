@@ -1,5 +1,6 @@
 import 'package:build/build.dart';
 import 'package:dart_openapi_generator/src/date_time_converter.dart';
+import 'package:dart_openapi_generator/src/date_type.dart';
 import 'package:dart_openapi_generator/src/decimal_type.dart';
 import 'package:dart_openapi_generator/src/generator_config.dart';
 import 'package:dart_openapi_generator/src/model_class_modifier.dart';
@@ -273,11 +274,12 @@ void main() {
 void _strongTypeOptions() {
   const base = {'input_spec': 'openapi.yaml', 'output_dir': 'lib/generated'};
 
-  group('uuid_type / decimal_type parsing', () {
+  group('uuid_type / decimal_type / date_type parsing', () {
     test('default to the strong types', () {
       final config = _fromConfig(base);
       expect(config.uuidType, UuidType.uuidValue);
       expect(config.decimalType, DecimalType.decimal);
+      expect(config.dateType, DateType.dateTime);
     });
 
     test('accept string', () {
@@ -285,9 +287,11 @@ void _strongTypeOptions() {
         ...base,
         'uuid_type': 'string',
         'decimal_type': 'string',
+        'date_type': 'string',
       });
       expect(config.uuidType, UuidType.string);
       expect(config.decimalType, DecimalType.string);
+      expect(config.dateType, DateType.string);
     });
 
     test('accept the strong names explicitly', () {
@@ -295,9 +299,11 @@ void _strongTypeOptions() {
         ...base,
         'uuid_type': 'uuid_value',
         'decimal_type': 'decimal',
+        'date_type': 'date_time',
       });
       expect(config.uuidType, UuidType.uuidValue);
       expect(config.decimalType, DecimalType.decimal);
+      expect(config.dateType, DateType.dateTime);
     });
 
     test('reject unknown values naming the option', () {
@@ -318,6 +324,16 @@ void _strongTypeOptions() {
             (e) => e.message,
             'message',
             contains('decimal_type'),
+          ),
+        ),
+      );
+      expect(
+        () => _fromConfig({...base, 'date_type': 'local'}),
+        throwsA(
+          isA<ArgumentError>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains('date_type'), contains('date_time, string')),
           ),
         ),
       );

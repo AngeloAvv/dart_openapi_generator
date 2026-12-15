@@ -1,0 +1,73 @@
+# Feature: `format: date` and `format: uri`.
+#   date → DateTime at UTC midnight (or String with date_type: string),
+#   uri / uri-reference → Uri. Covers properties, array items,
+#   a component alias, a oneOf branch, and path and query parameters.
+openapi: "3.1.0"
+info:
+  title: "Date and URI Formats Fixture"
+  version: "1.0.0"
+paths:
+  /events:
+    post:
+      operationId: createEvent
+      tags: [Events]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Event'
+      responses:
+        "200":
+          description: The stored event.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Event'
+  /events/{day}:
+    get:
+      operationId: getEvent
+      tags: [Events]
+      parameters:
+        - name: day
+          in: path
+          required: true
+          schema: {type: string, format: date}
+        - name: since
+          in: query
+          schema: {type: string, format: date}
+        - name: callback
+          in: query
+          schema: {type: string, format: uri}
+      responses:
+        "200":
+          description: The event of that day.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Event'
+components:
+  schemas:
+    LocalDate:
+      type: string
+      format: date
+    Event:
+      type: object
+      required: [day, link]
+      properties:
+        day: {type: string, format: date}
+        link: {type: string, format: uri}
+        alternate: {type: string, format: uri-reference}
+        at: {type: string, format: date-time}
+        birthday:
+          $ref: '#/components/schemas/LocalDate'
+        holidays:
+          type: array
+          items: {type: string, format: date}
+        mirrors:
+          type: array
+          items: {type: string, format: uri}
+    Moment:
+      oneOf:
+        - {type: string, format: date}
+        - {type: integer}

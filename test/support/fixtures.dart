@@ -4,6 +4,7 @@ import 'dart:isolate';
 
 import 'package:dart_openapi_generator/src/builder/open_api_builder.dart';
 import 'package:dart_openapi_generator/src/date_time_converter.dart';
+import 'package:dart_openapi_generator/src/date_type.dart';
 import 'package:dart_openapi_generator/src/generator_config.dart';
 import 'package:dart_openapi_generator/src/decimal_type.dart';
 import 'package:dart_openapi_generator/src/model_class_modifier.dart';
@@ -34,6 +35,7 @@ Future<({Map<String, String> files, List<String> warnings})> generateFixture(
   List<String> lenientUnions = const [],
   UuidType uuidType = UuidType.uuidValue,
   DecimalType decimalType = DecimalType.decimal,
+  DateType dateType = DateType.dateTime,
 }) async => OpenApiBuilder.generateFiles(
   GeneratorConfig(
     inputSpec: await fixturePath(name),
@@ -45,6 +47,7 @@ Future<({Map<String, String> files, List<String> warnings})> generateFixture(
     lenientUnions: lenientUnions,
     uuidType: uuidType,
     decimalType: decimalType,
+    dateType: dateType,
     debugLogging: false,
   ),
 );
