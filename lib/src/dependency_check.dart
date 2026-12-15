@@ -85,8 +85,6 @@ Set<String> _formatsIn(Object? node) {
   final found = <String>{};
   void visit(Object? value) {
     if (value is Map) {
-      // A header parameter stays a String: it needs no package.
-      if (value['in'] == 'header' && value.containsKey('schema')) return;
       final format = value['format'];
       if (format is String) found.add(format);
       value.values.forEach(visit);

@@ -91,9 +91,62 @@ void main() {
     );
   });
 
-  test('a uuid used only by a header parameter needs no package', () {
+  test('a uuid used only by a header parameter needs the package', () {
     final path = packageConfig(['dio']);
-    checkStrongTypeDependencies(_config(), {
+    expect(
+      () => checkStrongTypeDependencies(_config(), {
+        'paths': {
+          '/a': {
+            'get': {
+              'parameters': [
+                {
+                  'name': 'X-Id',
+                  'in': 'header',
+                  'schema': {'type': 'string', 'format': 'uuid'},
+                },
+              ],
+            },
+          },
+        },
+      }, packageConfigPath: path),
+      throwsA(
+        isA<ArgumentError>().having(
+          (e) => e.message,
+          'message',
+          allOf(contains('uuid'), contains('uuid_type: string')),
+        ),
+      ),
+    );
+  });
+
+  test('a decimal array header parameter needs the package', () {
+    final path = packageConfig(['dio']);
+    expect(
+      () => checkStrongTypeDependencies(_config(), {
+        'paths': {
+          '/a': {
+            'get': {
+              'parameters': [
+                {
+                  'name': 'X-Amounts',
+                  'in': 'header',
+                  'schema': {
+                    'type': 'array',
+                    'items': {'type': 'string', 'format': 'decimal'},
+                  },
+                },
+              ],
+            },
+          },
+        },
+      }, packageConfigPath: path),
+      throwsA(isA<ArgumentError>()),
+    );
+  });
+
+  test('a uuid header parameter passes when uuid_type is string', () {
+    final path = packageConfig(['dio']);
+    checkStrongTypeDependencies(_config(uuidType: UuidType.string), {
       'paths': {
         '/a': {
           'get': {
