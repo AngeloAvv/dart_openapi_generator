@@ -23,6 +23,30 @@ paths:
       responses:
         '204':
           description: ok
+  /dated:
+    get:
+      operationId: dated
+      tags: [dates]
+      parameters:
+        - name: X-Day
+          in: header
+          required: true
+          content:
+            text/plain:
+              schema:
+                type: string
+                format: date
+        - name: X-Other-Day
+          in: header
+          required: false
+          content:
+            text/plain:
+              schema:
+                type: string
+                format: date
+      responses:
+        '204':
+          description: ok
   /stamped:
     get:
       operationId: stamped

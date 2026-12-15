@@ -1445,7 +1445,8 @@ final class ServiceGenerator {
     if (_isJsonParam(p)) return _jsonParamExpr(p, names);
     // A text content header typed as a DateTime would otherwise reach the
     // transport as a DateTime, which it writes as an HTTP date.
-    if (p.contentMediaType != null && _paramIsDateTime(p.schema)) {
+    if (p.contentMediaType != null &&
+        (_paramIsDateTime(p.schema) || _paramIsDate(p.schema))) {
       return _qpValueExpr(p, names);
     }
     return refer(names[p]!);
@@ -2240,6 +2241,15 @@ final class ServiceGenerator {
     return effective is PrimitiveSchema &&
         effective.primitiveType == 'string' &&
         effective.format == 'date-time';
+  }
+
+  /// Whether [schema] is a `date` mapped to a Dart `DateTime`.
+  bool _paramIsDate(SchemaObject schema) {
+    final effective = _effectiveSchema(schema);
+    return effective is PrimitiveSchema &&
+        effective.primitiveType == 'string' &&
+        effective.format == 'date' &&
+        _scalars.isStrong(effective.primitiveType, effective.format);
   }
 
   /// The expression serializing the `DateTime` held by [dartName].

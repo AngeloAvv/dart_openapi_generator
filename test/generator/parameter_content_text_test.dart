@@ -33,6 +33,14 @@ void main() {
       expect(source, contains('xUntil?.toIso8601String()'));
     });
 
+    test('a date text header is sent as date-only text', () {
+      final source = methodSource(service('dates'), 'dated');
+      expect(source, isNot(contains("'X-Day': xDay,")));
+      expect(source, isNot(contains("'X-Other-Day': xOtherDay,")));
+      expect(source, contains('xDay.toIso8601String().substring(0, 10)'));
+      expect(source, contains('xOtherDay?.toIso8601String().substring(0, 10)'));
+    });
+
     test('a strong-typed text header imports its type', () {
       expect(service('tags'), contains('UuidValue xRequest'));
       expect(
