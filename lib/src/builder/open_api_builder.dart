@@ -102,6 +102,7 @@ final class OpenApiBuilder implements Builder {
     final scalars = StrongScalars(
       uuidType: config.uuidType,
       decimalType: config.decimalType,
+      dateType: config.dateType,
     );
     final modelFiles = ModelGenerator(
       registry,

@@ -1,6 +1,7 @@
 import 'package:build/build.dart';
 
 import 'date_time_converter.dart';
+import 'date_type.dart';
 import 'decimal_type.dart';
 import 'model_class_modifier.dart';
 import 'unknown_discriminator.dart';
@@ -33,6 +34,9 @@ final class GeneratorConfig {
   /// Dart type of `format: decimal`. Defaults to the strong type, which needs
   /// `package:decimal` in the project's dependencies.
   final DecimalType decimalType;
+
+  /// Dart type of `format: date`; `date-time` is [dateTimeConverter]'s.
+  final DateType dateType;
   final bool debugLogging;
 
   const GeneratorConfig({
@@ -46,6 +50,7 @@ final class GeneratorConfig {
     this.lenientUnions = const [],
     this.uuidType = UuidType.uuidValue,
     this.decimalType = DecimalType.decimal,
+    this.dateType = DateType.dateTime,
   });
 
   factory GeneratorConfig.fromBuilderOptions(BuilderOptions options) {
@@ -88,6 +93,7 @@ final class GeneratorConfig {
       lenientUnions: _readLenientUnions(config['lenient_unions']),
       uuidType: _readUuidType(config['uuid_type']),
       decimalType: _readDecimalType(config['decimal_type']),
+      dateType: _readDateType(config['date_type']),
       debugLogging: (config['debug_logging'] as bool?) ?? false,
     );
   }
@@ -174,6 +180,14 @@ final class GeneratorConfig {
 
   static DecimalType _readDecimalType(Object? raw) =>
       _readChoice('decimal_type', raw, _decimalTypeNames, DecimalType.decimal);
+
+  static const _dateTypeNames = <String, DateType>{
+    'date_time': DateType.dateTime,
+    'string': DateType.string,
+  };
+
+  static DateType _readDateType(Object? raw) =>
+      _readChoice('date_type', raw, _dateTypeNames, DateType.dateTime);
 
   static T _readChoice<T>(
     String option,

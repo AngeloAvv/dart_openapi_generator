@@ -1,5 +1,7 @@
 import 'package:dart_openapi_generator/src/date_time_converter.dart';
+import 'package:dart_openapi_generator/src/date_type.dart';
 import 'package:dart_openapi_generator/src/generator/service_generator.dart';
+import 'package:dart_openapi_generator/src/generator/strong_scalars.dart';
 import 'package:dart_openapi_generator/src/layout/model_layout.dart';
 import 'package:dart_openapi_generator/src/model/schema_object.dart';
 import 'package:dart_openapi_generator/src/model/spec_document.dart';
@@ -28,6 +30,7 @@ String _source(
   SpecDocument doc, {
   List<String>? warnings,
   DateTimeConverter dateTimeConverter = DateTimeConverter.iso8601,
+  DateType dateType = DateType.dateTime,
 }) {
   final registry = buildNameRegistry(doc);
   final result = ServiceGenerator(
@@ -35,6 +38,7 @@ String _source(
     ModelLayout.build(doc, registry),
     onWarning: warnings?.add,
     dateTimeConverter: dateTimeConverter,
+    strongScalars: StrongScalars(dateType: dateType),
   ).generate(doc);
   return result['services/things_api.dart']!;
 }
@@ -96,6 +100,7 @@ String _formSource(
   Map<String, SchemaObject> extraSchemas = const {},
   List<String>? warnings,
   DateTimeConverter dateTimeConverter = DateTimeConverter.iso8601,
+  DateType dateType = DateType.dateTime,
 }) => _source(
   _doc(
     [
@@ -112,6 +117,7 @@ String _formSource(
   ),
   warnings: warnings,
   dateTimeConverter: dateTimeConverter,
+  dateType: dateType,
 );
 
 // ---------------------------------------------------------------------------
@@ -321,6 +327,30 @@ void main() {
       expect(
         src,
         contains("MapEntry('at', body.at.millisecondsSinceEpoch.toString())"),
+      );
+    });
+
+    test('a date and a uri are sent as text', () {
+      final thing = _thing({
+        'day': const PrimitiveSchema(primitiveType: 'string', format: 'date'),
+        'link': const PrimitiveSchema(primitiveType: 'string', format: 'uri'),
+      });
+      final src = _formSource(
+        multipart,
+        thing,
+        dateTimeConverter: DateTimeConverter.timestamp,
+      );
+      expect(
+        src,
+        contains(
+          "MapEntry('day', body.day.toIso8601String().substring(0, 10))",
+        ),
+      );
+      expect(src, contains("MapEntry('link', body.link.toString())"));
+      // With date_type: string the date is already the text to send.
+      expect(
+        _formSource(multipart, thing, dateType: DateType.string),
+        contains("MapEntry('day', body.day)"),
       );
     });
 

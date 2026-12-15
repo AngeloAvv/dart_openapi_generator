@@ -979,7 +979,13 @@ final class ServiceGenerator {
     if (effective is! ArraySchema) return dart;
     final String? convert;
     final dot = _isNullableItem(effective.items) ? '?.' : '.';
-    if (_paramIsDateTime(effective.items)) {
+    if (_strongText(
+          effective.items,
+          'e${_isNullableItem(effective.items) ? '?' : ''}',
+        )
+        case final text?) {
+      convert = text;
+    } else if (_paramIsDateTime(effective.items)) {
       convert = 'e${dot}toIso8601String()';
     } else if (_paramNeedsToJson(effective.items)) {
       convert = 'e${dot}toJson()';
@@ -1317,9 +1323,12 @@ final class ServiceGenerator {
       :final primitiveType,
       :final format,
     ) when _scalars.isStrong(primitiveType, format)) {
-      return p.required
-          ? refer(dart).property('toString').call([])
-          : refer(dart).nullSafeProperty('toString').call([]);
+      // `dart?` makes the whole chain null-aware for an optional parameter.
+      return CodeExpression(
+        Code(
+          _scalars.text(primitiveType, format, p.required ? dart : '$dart?')!,
+        ),
+      );
     }
     if (_paramIsDateTime(p.schema)) {
       return p.required
@@ -2026,6 +2035,8 @@ final class ServiceGenerator {
           );
         }
         valueExpr = '$dartName.toJson().toString()';
+      } else if (_strongText(p.schema, dartName) case final text?) {
+        valueExpr = text;
       } else if (_pathParamIsString(p.schema)) {
         valueExpr = dartName;
       } else if (_paramIsDateTime(p.schema)) {
@@ -2072,6 +2083,18 @@ final class ServiceGenerator {
         effective.format != 'date-time' &&
         !_scalars.isStrong(effective.primitiveType, effective.format);
   }
+
+  /// The expression writing the strong scalar [access] as text, or null when
+  /// [schema] is not one.
+  String? _strongText(SchemaObject schema, String access) =>
+      switch (_effectiveSchema(schema)) {
+        PrimitiveSchema(:final primitiveType, :final format) => _scalars.text(
+          primitiveType,
+          format,
+          access,
+        ),
+        _ => null,
+      };
 
   /// Whether [schema] produces a Dart `DateTime` and therefore has to be
   /// serialized explicitly before being written to a URL or a query string.
