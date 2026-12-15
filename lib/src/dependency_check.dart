@@ -24,7 +24,7 @@ void checkStrongTypeDependencies(
       const _Requirement(
         format: 'uuid',
         package: 'uuid',
-        constraint: '^4',
+        constraint: '^4.5.0',
         option: 'uuid_type',
       ),
     if (config.decimalType == DecimalType.decimal &&
@@ -85,6 +85,8 @@ Set<String> _formatsIn(Object? node) {
   final found = <String>{};
   void visit(Object? value) {
     if (value is Map) {
+      // A header parameter stays a String: it needs no package.
+      if (value['in'] == 'header' && value.containsKey('schema')) return;
       final format = value['format'];
       if (format is String) found.add(format);
       value.values.forEach(visit);

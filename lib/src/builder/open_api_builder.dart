@@ -1,5 +1,6 @@
 import 'package:build/build.dart';
 
+import '../decimal_type.dart';
 import '../dependency_check.dart';
 import '../generator/aggregator_generator.dart';
 import '../generator/model_generator.dart';
@@ -9,6 +10,7 @@ import '../generator_config.dart';
 import '../model/schema_object.dart';
 import '../model/spec_document.dart';
 import '../unknown_discriminator.dart';
+import '../uuid_type.dart';
 import '../layout/model_layout.dart';
 import '../layout/one_of_plan.dart';
 import '../name_registry/keyword_escaper.dart';
@@ -77,6 +79,10 @@ final class OpenApiBuilder implements Builder {
         parseResult.document,
         escapeKeyword(config.clientName),
       ).classNames,
+      // The strong types are imported without a prefix: a schema class of the
+      // same name would shadow them.
+      if (config.uuidType == UuidType.uuidValue) 'UuidValue',
+      if (config.decimalType == DecimalType.decimal) 'Decimal',
     };
     final oneOfPlan = OneOfPlan.build(
       parseResult.document,

@@ -1,0 +1,89 @@
+openapi: 3.1.0
+info:
+  title: Ledger
+  version: 1.0.0
+servers:
+  - url: https://api.example.com
+paths:
+  /entries:
+    get:
+      operationId: listEntries
+      tags: [Entries]
+      parameters:
+        - name: ids
+          in: query
+          schema:
+            type: array
+            items:
+              type: string
+              format: uuid
+      responses:
+        '200':
+          description: The entries
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Grid'
+  /rate:
+    put:
+      operationId: setRate
+      tags: [Rates]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: number
+              format: decimal
+      responses:
+        '204':
+          description: Done
+  /keys:
+    post:
+      operationId: addKeys
+      tags: [Rates]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                type: string
+                format: uuid
+      responses:
+        '204':
+          description: Done
+  /trace:
+    get:
+      operationId: getTrace
+      tags: [Trace]
+      parameters:
+        - name: X-Trace-Id
+          in: header
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Done
+components:
+  schemas:
+    Decimal:
+      type: string
+      format: decimal
+    Grid:
+      type: object
+      properties:
+        matrix:
+          type: array
+          items:
+            type: array
+            items:
+              type: string
+              format: uuid
+      additionalProperties:
+        type: array
+        items:
+          type: string
+          format: uuid

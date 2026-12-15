@@ -67,7 +67,7 @@ void main() {
         isA<ArgumentError>().having(
           (e) => e.message,
           'message',
-          allOf(contains('uuid: ^4'), contains('uuid_type: string')),
+          allOf(contains('uuid: ^4.5.0'), contains('uuid_type: string')),
         ),
       ),
     );
@@ -89,6 +89,25 @@ void main() {
         ),
       ),
     );
+  });
+
+  test('a uuid used only by a header parameter needs no package', () {
+    final path = packageConfig(['dio']);
+    checkStrongTypeDependencies(_config(), {
+      'paths': {
+        '/a': {
+          'get': {
+            'parameters': [
+              {
+                'name': 'X-Id',
+                'in': 'header',
+                'schema': {'type': 'string', 'format': 'uuid'},
+              },
+            ],
+          },
+        },
+      },
+    }, packageConfigPath: path);
   });
 
   test('passes when the packages are there', () {

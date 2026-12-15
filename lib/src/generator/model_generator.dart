@@ -641,14 +641,9 @@ final class ModelGenerator {
             final value = p.schema;
             if (value != null && _isGeneratedType(value)) {
               return "  if (${p.fieldName}.isNotEmpty) 'additionalProperties': ${p.fieldName}.map((k, v) => MapEntry(k, v.toJson())),";
-            } else if (value is PrimitiveSchema &&
-                (_scalars.isStrong(value.primitiveType, value.format) ||
-                    (value.primitiveType == 'string' &&
-                        value.format == 'date-time'))) {
-              final encode =
-                  value.primitiveType == 'string' && value.format == 'date-time'
-                      ? _primitiveToJson(value, 'v', false)
-                      : _scalars.toJson(value.primitiveType, value.format, 'v');
+            } else if (value != null &&
+                _wireItemToJson(value, 'v', 1) != null) {
+              final encode = _wireItemToJson(value, 'v', 1);
               return "  if (${p.fieldName}.isNotEmpty) 'additionalProperties': ${p.fieldName}.map((k, v) => MapEntry(k, $encode)),";
             } else {
               return "  if (${p.fieldName}.isNotEmpty) 'additionalProperties': ${p.fieldName},";
@@ -1941,19 +1936,26 @@ final class ModelGenerator {
     if (_isGeneratedType(schema.items)) {
       return '$access.map((e) => e.toJson()).toList()';
     }
-    if (schema.items is PrimitiveSchema) {
-      final prim = schema.items as PrimitiveSchema;
-      final strong = _scalars.toJson(prim.primitiveType, prim.format, 'e');
-      if (strong != null) return '$access.map((e) => $strong).toList()';
-      if (prim.primitiveType == 'string' && prim.format == 'date-time') {
-        if (_dateTimeConverter == DateTimeConverter.timestamp) {
-          return '$access.map((e) => e.millisecondsSinceEpoch).toList()';
-        }
-        return '$access.map((e) => e.toIso8601String()).toList()';
-      }
-    }
+    final inner = _wireItemToJson(schema.items, 'e', 1);
+    if (inner != null) return '$access.map((e) => $inner).toList()';
     // Primitive arrays: JSON serializable natively
     return fieldName;
+  }
+
+  /// The expression writing the array item or map value [v] as JSON, or null
+  /// when it is JSON serializable as it is. Nested arrays are converted down
+  /// to their leaves; [depth] names the lambda parameter of each level.
+  String? _wireItemToJson(SchemaObject item, String v, int depth) {
+    if (item is ArraySchema && !_isGeneratedType(item)) {
+      final name = 'e$depth';
+      final inner = _wireItemToJson(item.items, name, depth + 1);
+      return inner == null ? null : '$v.map(($name) => $inner).toList()';
+    }
+    if (item is PrimitiveSchema && !_isGeneratedType(item)) {
+      final encoded = _primitiveToJson(item, v, false);
+      return encoded == v ? null : encoded;
+    }
+    return null;
   }
 
   // ---------------------------------------------------------------------------

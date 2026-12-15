@@ -104,7 +104,7 @@ targets:
 
 | Option | Value | Dart type | Package |
 |--------|-------|-----------|---------|
-| `uuid_type` | `uuid_value` (default) | `UuidValue` | [`uuid`](https://pub.dev/packages/uuid) `^4` |
+| `uuid_type` | `uuid_value` (default) | `UuidValue` | [`uuid`](https://pub.dev/packages/uuid) `^4.5.0` |
 | `uuid_type` | `string` | `String` | — |
 | `decimal_type` | `decimal` (default) | `Decimal` | [`decimal`](https://pub.dev/packages/decimal) `^3` |
 | `decimal_type` | `string` | `String`, or `double` for `type: number` | — |
@@ -114,12 +114,16 @@ targets:
 exactly), and a `Decimal` of `type: number` is a JSON number. Path and query parameters send the
 value as text.
 
+A JSON number reaches the client through Dio's decoder as an `int` or a `double`, so a `Decimal`
+of `type: number` is only as exact as a `double`. Use `type: string` with `format: decimal` for
+values that need more digits.
+
 The generated code imports the package, so it has to be a dependency of your project. When the spec
 uses the format and the package is missing, the build fails before generating anything:
 
 ```
 the spec uses "format: uuid", which is generated as a `uuid` type, but "uuid" is not a dependency
-of this project. Add `uuid: ^4` to your dependencies (then run `dart pub get`), or set
+of this project. Add `uuid: ^4.5.0` to your dependencies (then run `dart pub get`), or set
 `uuid_type: string` in the builder options of build.yaml.
 ```
 
