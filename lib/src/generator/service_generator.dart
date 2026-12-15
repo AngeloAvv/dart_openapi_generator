@@ -263,10 +263,7 @@ final class ServiceGenerator {
       // Parameter imports (enum/object/allOf types used in path/query/header params)
       for (final param in op.parameters.map(_supportedContent)) {
         _addParamSchemaImport(param.schema, importSet);
-        // Schema headers stay Strings; content headers use their schema type.
-        if (param.location != 'header' || param.contentMediaType != null) {
-          _addStrongImport(param.schema, importSet);
-        }
+        _addStrongImport(param.schema, importSet);
       }
 
       // A JSON body that is a strong scalar, or an array of them.
@@ -1089,9 +1086,9 @@ final class ServiceGenerator {
     }
   }
 
-  /// `Uri.encodeFull` keeps what RFC 3986 reserves, except `[` and `]`: the
-  /// `Uri` Dio builds the request from encodes those two in a query anyway.
-  String _reserved(String e) => 'Uri.encodeFull($e)';
+  /// Keep reserved query characters, escaping '#' so it cannot start a fragment.
+  /// Uri also percent-encodes square brackets in the final query.
+  String _reserved(String e) => "Uri.encodeFull($e).replaceAll('#', '%23')";
 
   /// The statements collecting, in `reservedQuery`, the parameters that
   /// declare `allowReserved`: RFC 3986 reserved characters stay as they are,
@@ -1148,7 +1145,7 @@ final class ServiceGenerator {
       case ParameterValueKind.object:
         final entries = _entriesText(dart, p.schema);
         final value = _reserved('e.value.toString()');
-        final name = _reserved('e.key');
+        const name = 'Uri.encodeQueryComponent(e.key)';
         if (serialization.style == ParameterStyle.deepObject) {
           final open = dartStringLiteral('$key[');
           return 'reservedQuery.addAll([for (final e in $entries) '
@@ -1159,7 +1156,7 @@ final class ServiceGenerator {
               "if (e.value != null) $name + '=' + $value]);";
         }
         return 'reservedQuery.add($eq + [for (final e in $entries) '
-            "if (e.value != null) ...[$name, $value]].join(','));";
+            "if (e.value != null) ...[${_reserved('e.key')}, $value]].join(','));";
     }
   }
 
@@ -1299,7 +1296,9 @@ final class ServiceGenerator {
     if (!isGetLike && body.data != null) {
       namedArgs['data'] = body.data!;
     }
-    if (queryParams.any((p) => !_isReserved(p))) {
+    final hasReservedQuery = queryParams.any(_isReserved);
+    final hasOrdinaryQuery = queryParams.any((p) => !_isReserved(p));
+    if (hasReservedQuery || hasOrdinaryQuery) {
       namedArgs['queryParameters'] = refer('queryParameters');
     }
     namedArgs['options'] = _buildOptionsExpr(
@@ -1322,26 +1321,50 @@ final class ServiceGenerator {
       namedArgs['onReceiveProgress'] = refer('onReceiveProgress');
     }
 
-    // pathExpr contains a Dart string interpolation literal — Code escape hatch
-    final pathExpr = [
-      _requestPath(op, pathParams, names),
-      // Values that keep their reserved characters cannot go through Dio,
-      // which percent-encodes every query value: they are written into the
-      // path, and Dio appends the other parameters after them.
-      if (queryParams.any(_isReserved))
-        "(reservedQuery.isEmpty ? '' : '?\${reservedQuery.join('&')}')",
-    ].join(' + ');
+    final pathExpr = _requestPath(op, pathParams, names);
+    final reservedStatements = <Code>[
+      if (hasReservedQuery) ...[
+        if (!hasOrdinaryQuery)
+          const Code('final queryParameters = <String, dynamic>{};'),
+        // An empty multi list overrides a Dio default without emitting a pair.
+        // Each name is encoded, so the first '=' is the name/value separator.
+        Code(
+          "for (final pair in reservedQuery) { "
+          "final key = Uri.decodeQueryComponent(pair.substring(0, pair.indexOf('='))); "
+          "queryParameters.putIfAbsent(key, () => const "
+          "${dioRef('ListParam')}(<String>[], ${dioRef('ListFormat')}.multi)); }",
+        ),
+        Code('var requestPath = $pathExpr;'),
+        // Let Dio resolve and clean the path before appending the raw query.
+        // An absolute path bypasses Dio's relative URL cleanup on dispatch.
+        Code(
+          "if (reservedQuery.isNotEmpty) { "
+          "if (reservedQuery.any((pair) => pair.contains('//')) && "
+          "!requestPath.startsWith(RegExp(r'https?:')) && "
+          "_dio.options.baseUrl.startsWith(RegExp(r'https?:'))) { "
+          "requestPath = ${dioRef('RequestOptions')}(path: requestPath, "
+          "baseUrl: _dio.options.baseUrl).uri.toString(); } "
+          "requestPath += (requestPath.contains('?') ? '&' : '?') + "
+          "reservedQuery.join('&'); }",
+        ),
+      ],
+    ];
     final dioCall =
         refer('_dio')
             .property(dioMethod)
             .call(
-              [CodeExpression(Code(pathExpr))],
+              [
+                CodeExpression(
+                  Code(hasReservedQuery ? 'requestPath' : pathExpr),
+                ),
+              ],
               namedArgs,
               [refer(dioTypeParam)],
             )
             .awaited;
 
     return [
+      ...reservedStatements,
       isVoid
           ? dioCall.statement
           : declareFinal('response').assign(dioCall).statement,
@@ -2361,14 +2384,19 @@ final class ServiceGenerator {
       .replaceAll("'", r"\'")
       .replaceAll(r'$', r'\$');
 
-  /// Unwraps an anonymous `allOf` wrapper (the OpenAPI 3.0 `nullable` pattern,
-  /// `allOf: [$ref, {nullable: true}]`) to the schema that actually carries the
-  /// type; any other schema is returned unchanged.
-  SchemaObject _effectiveSchema(SchemaObject schema) => switch (schema) {
-    AllOfSchema() when schema.name == null && schema.schemas.isNotEmpty =>
-      schema.schemas.first,
-    _ => schema,
-  };
+  /// Unwraps anonymous compositions and references to scalar or array aliases.
+  /// Named compositions with a generated class keep their own representation.
+  SchemaObject _effectiveSchema(SchemaObject schema) {
+    if (schema is! AllOfSchema || schema.schemas.isEmpty) return schema;
+    final member = _effectiveSchema(schema.schemas.first);
+    if (schema.name == null ||
+        (schema.schemas.length == 1 &&
+            schema.name == schema.schemas.single.name &&
+            (member is PrimitiveSchema || member is ArraySchema))) {
+      return member;
+    }
+    return schema;
+  }
 
   /// Whether [schema] already produces a Dart `String`, i.e. needs no
   /// conversion before [Uri.encodeComponent].
@@ -2488,6 +2516,7 @@ final class ServiceGenerator {
     'specHeaders',
     'queryParameters',
     'reservedQuery',
+    'requestPath',
     'response',
     'data',
     'formData',

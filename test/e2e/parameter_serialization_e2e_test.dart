@@ -105,6 +105,9 @@ void main() {
         'X-Count': '3',
         'X-Kind': 'b',
         'X-Ids': '1,2',
+        'X-Alias-Ids': '3,4',
+        'X-Token': '123e4567-e89b-12d3-a456-426614174000',
+        'X-Amounts': '1.25,2.5',
         'X-Since': '2026-01-02T00:00:00.000Z',
         'X-Filter': 'min,1,name,x',
         'X-Filter-Explode': 'min=1,name=x',
@@ -138,6 +141,22 @@ void main() {
         queries[4].substring('/search?'.length).split('&'),
         unorderedEquals(['deep%5Bname%5D=x', 'deep%5Bmin%5D=1', 'page=1']),
       );
+    });
+
+    test('preserves hashes as data and leaves consecutive slashes intact', () {
+      expect(queries[5], '/search?q=a%23b//c&page=1');
+    });
+
+    test('encodes exploded and deep object property names', () {
+      expect(
+        queries[6],
+        '/search?a%26b%3Dc=a/b&deep%5Ba%26b%3Dc%5D=a/b&page=1',
+      );
+    });
+
+    test('overrides matching Dio defaults only for the current request', () {
+      expect(queries[7], '/search?q=chosen/value&page=1&plain=base%2Fvalue');
+      expect(queries[8], '/search?page=1&q=default&plain=base%2Fvalue');
     });
   });
 }

@@ -142,6 +142,13 @@ paths:
         - {name: X-Count, in: header, schema: {type: integer}}
         - {name: X-Kind, in: header, schema: {$ref: '#/components/schemas/Kind'}}
         - {name: X-Ids, in: header, schema: {type: array, items: {type: integer}}}
+        - name: X-Alias-Ids
+          in: header
+          schema:
+            allOf: [{$ref: '#/components/schemas/Ids'}]
+            nullable: true
+        - {name: X-Token, in: header, schema: {type: string, format: uuid}}
+        - {name: X-Amounts, in: header, schema: {type: array, items: {type: string, format: decimal}}}
         - {name: X-Since, in: header, schema: {type: string, format: date-time}}
         - {name: X-Filter, in: header, schema: {$ref: '#/components/schemas/Filter'}}
         - {name: X-Filter-Explode, in: header, explode: true, schema: {$ref: '#/components/schemas/Filter'}}
@@ -164,6 +171,9 @@ paths:
         '204': {description: ok}
 components:
   schemas:
+    Ids:
+      type: array
+      items: {type: integer}
     Kind:
       type: string
       enum: [a, b]
@@ -172,3 +182,4 @@ components:
       properties:
         name: {type: string}
         min: {type: integer}
+        a&b=c: {type: string}

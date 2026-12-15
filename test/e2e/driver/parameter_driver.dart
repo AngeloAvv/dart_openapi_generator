@@ -4,7 +4,9 @@
 import 'dart:isolate';
 import 'dart:typed_data';
 
+import 'package:decimal/decimal.dart';
 import 'package:dio/dio.dart';
+import 'package:uuid/uuid_value.dart';
 
 import 'generated.dart';
 
@@ -61,6 +63,9 @@ Future<void> main(List<String> args, SendPort port) async {
     xCount: 3,
     xKind: Kind.b,
     xIds: [1, 2],
+    xAliasIds: [3, 4],
+    xToken: UuidValue.fromString('123e4567-e89b-12d3-a456-426614174000'),
+    xAmounts: [Decimal.parse('1.25'), Decimal.parse('2.5')],
     xSince: DateTime.utc(2026, 1, 2),
     xFilter: filter,
     xFilterExplode: filter,
@@ -72,6 +77,15 @@ Future<void> main(List<String> args, SendPort port) async {
   await items.search(page: '1', csv: ['a/b', 'c:d']);
   await items.search(page: '1', filter: filter);
   await items.search(page: '1', deep: filter);
+
+  await items.search(page: '1', q: 'a#b//c');
+  const specialKey = Filter(aBC: 'a/b');
+  await items.search(page: '1', filter: specialKey, deep: specialKey);
+
+  dio.options.queryParameters.addAll({'q': 'default', 'plain': 'base/value'});
+  dio.options.listFormat = ListFormat.csv;
+  await items.search(page: '1', q: 'chosen/value');
+  await items.search(page: '1');
 
   port.send([pathCount, adapter.targets, adapter.headers]);
 }
