@@ -210,6 +210,18 @@ paths:
       responses:
         '204':
           description: Created
+  /chains:
+    post:
+      operationId: createChain
+      tags: [Chains]
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Chain0'
+      responses:
+        '204':
+          description: Created
 components:
   schemas:
     Attachment:
@@ -245,3 +257,124 @@ components:
         file:
           type: string
           format: binary
+    Chain0:
+      allOf:
+        - $ref: '#/components/schemas/Chain1'
+        - $ref: '#/components/schemas/Chain1'
+    Chain1:
+      allOf:
+        - $ref: '#/components/schemas/Chain2'
+        - $ref: '#/components/schemas/Chain2'
+    Chain2:
+      allOf:
+        - $ref: '#/components/schemas/Chain3'
+        - $ref: '#/components/schemas/Chain3'
+    Chain3:
+      allOf:
+        - $ref: '#/components/schemas/Chain4'
+        - $ref: '#/components/schemas/Chain4'
+    Chain4:
+      allOf:
+        - $ref: '#/components/schemas/Chain5'
+        - $ref: '#/components/schemas/Chain5'
+    Chain5:
+      allOf:
+        - $ref: '#/components/schemas/Chain6'
+        - $ref: '#/components/schemas/Chain6'
+    Chain6:
+      allOf:
+        - $ref: '#/components/schemas/Chain7'
+        - $ref: '#/components/schemas/Chain7'
+    Chain7:
+      allOf:
+        - $ref: '#/components/schemas/Chain8'
+        - $ref: '#/components/schemas/Chain8'
+    Chain8:
+      allOf:
+        - $ref: '#/components/schemas/Chain9'
+        - $ref: '#/components/schemas/Chain9'
+    Chain9:
+      allOf:
+        - $ref: '#/components/schemas/Chain10'
+        - $ref: '#/components/schemas/Chain10'
+    Chain10:
+      allOf:
+        - $ref: '#/components/schemas/Chain11'
+        - $ref: '#/components/schemas/Chain11'
+    Chain11:
+      allOf:
+        - $ref: '#/components/schemas/Chain12'
+        - $ref: '#/components/schemas/Chain12'
+    Chain12:
+      allOf:
+        - $ref: '#/components/schemas/Chain13'
+        - $ref: '#/components/schemas/Chain13'
+    Chain13:
+      allOf:
+        - $ref: '#/components/schemas/Chain14'
+        - $ref: '#/components/schemas/Chain14'
+    Chain14:
+      allOf:
+        - $ref: '#/components/schemas/Chain15'
+        - $ref: '#/components/schemas/Chain15'
+    Chain15:
+      allOf:
+        - $ref: '#/components/schemas/Chain16'
+        - $ref: '#/components/schemas/Chain16'
+    Chain16:
+      allOf:
+        - $ref: '#/components/schemas/Chain17'
+        - $ref: '#/components/schemas/Chain17'
+    Chain17:
+      allOf:
+        - $ref: '#/components/schemas/Chain18'
+        - $ref: '#/components/schemas/Chain18'
+    Chain18:
+      allOf:
+        - $ref: '#/components/schemas/Chain19'
+        - $ref: '#/components/schemas/Chain19'
+    Chain19:
+      allOf:
+        - $ref: '#/components/schemas/Chain20'
+        - $ref: '#/components/schemas/Chain20'
+    Chain20:
+      allOf:
+        - $ref: '#/components/schemas/Chain21'
+        - $ref: '#/components/schemas/Chain21'
+    Chain21:
+      allOf:
+        - $ref: '#/components/schemas/Chain22'
+        - $ref: '#/components/schemas/Chain22'
+    Chain22:
+      allOf:
+        - $ref: '#/components/schemas/Chain23'
+        - $ref: '#/components/schemas/Chain23'
+    Chain23:
+      allOf:
+        - $ref: '#/components/schemas/Chain24'
+        - $ref: '#/components/schemas/Chain24'
+    Chain24:
+      allOf:
+        - $ref: '#/components/schemas/Chain25'
+        - $ref: '#/components/schemas/Chain25'
+    Chain25:
+      allOf:
+        - $ref: '#/components/schemas/Chain26'
+        - $ref: '#/components/schemas/Chain26'
+    Chain26:
+      allOf:
+        - $ref: '#/components/schemas/Chain27'
+        - $ref: '#/components/schemas/Chain27'
+    Chain27:
+      allOf:
+        - $ref: '#/components/schemas/Chain28'
+        - $ref: '#/components/schemas/Chain28'
+    Chain28:
+      allOf:
+        - $ref: '#/components/schemas/Chain29'
+        - $ref: '#/components/schemas/Chain29'
+    Chain29:
+      type: object
+      properties:
+        name:
+          type: string
