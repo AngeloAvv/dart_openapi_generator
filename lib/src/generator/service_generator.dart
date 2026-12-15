@@ -15,6 +15,7 @@ import 'code_builder_helpers.dart';
 import 'dio_prefix.dart';
 import 'form_body.dart';
 import 'parameter_serialization.dart';
+import 'strong_scalars.dart';
 
 /// Converts [SpecDocument.operations] (grouped by tag) into a map of
 /// filename → Dart source for one [{Tag}Api] class per tag.
@@ -57,14 +58,18 @@ final class ServiceGenerator {
   /// once per document by the caller, like [NameRegistry].
   final ModelLayout _layout;
 
-  const ServiceGenerator(
+  final StrongScalars _scalars;
+
+  ServiceGenerator(
     this._registry,
     this._layout, {
     this.onWarning,
     DateTimeConverter dateTimeConverter = DateTimeConverter.iso8601,
     String clientClassName = 'ApiClient',
+    StrongScalars? strongScalars,
   }) : _dateTimeConverter = dateTimeConverter,
-       _clientClassName = clientClassName;
+       _clientClassName = clientClassName,
+       _scalars = strongScalars ?? StrongScalars();
 
   /// Generates one Dart source file per tag in [document].
   ///
@@ -155,8 +160,20 @@ final class ServiceGenerator {
         for (final imp in dartImports.toList()..sort()) {
           lib.directives.add(Directive.import(imp));
         }
-        lib.directives.add(dioImportDirective());
-        for (final imp in imports) {
+        final packageImports =
+            {
+                kDioImport,
+                ...imports.where((i) => i.startsWith('package:')),
+              }.toList()
+              ..sort();
+        for (final imp in [
+          ...packageImports,
+          ...imports.where((i) => !i.startsWith('package:')),
+        ]) {
+          if (imp == kDioImport) {
+            lib.directives.add(dioImportDirective());
+            continue;
+          }
           lib.directives.add(Directive.import(imp));
         }
 
@@ -244,10 +261,34 @@ final class ServiceGenerator {
       // Parameter imports (enum/object/allOf types used in path/query/header params)
       for (final param in op.parameters) {
         _addParamSchemaImport(param.schema, importSet);
+        // Header values stay Strings (see the header parameters).
+        if (param.location != 'header') {
+          _addStrongImport(param.schema, importSet);
+        }
+      }
+
+      // A JSON body that is a strong scalar, or an array of them.
+      if (bodySchema != null && bodyPlans[op]!.type != null) {
+        _addStrongImport(bodySchema, importSet);
       }
     }
 
     return importSet;
+  }
+
+  /// Adds the package import of the strong type [schema] resolves to, looking
+  /// through arrays down to their items.
+  void _addStrongImport(SchemaObject schema, Set<String> importSet) {
+    final effective = _effectiveSchema(schema);
+    if (effective is ArraySchema) {
+      _addStrongImport(effective.items, importSet);
+    } else if (effective is PrimitiveSchema) {
+      final import = _scalars.importOf(
+        effective.primitiveType,
+        effective.format,
+      );
+      if (import != null) importSet.add(import);
+    }
   }
 
   /// Adds an import for a parameter schema if it resolves to a named generated type.
@@ -342,7 +383,15 @@ final class ServiceGenerator {
     Map<OperationItem, _BodyPlan> bodyPlans,
   ) {
     final importSet = _collectModelImports(ops, bodyPlans);
-    return importSet.toList()..sort();
+    // Package imports come before the relative ones.
+    return importSet.toList()..sort(
+      (a, b) =>
+          a.startsWith('package:') == b.startsWith('package:')
+              ? a.compareTo(b)
+              : a.startsWith('package:')
+              ? -1
+              : 1,
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -1229,12 +1278,17 @@ final class ServiceGenerator {
   /// string, ...): it has no `toJson`, so it is encoded as a JSON value. A
   /// `DateTime` is sent as its ISO-8601 string.
   Expression _scalarJsonBodyExpr(SchemaObject schema, bool bodyRequired) {
+    final strong =
+        schema is PrimitiveSchema
+            ? _scalars.toJson(schema.primitiveType, schema.format, 'body')
+            : null;
     final value =
-        _paramBaseType(schema) == 'DateTime'
+        strong ??
+        (_paramBaseType(schema) == 'DateTime'
             ? 'body.toIso8601String()'
             : schema is EnumSchema && schema.name != null
             ? 'body.toJson()'
-            : 'body';
+            : 'body');
     return CodeExpression(
       Code(
         bodyRequired
@@ -1259,6 +1313,14 @@ final class ServiceGenerator {
     final dart = names[p]!;
     // Dio stringifies query values with toString(), which for a DateTime emits
     // "2026-08-18 10:00:00.000" instead of an ISO-8601 instant.
+    if (_effectiveSchema(p.schema) case PrimitiveSchema(
+      :final primitiveType,
+      :final format,
+    ) when _scalars.isStrong(primitiveType, format)) {
+      return p.required
+          ? refer(dart).property('toString').call([])
+          : refer(dart).nullSafeProperty('toString').call([]);
+    }
     if (_paramIsDateTime(p.schema)) {
       return p.required
           ? refer(dart).property('toIso8601String').call([])
@@ -1442,10 +1504,10 @@ final class ServiceGenerator {
                   ? _untypedJsonBodyExpr()
                   : isScalar
                   ? _scalarJsonBodyExpr(schema, required)
-                  : _hasDateTimeItems(schema)
+                  : _hasWireItems(schema)
                   ? CodeExpression(
                     Code(
-                      _dateTimeArrayExpr(
+                      _wireArrayExpr(
                         schema as ArraySchema,
                         'body',
                         !required,
@@ -1601,7 +1663,7 @@ final class ServiceGenerator {
       }
     }
 
-    final encoder = FormBodyEncoder(_dateTimeConverter, warnings.add);
+    final encoder = FormBodyEncoder(_dateTimeConverter, warnings.add, _scalars);
     if (isMultipart) {
       final adds = encoder.multipartStatements(properties);
       return plan(
@@ -1746,11 +1808,16 @@ final class ServiceGenerator {
   }
 
   /// Whether a JSON array body holds `DateTime`s, directly or nested.
-  bool _hasDateTimeItems(SchemaObject schema) =>
+  bool _hasWireItems(SchemaObject schema) =>
       schema is ArraySchema &&
       (schema.items is PrimitiveSchema
-          ? _paramBaseType(schema.items) == 'DateTime'
-          : _hasDateTimeItems(schema.items));
+          ? _paramBaseType(schema.items) == 'DateTime' ||
+              _isStrongSchema(schema.items)
+          : _hasWireItems(schema.items));
+
+  bool _isStrongSchema(SchemaObject schema) =>
+      schema is PrimitiveSchema &&
+      _scalars.isStrong(schema.primitiveType, schema.format);
 
   /// Whether a JSON array body needs an explicit content type: Dio only
   /// infers JSON for maps and lists of maps.
@@ -1763,7 +1830,7 @@ final class ServiceGenerator {
 
   /// The data of a JSON array body that holds `DateTime`s: each one is sent
   /// as its ISO-8601 string.
-  String _dateTimeArrayExpr(
+  String _wireArrayExpr(
     ArraySchema schema,
     String value,
     bool nullable,
@@ -1772,9 +1839,17 @@ final class ServiceGenerator {
     final item = 'e$depth';
     final dot = nullable ? '?.' : '.';
     final items = schema.items;
+    final strong =
+        items is PrimitiveSchema
+            ? _scalars.toJson(items.primitiveType, items.format, item)
+            : null;
     final inner =
         items is ArraySchema
-            ? _dateTimeArrayExpr(items, item, _isNullableItem(items), depth + 1)
+            ? _wireArrayExpr(items, item, _isNullableItem(items), depth + 1)
+            : strong != null
+            ? (_isNullableItem(items)
+                ? '$item == null ? null : $strong'
+                : strong)
             : '$item${_isNullableItem(items) ? '?.' : '.'}toIso8601String()';
     return '$value${dot}map(($item) => $inner).toList()';
   }
@@ -1833,6 +1908,9 @@ final class ServiceGenerator {
       return targetClass;
     }
     return switch (schema) {
+      PrimitiveSchema(:final primitiveType, :final format)
+          when _scalars.isStrong(primitiveType, format) =>
+        _scalars.dartType(primitiveType, format)!,
       // Mirrors ModelGenerator's primitive mapping: string + date-time is a
       // DateTime, not a String.
       PrimitiveSchema(primitiveType: 'string', format: 'date-time') =>
@@ -1991,7 +2069,8 @@ final class ServiceGenerator {
     final effective = _effectiveSchema(schema);
     return effective is PrimitiveSchema &&
         effective.primitiveType == 'string' &&
-        effective.format != 'date-time';
+        effective.format != 'date-time' &&
+        !_scalars.isStrong(effective.primitiveType, effective.format);
   }
 
   /// Whether [schema] produces a Dart `DateTime` and therefore has to be

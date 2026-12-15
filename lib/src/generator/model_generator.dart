@@ -14,6 +14,7 @@ import '../parser/operation_naming.dart';
 import 'code_builder_emitter.dart';
 import 'code_builder_helpers.dart';
 import 'dio_prefix.dart';
+import 'strong_scalars.dart';
 
 /// Converts a [SpecDocument]'s schemas into a map of filename → Dart source.
 ///
@@ -31,6 +32,7 @@ final class ModelGenerator {
   final NameRegistry _registry;
   final DateTimeConverter _dateTimeConverter;
   final ModelClassModifier _modelClassModifier;
+  final StrongScalars _scalars;
 
   /// Optional warning sink for enum value sanitization and other advisory
   /// messages. Callers should route this to `log.warning` in the builder context.
@@ -40,13 +42,15 @@ final class ModelGenerator {
   /// like [NameRegistry].
   final ModelLayout _layout;
 
-  const ModelGenerator(
+  ModelGenerator(
     this._registry,
     this._layout,
     this._dateTimeConverter, {
     ModelClassModifier modelClassModifier = ModelClassModifier.final$,
+    StrongScalars? strongScalars,
     this.onWarning,
-  }) : _modelClassModifier = modelClassModifier;
+  }) : _modelClassModifier = modelClassModifier,
+       _scalars = strongScalars ?? StrongScalars();
 
   ClassModifier? get _classModifier => switch (_modelClassModifier) {
     ModelClassModifier.final$ => ClassModifier.final$,
@@ -77,6 +81,7 @@ final class ModelGenerator {
     for (final file in _layout.files) {
       final body = <Spec>[];
       final imports = <String>{};
+      _scalars.reset();
       var needsUndefined = false;
       var needsListEquals = false;
       var needsMapEquals = false;
@@ -102,6 +107,7 @@ final class ModelGenerator {
         needsDeepEquals = needsDeepEquals || specs.needsDeepEquals;
       }
       if (body.isEmpty) continue;
+      imports.addAll(_scalars.usedImports);
 
       result['models/$file'] = emitLibrary(
         Library((lib) {
@@ -632,12 +638,12 @@ final class ModelGenerator {
         .where((p) => !p.isReadOnly)
         .map((p) {
           if (p.specName == r'$additionalProperties') {
-            if (p.schema != null && _isGeneratedType(p.schema!)) {
+            final value = p.schema;
+            if (value != null && _isGeneratedType(value)) {
               return "  if (${p.fieldName}.isNotEmpty) 'additionalProperties': ${p.fieldName}.map((k, v) => MapEntry(k, v.toJson())),";
-            } else if (p.schema case final PrimitiveSchema prim
-                when prim.primitiveType == 'string' &&
-                    prim.format == 'date-time') {
-              final encode = _primitiveToJson(prim, 'v', false);
+            } else if (value != null &&
+                _wireItemToJson(value, 'v', 1) != null) {
+              final encode = _wireItemToJson(value, 'v', 1);
               return "  if (${p.fieldName}.isNotEmpty) 'additionalProperties': ${p.fieldName}.map((k, v) => MapEntry(k, $encode)),";
             } else {
               return "  if (${p.fieldName}.isNotEmpty) 'additionalProperties': ${p.fieldName},";
@@ -1632,6 +1638,8 @@ final class ModelGenerator {
   }
 
   String _primitiveType(String primitiveType, String? format) {
+    final strong = _scalars.dartType(primitiveType, format);
+    if (strong != null) return strong;
     if (primitiveType == 'string' && format == 'date-time') return 'DateTime';
     return switch (primitiveType) {
       'string' => 'String',
@@ -1734,6 +1742,12 @@ final class ModelGenerator {
           : '$access as ${_enumWireType(schema)}';
 
   String _primitiveFromJson(PrimitiveSchema schema, String jsonAccess) {
+    final strong = _scalars.fromJson(
+      schema.primitiveType,
+      schema.format,
+      jsonAccess,
+    );
+    if (strong != null) return strong;
     if (schema.primitiveType == 'string' && schema.format == 'date-time') {
       if (_dateTimeConverter == DateTimeConverter.timestamp) {
         return 'DateTime.fromMillisecondsSinceEpoch($jsonAccess as int)';
@@ -1807,6 +1821,12 @@ final class ModelGenerator {
   }
 
   String _primitiveFromJsonVar(PrimitiveSchema schema, String varName) {
+    final strong = _scalars.fromJson(
+      schema.primitiveType,
+      schema.format,
+      varName,
+    );
+    if (strong != null) return strong;
     if (schema.primitiveType == 'string' && schema.format == 'date-time') {
       if (_dateTimeConverter == DateTimeConverter.timestamp) {
         return 'DateTime.fromMillisecondsSinceEpoch($varName as int)';
@@ -1890,6 +1910,12 @@ final class ModelGenerator {
     String fieldName,
     bool isNullable,
   ) {
+    final strong = _scalars.toJson(
+      schema.primitiveType,
+      schema.format,
+      isNullable ? '$fieldName!' : fieldName,
+    );
+    if (strong != null) return strong;
     if (schema.primitiveType == 'string' && schema.format == 'date-time') {
       final access = isNullable ? '$fieldName!' : fieldName;
       if (_dateTimeConverter == DateTimeConverter.timestamp) {
@@ -1910,17 +1936,26 @@ final class ModelGenerator {
     if (_isGeneratedType(schema.items)) {
       return '$access.map((e) => e.toJson()).toList()';
     }
-    if (schema.items is PrimitiveSchema) {
-      final prim = schema.items as PrimitiveSchema;
-      if (prim.primitiveType == 'string' && prim.format == 'date-time') {
-        if (_dateTimeConverter == DateTimeConverter.timestamp) {
-          return '$access.map((e) => e.millisecondsSinceEpoch).toList()';
-        }
-        return '$access.map((e) => e.toIso8601String()).toList()';
-      }
-    }
+    final inner = _wireItemToJson(schema.items, 'e', 1);
+    if (inner != null) return '$access.map((e) => $inner).toList()';
     // Primitive arrays: JSON serializable natively
     return fieldName;
+  }
+
+  /// The expression writing the array item or map value [v] as JSON, or null
+  /// when it is JSON serializable as it is. Nested arrays are converted down
+  /// to their leaves; [depth] names the lambda parameter of each level.
+  String? _wireItemToJson(SchemaObject item, String v, int depth) {
+    if (item is ArraySchema && !_isGeneratedType(item)) {
+      final name = 'e$depth';
+      final inner = _wireItemToJson(item.items, name, depth + 1);
+      return inner == null ? null : '$v.map(($name) => $inner).toList()';
+    }
+    if (item is PrimitiveSchema && !_isGeneratedType(item)) {
+      final encoded = _primitiveToJson(item, v, false);
+      return encoded == v ? null : encoded;
+    }
+    return null;
   }
 
   // ---------------------------------------------------------------------------
@@ -1931,6 +1966,13 @@ final class ModelGenerator {
     for (final p in props) {
       // DateTime is not const-eligible
       if (p.isDateTime) return false;
+      // Neither are UuidValue and Decimal
+      if (p.schema case PrimitiveSchema(
+        :final primitiveType,
+        :final format,
+      ) when _scalars.isStrong(primitiveType, format)) {
+        return false;
+      }
       // List and Map are not const-eligible
       if (p.isListType || p.isMapType) return false;
       // CyclicRef is not const-eligible

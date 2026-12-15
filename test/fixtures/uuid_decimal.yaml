@@ -1,0 +1,86 @@
+openapi: 3.1.0
+info:
+  title: Invoices
+  version: 1.0.0
+servers:
+  - url: https://api.example.com
+paths:
+  /invoices/{invoiceId}:
+    get:
+      operationId: getInvoice
+      tags: [Invoices]
+      parameters:
+        - name: invoiceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: customerId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: minAmount
+          in: query
+          schema:
+            type: string
+            format: decimal
+      responses:
+        '200':
+          description: The invoice
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invoice'
+    put:
+      operationId: updateInvoice
+      tags: [Invoices]
+      parameters:
+        - name: invoiceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Invoice'
+      responses:
+        '200':
+          description: The invoice
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invoice'
+components:
+  schemas:
+    Invoice:
+      type: object
+      required: [id, amount]
+      properties:
+        id:
+          type: string
+          format: uuid
+        owner:
+          type: string
+          format: uuid
+        amount:
+          type: string
+          format: decimal
+        tax:
+          type: number
+          format: decimal
+        lineIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+        lineAmounts:
+          type: array
+          items:
+            type: string
+            format: decimal
