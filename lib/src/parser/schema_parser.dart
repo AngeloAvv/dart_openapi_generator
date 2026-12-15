@@ -205,7 +205,7 @@ final class SchemaParser {
 
     // 8a. nothing constrains the type → AnySchema (`Object?`)
     if (effectiveType == null && !_hasStructure(raw)) {
-      return AnySchema(name: name, description: raw['description'] as String?);
+      return AnySchema(name: name, description: _descriptionOf(raw, name));
     }
 
     // 8. type: object OR properties present OR no type (implicit object) → ObjectSchema

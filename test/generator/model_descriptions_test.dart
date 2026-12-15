@@ -98,6 +98,26 @@ void main() {
     });
   });
 
+  group('inline union branches', () {
+    test('the wrapper and each inline branch keep their own description', () {
+      final source = model('choice');
+      expect(
+        _docAbove(source, 'sealed class Choice').first,
+        'One of the inline shapes.',
+      );
+      expect(_docAbove(source, 'final class ChoiceVariant0'), [
+        'The inline object branch.',
+      ]);
+      expect(_docAbove(source, 'final class ChoiceString'), [
+        'The inline text branch.',
+      ]);
+    });
+  });
+
+  test('a titled unconstrained schema is documented by its title', () {
+    expect(_docAbove(model('any_value'), 'typedef AnyValue'), ['Any value']);
+  });
+
   group('multi-line and special characters', () {
     test('every line of a class description is a doc line', () {
       expect(_docAbove(model('notes'), 'final class Notes'), [

@@ -258,6 +258,20 @@ final class ModelGenerator {
     );
   }
 
+  /// [spec] with the `description` of [schema], when it has one, ahead of
+  /// its own doc comment.
+  Class _withDescription(Class spec, SchemaObject schema) {
+    final description = schema.description?.trim();
+    if (description == null || description.isEmpty) return spec;
+    return spec.rebuild(
+      (c) => c.docs.replace([
+        ...docLines(description),
+        if (spec.docs.isNotEmpty) '///',
+        ...spec.docs,
+      ]),
+    );
+  }
+
   _SchemaSpecs _specsForSchema(
     String specName,
     SchemaObject schema,
@@ -1248,13 +1262,16 @@ final class ModelGenerator {
       if (v.props.any((p) => p.isMapType)) needsMapEquals = true;
       imports.addAll(_collectImportsForProps(selfFile, v.props));
     }
-    for (final v in inlineProps) {
+    for (final (i, v) in inlineProps.indexed) {
       body.add(
-        _buildObjectClass(
-          className: _registry.dartClassName(v.specName),
-          props: v.props,
-          isConstEligible: _isConstEligible(v.props),
-          extendsClause: className,
+        _withDescription(
+          _buildObjectClass(
+            className: _registry.dartClassName(v.specName),
+            props: v.props,
+            isConstEligible: _isConstEligible(v.props),
+            extendsClause: className,
+          ),
+          inlineVariants[i].schema,
         ),
       );
     }
@@ -1265,11 +1282,14 @@ final class ModelGenerator {
       if (valueProp.isListType) needsListEquals = true;
       _addImportForSchema(selfFile, v.schema, imports);
       body.add(
-        _buildValueVariantClass(
-          className: _registry.dartClassName(v.specName),
-          wrapperClassName: className,
-          valueProp: valueProp,
-          isPolymorphic: isPolymorphic,
+        _withDescription(
+          _buildValueVariantClass(
+            className: _registry.dartClassName(v.specName),
+            wrapperClassName: className,
+            valueProp: valueProp,
+            isPolymorphic: isPolymorphic,
+          ),
+          v.schema,
         ),
       );
     }

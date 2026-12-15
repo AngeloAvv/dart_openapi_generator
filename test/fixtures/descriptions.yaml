@@ -75,3 +75,14 @@ components:
         text:
           type: string
           description: "Line one\nline two\r\nline three"
+    AnyValue:
+      title: Any value
+    Choice:
+      description: One of the inline shapes.
+      oneOf:
+        - type: object
+          description: The inline object branch.
+          properties:
+            name: {type: string}
+        - type: string
+          description: The inline text branch.
