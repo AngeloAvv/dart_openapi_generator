@@ -294,6 +294,7 @@ final client = MyApiClient(
 | `array` with `items` | Supported |
 | `allOf` | Flat merge of all `object` members, recursively through members that are `allOf` themselves; a member that is not an object (e.g. a `oneOf`) is reported as a warning |
 | `discriminator` on an `allOf` base | The base becomes a sealed class over the subtypes extending it; `fromJson` dispatches on the discriminator (explicit `mapping` or schema names) |
+| `description` / `title` | Doc comments on classes, enums, typedefs, unions and fields |
 | `oneOf` with `discriminator` | Sealed class + switch expression dispatch; opt-in `Unknown<Name>` variant for values the client does not know |
 | `discriminator.defaultMapping` | A missing or unmapped discriminator value decodes into the default schema, for `oneOf` and `allOf` bases; it takes precedence over the `Unknown<Name>` variant |
 | `oneOf` without `discriminator` | Sealed class + `fromJson` that tries each variant, most specific first |

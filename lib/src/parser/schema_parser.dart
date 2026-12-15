@@ -97,6 +97,20 @@ final class SchemaParser {
     return parseWithName(raw, jsonPointer, name, owner: owner);
   }
 
+  /// The documentation of the schema [raw]: its `description`, or, for a
+  /// component schema ([name] is set), its `title` when it has none.
+  static String? _descriptionOf(Map<String, dynamic> raw, String? name) {
+    final description = raw['description'];
+    if (description is String && description.trim().isNotEmpty) {
+      return description;
+    }
+    final title = raw['title'];
+    if (name != null && title is String && title.trim().isNotEmpty) {
+      return title;
+    }
+    return null;
+  }
+
   /// Internal entry point used by [RefResolver] to pass the resolved component name.
   SchemaObject parseWithName(
     Map<String, dynamic> raw,
@@ -181,7 +195,7 @@ final class SchemaParser {
 
     // 6. type: null (3.1+ standalone null schema) → NullSchema
     if (effectiveType == 'null') {
-      return NullSchema(name: name, description: raw['description'] as String?);
+      return NullSchema(name: name, description: _descriptionOf(raw, name));
     }
 
     // 7. type: array OR items key present → ArraySchema
@@ -191,7 +205,7 @@ final class SchemaParser {
 
     // 8a. nothing constrains the type → AnySchema (`Object?`)
     if (effectiveType == null && !_hasStructure(raw)) {
-      return AnySchema(name: name, description: raw['description'] as String?);
+      return AnySchema(name: name, description: _descriptionOf(raw, name));
     }
 
     // 8. type: object OR properties present OR no type (implicit object) → ObjectSchema
@@ -210,7 +224,7 @@ final class SchemaParser {
     if (effectiveType != null && primitives.contains(effectiveType)) {
       return PrimitiveSchema(
         name: name,
-        description: raw['description'] as String?,
+        description: _descriptionOf(raw, name),
         primitiveType: effectiveType,
         format: raw['format'] as String?,
         contentMediaType: raw['contentMediaType'] as String?,
@@ -363,14 +377,14 @@ final class SchemaParser {
     if (schemas.length == 1 && schemas.first.name != null) {
       return AllOfSchema(
         name: schemas.first.name,
-        description: raw['description'] as String?,
+        description: _descriptionOf(raw, name),
         schemas: schemas,
         isNullable: allOfNullable,
       );
     }
     return AllOfSchema(
       name: name,
-      description: raw['description'] as String?,
+      description: _descriptionOf(raw, name),
       schemas: schemas,
       isNullable: allOfNullable,
     );
@@ -482,7 +496,7 @@ final class SchemaParser {
 
     return OneOfSchema(
       name: name,
-      description: raw['description'] as String?,
+      description: _descriptionOf(raw, name),
       variants: variants,
       discriminatorPropertyName: discriminatorPropertyName,
       discriminatorMapping: discriminatorMapping,
@@ -643,7 +657,7 @@ final class SchemaParser {
             : present;
     return EnumSchema(
       name: name,
-      description: raw['description'] as String?,
+      description: _descriptionOf(raw, name),
       enumType: enumType,
       values: values,
       isNullable:
@@ -702,7 +716,7 @@ final class SchemaParser {
     );
     return ArraySchema(
       name: name,
-      description: raw['description'] as String?,
+      description: _descriptionOf(raw, name),
       items: items,
       isNullable: isNullable,
     );
@@ -736,6 +750,7 @@ final class SchemaParser {
           SchemaProperty(
             specName: propName,
             schema: propSchema,
+            description: value['description'] as String?,
             isRequired: requiredList.contains(propName),
             constraints: _constraintsOf(value),
             isReadOnly: _refResolver.declaresFlag(value, 'readOnly'),
@@ -760,7 +775,7 @@ final class SchemaParser {
 
     return ObjectSchema(
       name: name,
-      description: raw['description'] as String?,
+      description: _descriptionOf(raw, name),
       properties: properties,
       required: requiredList,
       additionalProperties: additionalProperties,

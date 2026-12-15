@@ -227,6 +227,10 @@ final class SchemaProperty {
   final bool isReadOnly;
   final bool isWriteOnly;
 
+  /// The `description` written on the property itself, next to its type or
+  /// `$ref`; never the description of a referenced component schema.
+  final String? description;
+
   const SchemaProperty({
     required this.specName,
     required this.schema,
@@ -234,6 +238,7 @@ final class SchemaProperty {
     this.constraints = const {},
     this.isReadOnly = false,
     this.isWriteOnly = false,
+    this.description,
   });
 }
 
