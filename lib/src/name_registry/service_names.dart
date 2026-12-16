@@ -7,6 +7,7 @@ import 'name_converter.dart';
 /// (`servers` and `serverN`) are reserved per document.
 const Set<String> kClientMemberNames = {
   'bearerAuth',
+  'oauth2Auth',
   'basicAuth',
   'apiKeyAuth',
   'apiKeyQueryAuth',
