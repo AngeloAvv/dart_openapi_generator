@@ -263,10 +263,7 @@ final class ServiceGenerator {
       // Parameter imports (enum/object/allOf types used in path/query/header params)
       for (final param in op.parameters.map(_supportedContent)) {
         _addParamSchemaImport(param.schema, importSet);
-        // Schema headers stay Strings; content headers use their schema type.
-        if (param.location != 'header' || param.contentMediaType != null) {
-          _addStrongImport(param.schema, importSet);
-        }
+        _addStrongImport(param.schema, importSet);
       }
 
       // A JSON body that is a strong scalar, or an array of them.
@@ -542,9 +539,7 @@ final class ServiceGenerator {
           Parameter((param) {
             param.name = dartName;
             param.type = refer(
-              p.contentMediaType == null
-                  ? (p.required ? 'String' : 'String?')
-                  : _schemaParamType(p.schema, required: p.required),
+              _schemaParamType(p.schema, required: p.required),
             );
             param.named = true;
             param.required = p.required;
@@ -774,7 +769,11 @@ final class ServiceGenerator {
     return Block.of([
       ..._buildWarningComments(op),
       ..._buildHeaderStatements(headerParams, names),
-      ..._buildQueryStatements(queryParams, names),
+      ..._buildReservedQueryStatements(queryParams, names),
+      ..._buildQueryStatements(
+        queryParams.where((p) => !_isReserved(p)).toList(),
+        names,
+      ),
       for (final statement in body.statements) Code(statement),
       ..._buildDioCallStatements(
         op,
@@ -985,6 +984,182 @@ final class ServiceGenerator {
     }
   }
 
+  bool _isReserved(ParameterObject p) =>
+      p.location == 'query' && p.allowReserved;
+
+  /// The Dart source of a wire value turned into text, for the scalar [dart]
+  /// of [schema].
+  String _scalarText(String dart, SchemaObject schema) {
+    if (_paramNeedsToJson(schema)) return '$dart.toJson().toString()';
+    if (_strongText(schema, dart) case final text?) return text;
+    if (_pathParamIsString(schema)) return dart;
+    if (_paramIsDateTime(schema)) return _dateTimeToWire(dart);
+    return '$dart.toString()';
+  }
+
+  /// The Dart source of the items of the array parameter [dart], as wire
+  /// values with the `null` ones left out.
+  String _itemsText(String dart, SchemaObject schema) {
+    final items = _emit(_arrayItemsExpr(refer(dart), schema));
+    final effective = _effectiveSchema(schema);
+    final nullable =
+        effective is ArraySchema && _isNullableItem(effective.items);
+    return nullable ? '$items.nonNulls' : items;
+  }
+
+  /// The Dart source of the key/value map of the object parameter [dart].
+  String _entriesText(String dart, SchemaObject schema) {
+    final map = _paramNeedsToJson(schema) ? '$dart.toJson()' : dart;
+    return '$map.entries';
+  }
+
+  /// The Dart source of the value of the `path` or `header` parameter [p],
+  /// written in the `simple`, `label` or `matrix` style it declares. The
+  /// pieces are percent-encoded when [encode] is set (a path); a header value
+  /// is written as is.
+  String _styledValueText(
+    ParameterObject p,
+    _ParameterNames names, {
+    required bool encode,
+  }) {
+    if (p.contentMediaType != null) {
+      final value =
+          _isJsonParam(p)
+              ? _emit(_jsonParamExpr(p, names))
+              : _scalarText(names[p]!, p.schema);
+      return encode ? 'Uri.encodeComponent($value)' : value;
+    }
+    final kind = _parameterKind(p.schema);
+    final serialization = ParameterSerialization.resolve(
+      p,
+      kind,
+      onWarning: onWarning,
+    );
+    final dart = names[p]!;
+    String enc(String e) => encode ? 'Uri.encodeComponent($e)' : e;
+    final style = serialization.style;
+    final explode = serialization.explode;
+    final matrixName = dartStringLiteral(
+      ';${encode ? Uri.encodeComponent(p.name) : p.name}',
+    );
+    String lead(String value, {bool named = true}) => switch (style) {
+      ParameterStyle.label => "'.' + $value",
+      ParameterStyle.matrix when named =>
+        '${dartStringLiteral(';${encode ? Uri.encodeComponent(p.name) : p.name}=')} + $value',
+      _ => value,
+    };
+
+    switch (kind) {
+      case ParameterValueKind.primitive:
+        final scalar = _scalarText(dart, p.schema);
+        // A string is written as is, as it always was.
+        if (style == ParameterStyle.simple) {
+          return encode ? enc(scalar) : scalar;
+        }
+        return lead(enc(scalar));
+      case ParameterValueKind.array:
+        final items =
+            '${_itemsText(dart, p.schema)}.map((e) => ${enc('e.toString()')})';
+        if (!explode) return lead("$items.join(',')");
+        return switch (style) {
+          ParameterStyle.label => "'.' + $items.join('.')",
+          ParameterStyle.matrix =>
+            "$items.map((e) => $matrixName + '=' + e).join()",
+          _ => "$items.join(',')",
+        };
+      case ParameterValueKind.object:
+        final entries = _entriesText(dart, p.schema);
+        if (!explode) {
+          final pairs =
+              '[for (final e in $entries) if (e.value != null) '
+              '...[${enc('e.key')}, ${enc('e.value.toString()')}]]';
+          return lead("$pairs.join(',')");
+        }
+        final pairs =
+            '[for (final e in $entries) if (e.value != null) '
+            "${enc('e.key')} + '=' + ${enc('e.value.toString()')}]";
+        return switch (style) {
+          ParameterStyle.label => "'.' + $pairs.join('.')",
+          ParameterStyle.matrix => "$pairs.map((e) => ';' + e).join()",
+          _ => "$pairs.join(',')",
+        };
+    }
+  }
+
+  /// Keep reserved query characters, escaping '#' so it cannot start a fragment.
+  /// Uri also percent-encodes square brackets in the final query.
+  String _reserved(String e) => "Uri.encodeFull($e).replaceAll('#', '%23')";
+
+  /// The statements collecting, in `reservedQuery`, the parameters that
+  /// declare `allowReserved`: RFC 3986 reserved characters stay as they are,
+  /// everything else is percent-encoded.
+  List<Code> _buildReservedQueryStatements(
+    List<ParameterObject> queryParams,
+    _ParameterNames names,
+  ) {
+    final reserved = queryParams.where(_isReserved).toList();
+    if (reserved.isEmpty) return const [];
+    return [
+      const Code('final reservedQuery = <String>[];'),
+      for (final p in reserved)
+        if (p.required)
+          Code(_reservedStatement(p, names))
+        else
+          Code(
+            'if (${names[p]!} != null) '
+            '{ ${_reservedStatement(p, names)} }',
+          ),
+    ];
+  }
+
+  String _reservedStatement(ParameterObject p, _ParameterNames names) {
+    final dart = names[p]!;
+    final key = Uri.encodeQueryComponent(p.name);
+    final eq = dartStringLiteral('$key=');
+    if (p.contentMediaType != null) {
+      final value = _styledValueText(p, names, encode: false);
+      return 'reservedQuery.add($eq + ${_reserved(value)});';
+    }
+    final kind = _parameterKind(p.schema);
+    final serialization = ParameterSerialization.resolve(
+      p,
+      kind,
+      onWarning: onWarning,
+    );
+    switch (kind) {
+      case ParameterValueKind.primitive:
+        return 'reservedQuery.add($eq + ${_reserved(_scalarText(dart, p.schema))});';
+      case ParameterValueKind.array:
+        final items =
+            '${_itemsText(dart, p.schema)}.map((e) => ${_reserved('e.toString()')})';
+        if (serialization.explode) {
+          return 'reservedQuery.addAll($items.map((e) => $eq + e));';
+        }
+        final separator = switch (serialization.style) {
+          ParameterStyle.spaceDelimited => '%20',
+          ParameterStyle.pipeDelimited => '|',
+          _ => ',',
+        };
+        return 'reservedQuery.add($eq + '
+            "$items.join(${dartStringLiteral(separator)}));";
+      case ParameterValueKind.object:
+        final entries = _entriesText(dart, p.schema);
+        final value = _reserved('e.value.toString()');
+        const name = 'Uri.encodeQueryComponent(e.key)';
+        if (serialization.style == ParameterStyle.deepObject) {
+          final open = dartStringLiteral('$key[');
+          return 'reservedQuery.addAll([for (final e in $entries) '
+              "if (e.value != null) $open + $name + ']=' + $value]);";
+        }
+        if (serialization.explode) {
+          return 'reservedQuery.addAll([for (final e in $entries) '
+              "if (e.value != null) $name + '=' + $value]);";
+        }
+        return 'reservedQuery.add($eq + [for (final e in $entries) '
+            "if (e.value != null) ...[${_reserved('e.key')}, $value]].join(','));";
+    }
+  }
+
   String _emit(Expression e) => e.accept(DartEmitter()).toString();
 
   /// The list sent for the array parameter [dart]: its items as wire values.
@@ -1121,7 +1296,9 @@ final class ServiceGenerator {
     if (!isGetLike && body.data != null) {
       namedArgs['data'] = body.data!;
     }
-    if (queryParams.isNotEmpty) {
+    final hasReservedQuery = queryParams.any(_isReserved);
+    final hasOrdinaryQuery = queryParams.any((p) => !_isReserved(p));
+    if (hasReservedQuery || hasOrdinaryQuery) {
       namedArgs['queryParameters'] = refer('queryParameters');
     }
     namedArgs['options'] = _buildOptionsExpr(
@@ -1144,19 +1321,50 @@ final class ServiceGenerator {
       namedArgs['onReceiveProgress'] = refer('onReceiveProgress');
     }
 
-    // pathExpr contains a Dart string interpolation literal — Code escape hatch
     final pathExpr = _requestPath(op, pathParams, names);
+    final reservedStatements = <Code>[
+      if (hasReservedQuery) ...[
+        if (!hasOrdinaryQuery)
+          const Code('final queryParameters = <String, dynamic>{};'),
+        // An empty multi list overrides a Dio default without emitting a pair.
+        // Each name is encoded, so the first '=' is the name/value separator.
+        Code(
+          "for (final pair in reservedQuery) { "
+          "final key = Uri.decodeQueryComponent(pair.substring(0, pair.indexOf('='))); "
+          "queryParameters.putIfAbsent(key, () => const "
+          "${dioRef('ListParam')}(<String>[], ${dioRef('ListFormat')}.multi)); }",
+        ),
+        Code('var requestPath = $pathExpr;'),
+        // Let Dio resolve and clean the path before appending the raw query.
+        // An absolute path bypasses Dio's relative URL cleanup on dispatch.
+        Code(
+          "if (reservedQuery.isNotEmpty) { "
+          "if (reservedQuery.any((pair) => pair.contains('//')) && "
+          "!requestPath.startsWith(RegExp(r'https?:')) && "
+          "_dio.options.baseUrl.startsWith(RegExp(r'https?:'))) { "
+          "requestPath = ${dioRef('RequestOptions')}(path: requestPath, "
+          "baseUrl: _dio.options.baseUrl).uri.toString(); } "
+          "requestPath += (requestPath.contains('?') ? '&' : '?') + "
+          "reservedQuery.join('&'); }",
+        ),
+      ],
+    ];
     final dioCall =
         refer('_dio')
             .property(dioMethod)
             .call(
-              [CodeExpression(Code(pathExpr))],
+              [
+                CodeExpression(
+                  Code(hasReservedQuery ? 'requestPath' : pathExpr),
+                ),
+              ],
               namedArgs,
               [refer(dioTypeParam)],
             )
             .awaited;
 
     return [
+      ...reservedStatements,
       isVoid
           ? dioCall.statement
           : declareFinal('response').assign(dioCall).statement,
@@ -1378,6 +1586,8 @@ final class ServiceGenerator {
       description: p.description,
       required: p.required,
       schema: const PrimitiveSchema(primitiveType: 'string'),
+      contentMediaType: p.contentMediaType,
+      allowReserved: p.allowReserved,
       style: p.style,
       explode: p.explode,
     );
@@ -1449,7 +1659,8 @@ final class ServiceGenerator {
         (_paramIsDateTime(p.schema) || _paramIsDate(p.schema))) {
       return _qpValueExpr(p, names);
     }
-    return refer(names[p]!);
+    if (p.contentMediaType != null) return refer(names[p]!);
+    return CodeExpression(Code(_styledValueText(p, names, encode: false)));
   }
 
   Expression _qpValueExpr(ParameterObject p, _ParameterNames names) {
@@ -2151,63 +2362,41 @@ final class ServiceGenerator {
     List<ParameterObject> pathParams,
     _ParameterNames names,
   ) {
-    // Only the literal text is escaped: the interpolated expressions are Dart
-    // code and may contain string literals of their own.
-    var result = path.replaceAll("'", r"\'");
-    for (final p in pathParams) {
-      final dartName = names[p]!;
-      // Uri.encodeComponent takes a String, so every parameter that is not one
-      // has to be converted first — otherwise the generated service does not
-      // compile (an `int` path parameter used to emit
-      // `Uri.encodeComponent(id)`).
-      //
-      // Generated types serialize through toJson() to get their wire value;
-      // .toString() then covers enums whose wire values are numbers.
-      final String valueExpr;
-      if (_isJsonParam(p)) {
-        valueExpr = _emit(_jsonParamExpr(p, names));
-      } else if (_paramNeedsToJson(p.schema)) {
-        if (_pathParamIsObjectLike(p.schema)) {
-          onWarning?.call(
-            'Path parameter "${p.name}" is an object; serialized with '
-            'toJson().toString(), which writes a Dart map literal into the '
-            'URL. OpenAPI "style"/"explode" serialization of object path '
-            'parameters is not supported.',
-          );
-        }
-        valueExpr = '$dartName.toJson().toString()';
-      } else if (_strongText(p.schema, dartName) case final text?) {
-        valueExpr = text;
-      } else if (_pathParamIsString(p.schema)) {
-        valueExpr = dartName;
-      } else if (_paramIsDateTime(p.schema)) {
-        // Path params are always required, so no null-aware access is needed.
-        valueExpr = _dateTimeToWire(dartName);
-      } else {
-        if (p.schema is ArraySchema) {
-          onWarning?.call(
-            'Path parameter "${p.name}" is an array; serialized with '
-            'toString(). OpenAPI "style"/"explode" are not supported.',
-          );
-        }
-        valueExpr = '$dartName.toString()';
-      }
-      result = result.replaceAll(
-        '{${p.name.replaceAll("'", r"\'")}}',
-        '\${Uri.encodeComponent($valueExpr)}',
-      );
+    final buffer = StringBuffer("'");
+    var last = 0;
+    for (final match in RegExp(r'\{([^}]+)\}').allMatches(path)) {
+      final param = pathParams.where((p) => p.name == match.group(1));
+      if (param.isEmpty) continue;
+      buffer.write(_escapePathText(path.substring(last, match.start)));
+      // The value is written in the style of the parameter, each piece
+      // percent-encoded (`Uri.encodeComponent` takes a String, so what is not
+      // one is converted first; generated types use their wire value).
+      buffer.write('\${${_styledValueText(param.first, names, encode: true)}}');
+      last = match.end;
     }
-    return "'$result'";
+    buffer.write(_escapePathText(path.substring(last)));
+    buffer.write("'");
+    return buffer.toString();
   }
 
-  /// Unwraps an anonymous `allOf` wrapper (the OpenAPI 3.0 `nullable` pattern,
-  /// `allOf: [$ref, {nullable: true}]`) to the schema that actually carries the
-  /// type; any other schema is returned unchanged.
-  SchemaObject _effectiveSchema(SchemaObject schema) => switch (schema) {
-    AllOfSchema() when schema.name == null && schema.schemas.isNotEmpty =>
-      schema.schemas.first,
-    _ => schema,
-  };
+  String _escapePathText(String text) => text
+      .replaceAll(r'\', r'\\')
+      .replaceAll("'", r"\'")
+      .replaceAll(r'$', r'\$');
+
+  /// Unwraps anonymous compositions and references to scalar or array aliases.
+  /// Named compositions with a generated class keep their own representation.
+  SchemaObject _effectiveSchema(SchemaObject schema) {
+    if (schema is! AllOfSchema || schema.schemas.isEmpty) return schema;
+    final member = _effectiveSchema(schema.schemas.first);
+    if (schema.name == null ||
+        (schema.schemas.length == 1 &&
+            schema.name == schema.schemas.single.name &&
+            (member is PrimitiveSchema || member is ArraySchema))) {
+      return member;
+    }
+    return schema;
+  }
 
   /// Whether [schema] already produces a Dart `String`, i.e. needs no
   /// conversion before [Uri.encodeComponent].
@@ -2259,15 +2448,6 @@ final class ServiceGenerator {
   /// so path and query parameters are always serialized as ISO-8601 (the
   /// default converter) even when models use the `timestamp` converter.
   String _dateTimeToWire(String dartName) => '$dartName.toIso8601String()';
-
-  /// Whether [schema] is a named object-like schema (object, allOf or oneOf)
-  /// as opposed to an enum, which serializes to a scalar wire value.
-  bool _pathParamIsObjectLike(SchemaObject schema) {
-    final effective = _effectiveSchema(schema);
-    return effective is ObjectSchema ||
-        effective is AllOfSchema ||
-        effective is OneOfSchema;
-  }
 
   String _pathToMethodSuffix(String path) {
     return path
@@ -2335,6 +2515,8 @@ final class ServiceGenerator {
     'onReceiveProgress',
     'specHeaders',
     'queryParameters',
+    'reservedQuery',
+    'requestPath',
     'response',
     'data',
     'formData',

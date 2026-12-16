@@ -426,6 +426,7 @@ final class OperationParser {
       final description = paramMap['description'] as String?;
       final style = paramMap['style'] as String?;
       final explode = paramMap['explode'] as bool?;
+      final allowReserved = paramMap['allowReserved'] as bool? ?? false;
 
       // A parameter is described by `schema`, or by `content` with a single
       // media type whose schema types the value.
@@ -465,6 +466,7 @@ final class OperationParser {
           style: style,
           explode: explode,
           contentMediaType: contentMediaType,
+          allowReserved: allowReserved,
         ),
       );
     }
