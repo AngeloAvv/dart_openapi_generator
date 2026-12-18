@@ -1669,6 +1669,48 @@ void main() {
       'services/user_api.dart',
     );
 
+    test(
+      'URI bodies and list items use the strong decoder after null checks',
+      () {
+        const uri = PrimitiveSchema(
+          primitiveType: 'string',
+          format: 'uri',
+          isNullable: true,
+        );
+        final body = sourceFor(uri);
+        expect(body, contains('Future<Uri?>'));
+        expect(body, contains('return null;'));
+        expect(body, contains('Uri.parse(data as String)'));
+        final list = sourceFor(const ArraySchema(items: uri));
+        expect(list, contains('e == null ? null : Uri.parse(e as String)'));
+      },
+    );
+
+    test(
+      'null-only list items and nullable scalar aliases keep their type',
+      () {
+        final nulls = sourceFor(const ArraySchema(items: NullSchema()));
+        expect(nulls, contains('Future<List<Null>>'));
+        expect(nulls, contains('e as Null'));
+        final labels = sourceFor(
+          const ArraySchema(
+            items: AllOfSchema(
+              name: 'Alias',
+              schemas: [
+                PrimitiveSchema(
+                  name: 'Label',
+                  primitiveType: 'string',
+                  isNullable: true,
+                ),
+              ],
+            ),
+          ),
+        );
+        expect(labels, contains('Future<List<String?>>'));
+        expect(labels, contains('e == null ? null : e as String'));
+      },
+    );
+
     test('a nullable named body is Future<X?> and returns null', () {
       // What the parser makes of anyOf: [{$ref: User}, {type: 'null'}].
       final src = sourceFor(
@@ -1846,6 +1888,30 @@ void main() {
       );
       expect(src, contains('List<String?> body'));
       expect(src, contains('data: jsonEncode(body),'));
+    });
+
+    test('chained URI aliases in requests use nullable wire strings', () {
+      final src = postSource(
+        const ArraySchema(
+          items: AllOfSchema(
+            name: 'Alias',
+            schemas: [
+              AllOfSchema(
+                schemas: [
+                  PrimitiveSchema(
+                    name: 'Link',
+                    primitiveType: 'string',
+                    format: 'uri',
+                    isNullable: true,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+      expect(src, contains('List<Uri?> body'));
+      expect(src, contains('e == null ? null : e.toString()'));
     });
 
     test('a list of date-times is sent as their wire values', () {

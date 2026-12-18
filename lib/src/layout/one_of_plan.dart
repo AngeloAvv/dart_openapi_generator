@@ -5,7 +5,7 @@ import '../name_registry/name_converter.dart';
 /// One branch of a `oneOf`, classified once for the whole pipeline.
 ///
 /// [index] is the branch's position in `OneOfSchema.variants`, preserved so
-/// that generated names (`<Wrapper>Variant<index>`) and warning messages stay
+/// that generated names (`<Wrapper>Variant<index>`) stay
 /// stable when a branch in the middle is skipped.
 sealed class OneOfBranch {
   final int index;
@@ -149,12 +149,13 @@ final class OneOfPlan {
 
       for (var i = 0; i < schema.variants.length; i++) {
         final variant = schema.variants[i];
+        final sourceIndex = schema.sourceIndices?[i] ?? i;
 
         if (isCyclicRef(variant)) {
           branches.add(
             SkippedBranch(
               i,
-              '${schema.keyword} variant $i of "$wrapper" is a cyclic reference; '
+              '${schema.keyword} variant $sourceIndex of "$wrapper" is a cyclic reference; '
               'skipped.',
             ),
           );
@@ -169,7 +170,7 @@ final class OneOfPlan {
             branches.add(
               SkippedBranch(
                 i,
-                '${schema.keyword} variant $i of "$wrapper" resolves to "$refName", '
+                '${schema.keyword} variant $sourceIndex of "$wrapper" resolves to "$refName", '
                 'which '
                 'is not a schema under #/components/schemas; the branch is '
                 'skipped and will not be decodable. Move the referenced schema '
@@ -186,7 +187,7 @@ final class OneOfPlan {
               : '$wrapper${_typeSuffix(variant, i)}',
         );
         synthesizedSources[specName] =
-            '#/components/schemas/$wrapper/${schema.keyword}/$i';
+            '#/components/schemas/$wrapper/${schema.keyword}/$sourceIndex';
         branches.add(
           variant is ObjectSchema
               ? InlineObjectBranch(i, specName, variant)

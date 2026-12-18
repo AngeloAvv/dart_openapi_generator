@@ -168,7 +168,11 @@ final class OneOfSchema extends SchemaObject {
   final Map<String, String>? discriminatorMapping;
   final String? discriminatorDefaultMapping;
 
+  /// Original branch positions when null branches were removed.
+  final List<int>? sourceIndices;
+
   const OneOfSchema({
+    this.sourceIndices,
     super.name,
     super.description,
     super.isNullable,
@@ -323,3 +327,9 @@ bool _isUntypedSchema(SchemaObject schema, Map<SchemaObject, bool> memo) {
   memo[schema] = result;
   return result;
 }
+
+/// Follow single-member aliases without flattening object compositions.
+SchemaObject aliasTarget(SchemaObject schema) => switch (schema) {
+  AllOfSchema(schemas: [final member]) => aliasTarget(member),
+  _ => schema,
+};

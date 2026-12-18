@@ -18,11 +18,7 @@ Future<void> main(List<String> args, SendPort port) async {
   final pet = Pet.fromJson({'id': 'p1', 'name': 'Tom'});
   results['pet json'] = pet.toJson();
 
-  final collar = Collar.fromJson({
-    'label': 'x',
-    'color': 'red',
-    'additionalProperties': {'weight': 3},
-  });
+  final collar = Collar.fromJson({'label': 'x', 'color': 'red', 'weight': 3});
   results['collar color'] = collar.color;
   results['collar extra'] = collar.additionalProperties;
 

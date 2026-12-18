@@ -243,8 +243,44 @@ paths:
               schema:
                 anyOf:
                   - type: "null"
+  /matrix:
+    get:
+      operationId: getMatrix
+      responses:
+        "200":
+          description: A nullable reference to nested arrays
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: "#/components/schemas/Matrix"
+                  - type: "null"
+  /devices/update:
+    post:
+      operationId: updateDevice
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              anyOf:
+                - $ref: "#/components/schemas/Device"
+                - type: "null"
+      responses:
+        "204":
+          description: Updated
 components:
   schemas:
+    Matrix:
+      type: array
+      items:
+        type: [array, "null"]
+        items:
+          type: [string, "null"]
+          format: date-time
+    TagAlias:
+      allOf:
+        - $ref: "#/components/schemas/Tag"
     MaybeDevice:
       anyOf:
         - $ref: "#/components/schemas/Device"
@@ -252,6 +288,10 @@ components:
     Pairing:
       type: object
       properties:
+        matrix:
+          anyOf:
+            - $ref: "#/components/schemas/Matrix"
+            - type: "null"
         slots:
           type: array
           items:
@@ -306,7 +346,7 @@ components:
           $ref: "#/components/schemas/Owner"
         tag:
           anyOf:
-            - $ref: "#/components/schemas/Tag"
+            - $ref: "#/components/schemas/TagAlias"
             - type: "null"
         tagCopy:
           allOf:

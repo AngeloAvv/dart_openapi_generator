@@ -22,31 +22,29 @@ import 'source_map.dart';
 ///   - 3.1/3.2: `type: [T, 'null']` → `isNullable: true`, extract T as effective type
 ///   - Both present simultaneously → throw [OpenApiParseException]
 ///
-/// Inline enums:
-///   An `enum` declared inline on a property of a named (or body-owned) object
-///   is hoisted into a named [EnumSchema] called `<Owner><Property>` (e.g.
-///   `TicketStatus`), so it is generated as an enum class exactly like a
-///   `$ref` to a component enum. The hoisted schemas are exposed through
-///   [hoistedEnums]; the caller registers them next to the component schemas.
+/// Inline enums and unions:
+///   Inline property enums and unions are named `<Owner><Property>` and
+///   generated like components. The hoisted schemas are exposed through
+///   [hoistedSchemas]; the caller registers them next to the component schemas.
 ///
 /// One instance per parse invocation. Holds a [RefResolver] for `$ref` delegation.
 final class SchemaParser {
   final SourceMap _sourceMap;
   final RefResolver _refResolver;
 
-  /// Hoisted enums by their `<Owner>.<property>` key, so that a schema parsed
+  /// Hoisted schemas by their `<Owner>.<property>` key, so that a schema parsed
   /// twice (once as a component, once through a `$ref`) hoists once.
-  final _hoistedByKey = <(String, String), EnumSchema>{};
+  final _hoistedByKey = <(String, String), SchemaObject>{};
 
-  /// Every hoisted enum by its spec name.
-  final _hoisted = <String, EnumSchema>{};
+  /// Every hoisted schema by its spec name.
+  final _hoisted = <String, SchemaObject>{};
 
   /// PascalCase forms of every name taken so far (a component schema or an
-  /// earlier hoisted enum): two spec names with the same PascalCase form would
+  /// earlier hoisted schema): two spec names with the same PascalCase form would
   /// be the same Dart class.
   final Set<String> _takenClassNames;
 
-  /// [reservedNames] are the spec names a hoisted enum must not take: the
+  /// [reservedNames] are the spec names a hoisted schema must not take: the
   /// component schemas.
   SchemaParser(
     this._sourceMap,
@@ -57,7 +55,7 @@ final class SchemaParser {
     _refResolver.bindParser(this);
   }
 
-  /// Takes [names] out of the spec names a `$ref` pointer or a hoisted enum may
+  /// Takes [names] out of the spec names a `$ref` pointer or a hoisted schema may
   /// be given: the names of models generated for inline operation bodies.
   void reserveClassNames(Iterable<String> names) {
     _takenClassNames.addAll(names.map(toPascalCase));
@@ -77,8 +75,8 @@ final class SchemaParser {
     return candidate;
   }
 
-  /// Enums hoisted out of inline property schemas so far, by spec name.
-  Map<String, EnumSchema> get hoistedEnums => Map.unmodifiable(_hoisted);
+  /// Enums and unions hoisted out of inline property schemas so far, by spec name.
+  Map<String, SchemaObject> get hoistedSchemas => Map.unmodifiable(_hoisted);
 
   /// Parses [raw] at [jsonPointer] into a [SchemaObject].
   ///
@@ -411,9 +409,9 @@ final class SchemaParser {
   /// payload only needs one matching shape, so an `anyOf` is generated
   /// exactly like a `oneOf`: a sealed class whose `fromJson` dispatches on a
   /// `discriminator`, when one is declared, and otherwise tries the branches
-  /// most specific first and returns the first that decodes. A payload
-  /// matching several branches is therefore not an error: the most specific
-  /// branch wins.
+  /// by descending required and then declared property counts. Ties,
+  /// including overlapping scalar branches, follow spec order. The first
+  /// branch that decodes wins.
   ///
   /// `{type: 'null'}` branches are not variants: they make the result
   /// nullable. That covers the OpenAPI 3.1 spelling of an optional reference,
@@ -424,15 +422,37 @@ final class SchemaParser {
     String pointer,
     String? name,
   ) {
-    final anyOfList = raw['anyOf'] as List?;
-    if (anyOfList == null || anyOfList.isEmpty) {
+    final anyOfList = raw['anyOf'];
+    if (anyOfList is! List || anyOfList.isEmpty) {
       throw OpenApiParseException(
         '"anyOf" must be a non-empty list of schemas.',
         jsonPointer: '$pointer/anyOf',
         sourceSpan: _sourceMap.spanAt('$pointer/anyOf'),
       );
     }
+    final type = raw['type'];
+    if (type is List) _normalizeTypeArray(type, raw, pointer);
     final all = _parseBranches(anyOfList, '$pointer/anyOf');
+    if (type == 'null' ||
+        (type is List && type.isNotEmpty && type.every((t) => t == 'null'))) {
+      if (all.any(
+        (v) =>
+            v is NullSchema ||
+            v.isNullable ||
+            isUntypedSchema(v) ||
+            unionAdmitsNull(v),
+      )) {
+        return NullSchema(
+          name: name,
+          description: raw['description'] as String?,
+        );
+      }
+      throw OpenApiParseException(
+        'The "type" beside "anyOf" only allows null, which every branch excludes: no value is valid.',
+        jsonPointer: pointer,
+        sourceSpan: _sourceMap.spanAt(pointer),
+      );
+    }
     // Index of each kept branch in the spec, for diagnostics.
     final sourceIndices = [
       for (var i = 0; i < all.length; i++)
@@ -550,10 +570,16 @@ final class SchemaParser {
     // is a `num?` with either keyword.
     final nonNull = variants.where((v) => v is! NullSchema).toList();
     if (raw['discriminator'] == null && _isIntegerOrNumber(nonNull)) {
+      final type = raw['type'];
+      final integerOnly =
+          type == 'integer' ||
+          (type is List &&
+              type.contains('integer') &&
+              !type.contains('number'));
       return PrimitiveSchema(
         name: name,
         description: raw['description'] as String?,
-        primitiveType: numericPrimitiveType,
+        primitiveType: integerOnly ? 'integer' : numericPrimitiveType,
         // An anyOf has already weighed its branches against the `type` beside
         // it (see [_parseAnyOf]).
         isNullable:
@@ -632,6 +658,7 @@ final class SchemaParser {
       description: _descriptionOf(raw, name),
       isNullable: isNullable,
       isAnyOf: keyword == 'anyOf',
+      sourceIndices: sourceIndices,
       variants: variants,
       discriminatorPropertyName: discriminatorPropertyName,
       discriminatorMapping: discriminatorMapping,
@@ -699,6 +726,13 @@ final class SchemaParser {
     bool exact = false,
   }) {
     if (branch.name != null) {
+      if (exact && !nullable && branch.isNullable) {
+        return _rebuild(
+          branch,
+          description: branch.description,
+          isNullable: false,
+        );
+      }
       if (!nullable || branch.isNullable) return branch;
       return AllOfSchema(
         name: branch.name,
@@ -714,24 +748,22 @@ final class SchemaParser {
     );
   }
 
-  /// [schema] rebuilt with [description] and [isNullable].
-  ///
-  /// [SchemaObject] and its subtypes are immutable and have no `copyWith`, so
-  /// this is a rebuild of the same subtype with the same fields. Only for an
-  /// inline schema (`name == null`): a named schema is the instance shared by
-  /// every `$ref` to that component. The cyclic-ref sentinel is private to the
-  /// model library and is returned untouched.
+  /// Copy a schema without mutating shared component instances.
   SchemaObject _rebuild(
     SchemaObject schema, {
     required String? description,
     required bool isNullable,
+    String? name,
   }) {
-    assert(schema.name == null, 'Rebuilding shared component ${schema.name}');
-    if (description == schema.description && isNullable == schema.isNullable) {
+    name ??= schema.name;
+    if (name == schema.name &&
+        description == schema.description &&
+        isNullable == schema.isNullable) {
       return schema;
     }
     return switch (schema) {
       ObjectSchema() => ObjectSchema(
+        name: name,
         description: description,
         isNullable: isNullable,
         properties: schema.properties,
@@ -739,12 +771,14 @@ final class SchemaParser {
         additionalProperties: schema.additionalProperties,
       ),
       EnumSchema() => EnumSchema(
+        name: name,
         description: description,
         isNullable: isNullable,
         enumType: schema.enumType,
         values: schema.values,
       ),
       PrimitiveSchema() => PrimitiveSchema(
+        name: name,
         description: description,
         isNullable: isNullable,
         primitiveType: schema.primitiveType,
@@ -753,26 +787,30 @@ final class SchemaParser {
         contentEncoding: schema.contentEncoding,
       ),
       ArraySchema() => ArraySchema(
+        name: name,
         description: description,
         isNullable: isNullable,
         items: schema.items,
       ),
       AllOfSchema() => AllOfSchema(
+        name: name,
         description: description,
         isNullable: isNullable,
         schemas: schema.schemas,
       ),
       OneOfSchema() => OneOfSchema(
+        name: name,
         description: description,
         isNullable: isNullable,
         isAnyOf: schema.isAnyOf,
+        sourceIndices: schema.sourceIndices,
         variants: schema.variants,
         discriminatorPropertyName: schema.discriminatorPropertyName,
         discriminatorMapping: schema.discriminatorMapping,
         discriminatorDefaultMapping: schema.discriminatorDefaultMapping,
       ),
-      NullSchema() => NullSchema(description: description),
-      AnySchema() => AnySchema(description: description),
+      NullSchema() => NullSchema(name: name, description: description),
+      AnySchema() => AnySchema(name: name, description: description),
       // Cyclic-ref sentinel: not constructible from here.
       _ => schema,
     };
@@ -834,7 +872,10 @@ final class SchemaParser {
     // nullable instead.
     final present = all.where((v) => v != null).toList();
     final inferred = _inferEnumType(present, pointer);
-    final enumType = declaredType ?? inferred ?? 'string';
+    final enumType =
+        declaredType == numericPrimitiveType
+            ? 'number'
+            : declaredType ?? inferred ?? 'string';
     // `1.0` is the integer 1 on the wire of an integer enum: keep one literal
     // (`1`), not the double's text.
     final values =
@@ -933,7 +974,7 @@ final class SchemaParser {
         );
         final ownerName = name ?? owner;
         if (ownerName != null) {
-          propSchema = _hoistInlineEnums(propSchema, ownerName, propName);
+          propSchema = _hoistInlineSchemas(propSchema, ownerName, propName);
         }
         properties.add(
           SchemaProperty(
@@ -972,27 +1013,27 @@ final class SchemaParser {
     );
   }
 
-  /// Replaces the inline enum [schema] of property [propName] of [ownerName]
-  /// with a named one, `<Owner><Property>`, and registers it in [hoistedEnums].
+  /// Replaces the inline enum or union [schema] of property [propName] of [ownerName]
+  /// with a named one, `<Owner><Property>`, and registers it in [hoistedSchemas].
   ///
   /// Looks through arrays (`type: array, items: {enum: [...]}`). Named schemas
   /// are returned untouched: they are shared component instances, not inline
   /// declarations.
-  SchemaObject _hoistInlineEnums(
+  SchemaObject _hoistInlineSchemas(
     SchemaObject schema,
     String ownerName,
     String propName,
   ) {
     if (schema.name != null) return schema;
     switch (schema) {
-      case EnumSchema():
+      case EnumSchema() || OneOfSchema():
         final key = (ownerName, propName);
         return _hoistedByKey[key] ??= _registerHoisted(
           schema,
           '${toPascalCase(ownerName)}${toPascalCase(propName)}',
         );
       case ArraySchema(:final items):
-        final hoisted = _hoistInlineEnums(items, ownerName, propName);
+        final hoisted = _hoistInlineSchemas(items, ownerName, propName);
         if (identical(hoisted, items)) return schema;
         return ArraySchema(
           description: schema.description,
@@ -1006,7 +1047,7 @@ final class SchemaParser {
 
   /// Names [schema] after [base], suffixed with a counter while the name is
   /// taken, and records it in [_hoisted].
-  EnumSchema _registerHoisted(EnumSchema schema, String base) {
+  SchemaObject _registerHoisted(SchemaObject schema, String base) {
     var candidate = base;
     var counter = 2;
     while (_takenClassNames.contains(toPascalCase(candidate))) {
@@ -1014,12 +1055,11 @@ final class SchemaParser {
       counter++;
     }
     _takenClassNames.add(toPascalCase(candidate));
-    final named = EnumSchema(
+    final named = _rebuild(
+      schema,
       name: candidate,
       description: schema.description,
       isNullable: schema.isNullable,
-      enumType: schema.enumType,
-      values: schema.values,
     );
     _hoisted[candidate] = named;
     return named;

@@ -71,10 +71,8 @@ void main() {
 
   test('nullable date-time map values round-trip through toJson', () {
     expect(results['stampsToJson'], {
-      'additionalProperties': {
-        'start': '2026-01-02T03:04:05.000Z',
-        'end': null,
-      },
+      'start': '2026-01-02T03:04:05.000Z',
+      'end': null,
     });
   });
 
@@ -84,7 +82,13 @@ void main() {
   });
 
   test('nullable items and values round-trip through toJson', () {
+    expect(results['matrix'], 2026);
+    expect(results['updated'], 'null');
     expect(results['pairingToJson'], {
+      'matrix': [
+        ['2026-01-02T03:04:05.000Z', null],
+        null,
+      ],
       'labels': ['kitchen', null],
       'slots': [
         {'serial': 'x'},
@@ -92,10 +96,9 @@ void main() {
       ],
     });
     expect(results['roomsToJson'], {
-      'additionalProperties': {
-        'hall': {'serial': 'h'},
-        'attic': null,
-      },
+      'home': 'A',
+      'hall': {'serial': 'h'},
+      'attic': null,
     });
   });
 
@@ -156,7 +159,7 @@ void main() {
 
   test('a branch that accepts null makes the union nullable', () {
     expect((results['measurementInts'] as Map)['owner'], 'me');
-    expect((results['measurementDoubles'] as Map)['owner'], '{serial: o}');
+    expect((results['measurementDoubles'] as Map)['owner'], 'device:o');
     expect((results['measurementNulls'] as Map)['owner'], 'null');
     expect((results['measurementInts'] as Map)['holder'], 'string:me');
     expect((results['measurementDoubles'] as Map)['holder'], 'device:o');

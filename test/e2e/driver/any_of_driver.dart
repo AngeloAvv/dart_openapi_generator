@@ -53,6 +53,10 @@ const _answers = <String, Object?>{
     {'serial': 'a'},
     null,
   ],
+  '/matrix': [
+    ['2026-01-02T03:04:05.000Z', null],
+    null,
+  ],
   '/devices/primary': null,
   '/readings/latest': null,
   '/notes/today': {'text': 'hi'},
@@ -89,7 +93,10 @@ Future<void> main(List<String> args, SendPort port) async {
     'note': 'after breakfast',
   });
 
+  final List<List<DateTime?>?>? matrix = await api.getMatrix();
+  await api.updateDevice(null);
   final pairing = Pairing.fromJson({
+    'matrix': _answers['/matrix'],
     'slots': [
       {'serial': 'x'},
       null,
@@ -100,13 +107,13 @@ Future<void> main(List<String> args, SendPort port) async {
   final badge = Badge.fromJson({'serial': 'b1', 'level': 2});
   final petBadge = PetBadge.fromJson({'kind': 'cat', 'level': 3});
   final stamps = Stamps.fromJson({
-    'additionalProperties': {'start': '2026-01-02T03:04:05.000Z', 'end': null},
+    'start': '2026-01-02T03:04:05.000Z',
+    'end': null,
   });
   final rooms = Rooms.fromJson({
-    'additionalProperties': {
-      'hall': {'serial': 'h'},
-      'attic': null,
-    },
+    'home': 'A',
+    'hall': {'serial': 'h'},
+    'attic': null,
   });
   Map<String, Object?> measurement(Map<String, Object?> json) {
     final m = Measurement.fromJson(json);
@@ -116,7 +123,7 @@ Future<void> main(List<String> args, SendPort port) async {
     final num? typeArray = m.typeArray;
     final Score? score = m.score;
     final IntOrDevice? source = m.source;
-    final Object? owner = m.owner;
+    final MeasurementOwner? owner = m.owner;
     final Owner? holder = m.holder;
     // Typed locals: the driver only compiles if these are the generated types.
     final Tag? tag = m.tag;
@@ -141,7 +148,11 @@ Future<void> main(List<String> args, SendPort port) async {
         Device(:final serial) => 'device:$serial',
         null => 'null',
       },
-      'owner': '$owner',
+      'owner': switch (owner) {
+        Device(:final serial) => 'device:$serial',
+        MeasurementOwnerString(:final value) => value,
+        null => 'null',
+      },
       'holder': switch (holder) {
         Device(:final serial) => 'device:$serial',
         OwnerString(:final value) => 'string:$value',
@@ -239,6 +250,8 @@ Future<void> main(List<String> args, SendPort port) async {
     'slots': pairing.slots.map((d) => d?.serial).toList(),
     'labels': pairing.labels,
     'backup': pairing.backup?.serial,
+    'matrix': matrix?.first?.first?.year,
+    'updated': adapter.sent['POST /devices/update'],
     'pairingToJson': pairing.toJson(),
     'rooms': rooms.additionalProperties.map((k, v) => MapEntry(k, v?.serial)),
     'roomsToJson': rooms.toJson(),
@@ -273,7 +286,7 @@ Future<void> main(List<String> args, SendPort port) async {
     'nullKind': withNulls.kind == null,
     'device': withValues.device?.serial,
     'note': withValues.note,
-    'kind': withValues.kind,
+    'kind': withValues.kind?.toJson(),
     'roundTrip': withValues.toJson(),
     'readings': describe(
       ListReadingsResponse.fromJson([

@@ -84,7 +84,7 @@ void main() {
     expect(
       source('audited').replaceAll(RegExp(r'\s+'), ''),
       contains(
-        "'additionalProperties':additionalProperties"
+        "...additionalProperties"
         '.map((k,v)=>MapEntry(k,v.toIso8601String()))',
       ),
     );
@@ -171,8 +171,8 @@ void main() {
       expect(child, contains('final String? additionalProperties;'));
       expect(child, contains('Map<String, int> additionalProperties2'));
       expect(child, contains("json['additional_properties']"));
-      expect(child, contains("json['additionalProperties']"));
-      expect(child, contains("'additionalProperties': additionalProperties2"));
+      expect(child, contains('removeWhere'));
+      expect(child, contains("...additionalProperties2"));
     });
   });
 

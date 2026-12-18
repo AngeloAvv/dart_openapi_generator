@@ -298,8 +298,8 @@ final client = MyApiClient(
 | `description` / `title` | Doc comments on classes, enums, typedefs, unions and fields |
 | `oneOf` with `discriminator` | Sealed class + switch expression dispatch; opt-in `Unknown<Name>` variant for values the client does not know |
 | `discriminator.defaultMapping` | A missing or unmapped discriminator value decodes into the default schema, for `oneOf` and `allOf` bases; it takes precedence over the `Unknown<Name>` variant |
-| `oneOf` without `discriminator` | Sealed class + `fromJson` that tries each variant, most specific first |
-| `anyOf` | Generated like `oneOf` (without a `discriminator`, variants are tried most specific first); `{type: 'null'}` branches make the result nullable — a property, an array item, a map value or a response body |
+| `oneOf` without `discriminator` | Sealed class + `fromJson` that tries each variant, in descending order of required and then declared property counts, with ties (including overlapping scalars) in spec order |
+| `anyOf` | Generated like `oneOf` (without a `discriminator`, variants are tried in descending order of required and then declared property counts, with ties (including overlapping scalars) in spec order); `{type: 'null'}` branches make the result nullable — a property, an array item, a map value or a response body |
 | `servers` | `servers[0]` with its variable defaults is the default base URL; every server is listed in `static const List<String> servers`, and a server with `variables` gets a `static String serverN({...})` builder (typed enum for variables with `enum`) |
 | `servers` on a path item or an operation | The operation is sent to the first of those servers (variable defaults substituted), ignoring the client's `baseUrl` |
 | `securitySchemes` | `bearer`, `basic`, `apiKey` (header and query), `oauth2` and `openIdConnect` (bearer token from an async provider; no login flows); `mutualTLS` is configured on the HTTP client, see [Authentication](docs/advanced.mdx) |

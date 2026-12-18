@@ -608,6 +608,108 @@ void main() {
         },
       };
 
+      test('non-list anyOf reports its pointer', () {
+        expect(
+          () => _makeParser().parse({'anyOf': false}, '#'),
+          throwsA(
+            isA<OpenApiParseException>().having(
+              (e) => e.jsonPointer,
+              'pointer',
+              '#/anyOf',
+            ),
+          ),
+        );
+      });
+
+      test('anyOf rejects mixed nullable styles', () {
+        expect(
+          () => _makeParser().parse({
+            'type': ['string', 'null'],
+            'nullable': true,
+            'anyOf': [
+              {'type': 'string'},
+            ],
+          }, '#'),
+          throwsA(isA<OpenApiParseException>()),
+        );
+      });
+
+      test('null-only sibling type intersects anyOf before collapse', () {
+        for (final type in [
+          'null',
+          ['null'],
+        ]) {
+          SchemaObject parse(List<Object> branches) =>
+              _makeParser().parse({'type': type, 'anyOf': branches}, '#');
+          expect(
+            parse([
+              {'type': 'string'},
+              {'type': 'null'},
+            ]),
+            isA<NullSchema>(),
+          );
+          expect(
+            parse([
+              {'type': 'string', 'nullable': true},
+            ]),
+            isA<NullSchema>(),
+          );
+          expect(
+            () => parse([
+              {'type': 'string'},
+            ]),
+            throwsA(isA<OpenApiParseException>()),
+          );
+        }
+      });
+
+      test(
+        'numeric unions respect integer constraints and numeric enum values',
+        () {
+          final parser = _makeParser();
+          final integer =
+              parser.parse({
+                    'type': 'integer',
+                    'anyOf': [
+                      {'type': 'integer'},
+                      {'type': 'number'},
+                    ],
+                  }, '#')
+                  as PrimitiveSchema;
+          expect(integer.primitiveType, 'integer');
+          final values =
+              parser.parse({
+                    'type': ['integer', 'number'],
+                    'enum': [1, 2.5],
+                  }, '#')
+                  as EnumSchema;
+          expect(values.enumType, 'number');
+        },
+      );
+
+      test(
+        'a non-null sibling constraint does not change the referenced component',
+        () {
+          final parser = _makeParser({
+            'components': {
+              'schemas': {
+                'MaybeText': {
+                  'type': ['string', 'null'],
+                },
+              },
+            },
+          });
+          const ref = {r'$ref': '#/components/schemas/MaybeText'};
+          final text = parser.parse({
+            'type': 'string',
+            'anyOf': [ref],
+          }, '#');
+          expect(text.name, 'MaybeText');
+          expect(text.isNullable, isFalse);
+          expect(parser.parse(ref, '#').isNullable, isTrue);
+        },
+      );
+
       test('multi-branch anyOf → OneOfSchema without discriminator', () {
         final result = _makeParser().parse({
           'anyOf': [
