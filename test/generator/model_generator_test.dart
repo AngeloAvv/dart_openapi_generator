@@ -1115,6 +1115,64 @@ void main() {
 
       expect(src, contains('Rating.fromJson((e as num).toDouble())'));
     });
+
+    test('an allOf around an inline primitive keeps its class', () {
+      // `Inner` wraps an inline primitive, so its own name emits a class;
+      // `Outer`, an alias of it, is a class too. The conversions must agree
+      // with the emitted `Inner` type, not with the primitive it wraps.
+      const inner = AllOfSchema(
+        name: 'Inner',
+        schemas: [PrimitiveSchema(primitiveType: 'string')],
+      );
+      const outer = AllOfSchema(name: 'Inner', schemas: [inner]);
+      final doc = _makeDoc(
+        schemas: {
+          'Inner': inner,
+          'Outer': outer,
+          'Box': ObjectSchema(
+            name: 'Box',
+            properties: [
+              SchemaProperty(
+                specName: 'value',
+                schema: outer,
+                isRequired: true,
+              ),
+              SchemaProperty(
+                specName: 'values',
+                schema: ArraySchema(items: outer),
+                isRequired: true,
+              ),
+            ],
+            required: const ['value', 'values'],
+          ),
+          'Values': ObjectSchema(
+            name: 'Values',
+            properties: [],
+            required: [],
+            additionalProperties: outer,
+          ),
+        },
+      );
+      final src = _source(doc, 'models/box.dart');
+
+      expect(src, contains('final Inner value;'));
+      expect(src, contains('Inner.fromJson(json[\'value\']'));
+      expect(
+        src,
+        contains('.map((e) => Inner.fromJson(e as Map<String, dynamic>))'),
+      );
+      expect(src, contains('value.toJson()'));
+      expect(src, isNot(contains('as String')));
+
+      final values = _source(doc, 'models/values.dart');
+
+      expect(
+        values,
+        contains('final Map<String, Inner> additionalProperties;'),
+      );
+      expect(values, contains('Inner.fromJson(v as Map<String, dynamic>)'));
+      expect(values, contains('MapEntry(k, v.toJson())'));
+    });
   });
 
   group('ModelGenerator — model_class_modifier', () {

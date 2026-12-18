@@ -1685,8 +1685,8 @@ final class ModelGenerator {
 
   /// Whether [schema] is a generated class, with `fromJson` and `toJson`.
   ///
-  /// An `allOf` wrapping a single primitive is not: it names a `typedef` of
-  /// the primitive (see [_primitiveMember]).
+  /// An `allOf` wrapping a single primitive component is not: it names a
+  /// `typedef` of the primitive (see [_primitiveMember]).
   bool _isGeneratedType(SchemaObject schema) {
     return (schema is ObjectSchema && schema.name != null) ||
         (schema is EnumSchema && schema.name != null) ||
@@ -1697,20 +1697,35 @@ final class ModelGenerator {
         (schema is OneOfSchema && schema.name != null);
   }
 
-  /// [schema] itself when it is a primitive, the primitive it only wraps
-  /// when it is a one-member allOf (see [_primitiveMember]), or `null`.
+  /// [schema] itself when it is a primitive, the primitive component it only
+  /// wraps when it is a one-member allOf around one (see [_primitiveMember]),
+  /// or `null`.
   PrimitiveSchema? _primitiveOf(SchemaObject? schema) => switch (schema) {
     final PrimitiveSchema prim => prim,
     final AllOfSchema wrapper => _primitiveMember(wrapper),
     _ => null,
   };
 
-  /// The primitive an `allOf` wraps, when it wraps a single one: a `$ref` to a
-  /// primitive component (a `typedef`), possibly made nullable
-  /// (`{allOf: [{$ref: Score}], nullable: true}`), through any chain of such
-  /// one-member wrappers (an alias of an alias). Null otherwise.
-  PrimitiveSchema? _primitiveMember(AllOfSchema schema) =>
-      schema.schemas.length == 1 ? _primitiveOf(schema.schemas.single) : null;
+  /// The primitive component an `allOf` is an alias of, when it wraps a
+  /// single one: a `$ref` to a primitive component (a `typedef`), possibly
+  /// made nullable (`{allOf: [{$ref: Score}], nullable: true}`), through any
+  /// chain of such one-member wrappers (an alias of an alias). Null
+  /// otherwise: a wrapper around an inline primitive is emitted as the class
+  /// `_dartType` names for it — the wrapper's own name, not the leaf's — and
+  /// so are wrappers around an object, an enum or a union. Those keep their
+  /// class, `fromJson` and `toJson` included, and must not be converted as
+  /// the primitive they wrap.
+  PrimitiveSchema? _primitiveMember(AllOfSchema schema) {
+    if (schema.schemas.length != 1) return null;
+    return switch (schema.schemas.single) {
+      // Only a named primitive component is a typedef; an inline one (the
+      // leaf of `Inner: {allOf: [{type: string}]}`) leaves the wrapper a
+      // class, however many wrappers stand above it.
+      final PrimitiveSchema prim when prim.name != null => prim,
+      final AllOfSchema nested => _primitiveMember(nested),
+      _ => null,
+    };
+  }
 
   // ---------------------------------------------------------------------------
   // Type mapping
