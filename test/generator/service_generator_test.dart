@@ -64,6 +64,17 @@ const _ok200 = ResponseObject(
 // Tests
 // ---------------------------------------------------------------------------
 
+SchemaObject _wrappedList(bool nullable) {
+  SchemaObject wrap(SchemaObject schema) => AllOfSchema(
+    schemas: [
+      AllOfSchema(isNullable: nullable, schemas: [schema]),
+    ],
+  );
+  return wrap(
+    ArraySchema(items: wrap(const PrimitiveSchema(primitiveType: 'string'))),
+  );
+}
+
 void main() {
   // -------------------------------------------------------------------------
   // tag → file mapping, class structure
@@ -1803,6 +1814,14 @@ void main() {
       expect(src, isNot(contains('Map<String, dynamic>.fromJson')));
     });
 
+    test('list and item nullability follow intermediate aliases', () {
+      for (final nullable in [true, false]) {
+        final q = nullable ? '?' : '';
+        final src = sourceFor(_wrappedList(nullable));
+        expect(src, contains('Future<List<String$q>$q>'));
+      }
+    });
+
     test('a non-nullable body still throws on null', () {
       final src = sourceFor(user);
       expect(src, contains('Future<User> getUser('));
@@ -1888,6 +1907,14 @@ void main() {
       );
       expect(src, contains('List<String?> body'));
       expect(src, contains('data: jsonEncode(body),'));
+    });
+
+    test('list and item nullability follow intermediate aliases', () {
+      for (final nullable in [true, false]) {
+        final q = nullable ? '?' : '';
+        final src = postSource(_wrappedList(nullable));
+        expect(src, contains('List<String$q>$q body'));
+      }
     });
 
     test('chained URI aliases in requests use nullable wire strings', () {
