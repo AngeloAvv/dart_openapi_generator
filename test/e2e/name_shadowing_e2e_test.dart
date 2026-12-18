@@ -1,5 +1,6 @@
 import 'package:test/test.dart';
 
+import '../support/e2e.dart';
 import '../support/fixtures.dart';
 
 /// Compiles and runs the code generated from `name_shadowing.yaml` (see
@@ -15,7 +16,11 @@ void main() {
       clientName: 'Function',
     );
     files = generated.files;
-    results = await runGeneratedDriver(files, 'name_shadowing_driver.dart');
+    final message = await runGeneratedDriver(
+      files,
+      'name_shadowing_driver.dart',
+    );
+    results = Map<String, Object?>.from(message as Map);
   });
 
   test('a schema named like the escaped client class gets a suffix', () {

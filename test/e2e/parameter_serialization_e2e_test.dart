@@ -1,9 +1,6 @@
-import 'dart:io';
-import 'dart:isolate';
-
-import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
+import '../support/e2e.dart';
 import '../support/fixtures.dart';
 
 /// Runs the code generated from `parameter_serialization.yaml` against a
@@ -16,40 +13,15 @@ void main() {
   late List<String> warnings;
 
   setUpAll(() async {
-    final dir = await Directory.systemTemp.createTemp('parameter_e2e');
-    addTearDown(() => dir.delete(recursive: true));
-
     final generated = await generateFixture('parameter_serialization.yaml');
     warnings = generated.warnings;
-    for (final MapEntry(:key, :value) in generated.files.entries) {
-      File(p.join(dir.path, key))
-        ..createSync(recursive: true)
-        ..writeAsStringSync(value);
-    }
-    final driver = p.join(p.dirname(await fixturePath('')), 'e2e', 'driver');
-    final main = File(
-      p.join(driver, 'parameter_driver.dart'),
-    ).copySync(p.join(dir.path, 'main.dart'));
-
-    final port = ReceivePort();
-    final errors = ReceivePort();
-    await Isolate.spawnUri(
-      main.uri,
-      const [],
-      port.sendPort,
-      packageConfig: await Isolate.packageConfig,
-      onError: errors.sendPort,
-    );
     final message =
-        await Future.any([
-              port.first,
-              errors.first.then(
-                (error) => throw StateError('Driver failed: $error'),
-              ),
-            ])
+        await runGeneratedDriver(
+              generated.files,
+              'parameter_driver.dart',
+              folder: '',
+            )
             as List;
-    port.close();
-    errors.close();
     final pathCount = message[0] as int;
     final all = List<String>.from(message[1] as List);
     final allHeaders = (message[2] as List).cast<Map>();

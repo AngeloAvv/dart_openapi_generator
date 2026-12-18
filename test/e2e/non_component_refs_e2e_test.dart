@@ -1,5 +1,6 @@
 import 'package:test/test.dart';
 
+import '../support/e2e.dart';
 import '../support/fixtures.dart';
 
 /// Compiles and runs the code generated from `non_component_refs.yaml` (see
@@ -12,7 +13,11 @@ void main() {
   setUpAll(() async {
     final generated = await generateFixture('non_component_refs.yaml');
     files = generated.files;
-    results = await runGeneratedDriver(files, 'non_component_refs_driver.dart');
+    final message = await runGeneratedDriver(
+      files,
+      'non_component_refs_driver.dart',
+    );
+    results = Map<String, Object?>.from(message as Map);
   });
 
   test(r'a $defs target becomes a class named after its pointer', () {

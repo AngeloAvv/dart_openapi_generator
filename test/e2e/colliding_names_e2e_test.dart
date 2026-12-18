@@ -1,5 +1,6 @@
 import 'package:test/test.dart';
 
+import '../support/e2e.dart';
 import '../support/fixtures.dart';
 
 /// Compiles and runs the code generated from `colliding_names.yaml` (see
@@ -14,7 +15,11 @@ void main() {
   setUpAll(() async {
     final generated = await generateFixture('colliding_names.yaml');
     files = generated.files;
-    results = await runGeneratedDriver(files, 'colliding_names_driver.dart');
+    final message = await runGeneratedDriver(
+      files,
+      'colliding_names_driver.dart',
+    );
+    results = Map<String, Object?>.from(message as Map);
   });
 
   test('tags that convert alike get a service, a file and a field each', () {
@@ -86,10 +91,11 @@ void main() {
       'colliding_names.yaml',
       clientName: 'dio_',
     );
-    final dioResults = await runGeneratedDriver(
+    final dioMessage = await runGeneratedDriver(
       generated.files,
       'dio_client_driver.dart',
     );
+    final dioResults = Map<String, Object?>.from(dioMessage as Map);
     expect(dioResults['client'], 'dio_');
     expect(generated.files['api_client.dart'], contains('as dio__'));
   });
@@ -99,10 +105,11 @@ void main() {
       'colliding_names.yaml',
       clientName: 'Foo2Api',
     );
-    final named = await runGeneratedDriver(
+    final namedMessage = await runGeneratedDriver(
       generated.files,
       'named_client_driver.dart',
     );
+    final named = Map<String, Object?>.from(namedMessage as Map);
     expect(named['client'], 'Foo2Api');
     expect(named['services'], ['FooApi', 'Foo3Api']);
   });

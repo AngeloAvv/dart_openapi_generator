@@ -11,12 +11,14 @@ void main() {
   late String items;
 
   setUpAll(() async {
-    items = (await generateFixture(
-      'component_refs.yaml',
-    )).files.values.firstWhere((source) => source.contains('createItem('));
-    final message = await runDriver('component_refs_driver.dart', const [
-      DriverFixture('component_refs.yaml', 'generated'),
-    ]);
+    final generated = await generateFixture('component_refs.yaml');
+    items = generated.files.values.firstWhere(
+      (source) => source.contains('createItem('),
+    );
+    final message = await runGeneratedDriver(
+      generated.files,
+      'component_refs_driver.dart',
+    );
     results = Map<String, Object?>.from(message as Map);
   });
 

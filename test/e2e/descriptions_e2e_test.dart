@@ -1,5 +1,6 @@
 import 'package:test/test.dart';
 
+import '../support/e2e.dart';
 import '../support/fixtures.dart';
 
 /// Compiles and runs the code generated from `descriptions.yaml` (see
@@ -10,10 +11,11 @@ void main() {
 
   setUpAll(() async {
     final generated = await generateFixture('descriptions.yaml');
-    results = await runGeneratedDriver(
+    final message = await runGeneratedDriver(
       generated.files,
       'descriptions_driver.dart',
     );
+    results = Map<String, Object?>.from(message as Map);
   });
 
   test('documented models compile and decode', () {
