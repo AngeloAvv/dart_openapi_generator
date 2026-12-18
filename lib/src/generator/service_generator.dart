@@ -2002,10 +2002,7 @@ final class ServiceGenerator {
               ),
             ),
             needsJsonEncode: true,
-            contentType:
-                mediaType == 'application/json'
-                    ? null
-                    : CodeExpression(Code(dartStringLiteral(mediaType))),
+            contentType: CodeExpression(Code(dartStringLiteral(mediaType))),
           );
         }
         if (required && nullable && !isUntypedSchema(schema)) {
