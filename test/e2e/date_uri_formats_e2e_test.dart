@@ -1,11 +1,7 @@
-import 'dart:io';
-import 'dart:isolate';
-
 import 'package:dart_openapi_generator/src/date_type.dart';
-import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
-import '../support/fixtures.dart';
+import '../support/e2e.dart';
 
 /// Compiles and runs the code generated from `date_uri_formats.yaml` with both
 /// `date_type` values (see `driver/date_uri_driver.dart`).
@@ -13,43 +9,10 @@ void main() {
   late Map<String, Object?> results;
 
   setUpAll(() async {
-    final dir = await Directory.systemTemp.createTemp('date_uri_e2e');
-    addTearDown(() => dir.delete(recursive: true));
-
-    for (final (folder, dateType) in [
-      ('dt', DateType.dateTime),
-      ('str', DateType.string),
-    ]) {
-      final generated = await generateFixture(
-        'date_uri_formats.yaml',
-        dateType: dateType,
-      );
-      for (final MapEntry(:key, :value) in generated.files.entries) {
-        File(p.join(dir.path, folder, key))
-          ..createSync(recursive: true)
-          ..writeAsStringSync(value);
-      }
-    }
-    final driver = p.join(p.dirname(await fixturePath('')), 'e2e', 'driver');
-    final main = File(
-      p.join(driver, 'date_uri_driver.dart'),
-    ).copySync(p.join(dir.path, 'main.dart'));
-
-    final port = ReceivePort();
-    final errors = ReceivePort();
-    await Isolate.spawnUri(
-      main.uri,
-      const [],
-      port.sendPort,
-      packageConfig: await Isolate.packageConfig,
-      onError: errors.sendPort,
-    );
-    final message = await Future.any([
-      port.first,
-      errors.first.then((error) => throw StateError('Driver failed: $error')),
+    final message = await runDriver('date_uri_driver.dart', const [
+      DriverFixture('date_uri_formats.yaml', 'dt', dateType: DateType.dateTime),
+      DriverFixture('date_uri_formats.yaml', 'str', dateType: DateType.string),
     ]);
-    port.close();
-    errors.close();
     results = Map<String, Object?>.from(message as Map);
   });
 

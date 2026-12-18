@@ -1,11 +1,8 @@
 import 'dart:convert';
-import 'dart:io';
-import 'dart:isolate';
 
-import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
-import '../support/fixtures.dart';
+import '../support/e2e.dart';
 
 /// Runs the code generated from `content_parameters.yaml` against a recording
 /// Dio adapter (see `driver/content_driver.dart`) and checks what a parameter
@@ -14,35 +11,9 @@ void main() {
   late List<List<String>> requests;
 
   setUpAll(() async {
-    final dir = await Directory.systemTemp.createTemp('content_params_e2e');
-    addTearDown(() => dir.delete(recursive: true));
-
-    final generated = await generateFixture('content_parameters.yaml');
-    for (final MapEntry(:key, :value) in generated.files.entries) {
-      File(p.join(dir.path, key))
-        ..createSync(recursive: true)
-        ..writeAsStringSync(value);
-    }
-    final driver = p.join(p.dirname(await fixturePath('')), 'e2e', 'driver');
-    final main = File(
-      p.join(driver, 'content_driver.dart'),
-    ).copySync(p.join(dir.path, 'main.dart'));
-
-    final port = ReceivePort();
-    final errors = ReceivePort();
-    await Isolate.spawnUri(
-      main.uri,
-      const [],
-      port.sendPort,
-      packageConfig: await Isolate.packageConfig,
-      onError: errors.sendPort,
-    );
-    final message = await Future.any([
-      port.first,
-      errors.first.then((error) => throw StateError('Driver failed: $error')),
+    final message = await runDriver('content_driver.dart', const [
+      DriverFixture('content_parameters.yaml', ''),
     ]);
-    port.close();
-    errors.close();
     requests = [for (final r in message as List) List<String>.from(r as List)];
   });
 

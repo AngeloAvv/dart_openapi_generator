@@ -1,5 +1,6 @@
 import 'package:test/test.dart';
 
+import '../support/e2e.dart';
 import '../support/fixtures.dart';
 
 /// Compiles and runs the code generated from `duplicate_operation_ids.yaml`
@@ -16,10 +17,11 @@ void main() {
   });
 
   test('every operation keeps its own method and models', () async {
-    final results = await runGeneratedDriver(
+    final message = await runGeneratedDriver(
       files,
       'duplicate_operation_ids_driver.dart',
     );
+    final results = Map<String, Object?>.from(message as Map);
     expect(results['methods'], hasLength(3));
     expect(results['a'], 'one');
     expect(results['b'], 2);

@@ -1,5 +1,6 @@
 import 'package:test/test.dart';
 
+import '../support/e2e.dart';
 import '../support/fixtures.dart';
 
 /// Compiles and runs the code generated from `reserved_names.yaml` (see
@@ -13,7 +14,11 @@ void main() {
   setUpAll(() async {
     final generated = await generateFixture('reserved_names.yaml');
     files = generated.files;
-    results = await runGeneratedDriver(files, 'reserved_names_driver.dart');
+    final message = await runGeneratedDriver(
+      files,
+      'reserved_names_driver.dart',
+    );
+    results = Map<String, Object?>.from(message as Map);
   });
 
   test('a property named identical keeps its wire name', () {
@@ -36,10 +41,11 @@ void main() {
 
   test('a tag starting with a digit gets a valid service class', () async {
     final generated = await generateFixture('digit_tag.yaml');
-    final digits = await runGeneratedDriver(
+    final message = await runGeneratedDriver(
       generated.files,
       'digit_tag_driver.dart',
     );
+    final digits = Map<String, Object?>.from(message as Map);
     expect(digits['service'], 'N2faApi');
   });
 }

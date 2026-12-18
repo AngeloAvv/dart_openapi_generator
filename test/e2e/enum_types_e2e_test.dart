@@ -1,11 +1,8 @@
 import 'dart:convert';
-import 'dart:io';
-import 'dart:isolate';
 
-import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
-import '../support/fixtures.dart';
+import '../support/e2e.dart';
 
 /// Compiles and runs the code generated from `enum_types.yaml` (see
 /// `driver/enum_types_driver.dart`). Decoding a JSON number through an enum
@@ -14,35 +11,9 @@ void main() {
   late Map<String, Object?> results;
 
   setUpAll(() async {
-    final dir = await Directory.systemTemp.createTemp('enum_types_e2e');
-    addTearDown(() => dir.delete(recursive: true));
-
-    final generated = await generateFixture('enum_types.yaml');
-    for (final MapEntry(:key, :value) in generated.files.entries) {
-      File(p.join(dir.path, 'generated', key))
-        ..createSync(recursive: true)
-        ..writeAsStringSync(value);
-    }
-    final driver = p.join(p.dirname(await fixturePath('')), 'e2e', 'driver');
-    final main = File(
-      p.join(driver, 'enum_types_driver.dart'),
-    ).copySync(p.join(dir.path, 'main.dart'));
-
-    final port = ReceivePort();
-    final errors = ReceivePort();
-    await Isolate.spawnUri(
-      main.uri,
-      const [],
-      port.sendPort,
-      packageConfig: await Isolate.packageConfig,
-      onError: errors.sendPort,
-    );
-    final message = await Future.any([
-      port.first,
-      errors.first.then((error) => throw StateError('Driver failed: $error')),
+    final message = await runDriver('enum_types_driver.dart', const [
+      DriverFixture('enum_types.yaml', 'generated'),
     ]);
-    port.close();
-    errors.close();
     results = Map<String, Object?>.from(message as Map);
   });
 
