@@ -508,8 +508,14 @@ void main() {
                   schema: PrimitiveSchema(primitiveType: 'string'),
                   isRequired: true,
                 ),
+                SchemaProperty(
+                  specName: 'id',
+                  schema: PrimitiveSchema(primitiveType: 'string'),
+                  isReadOnly: true,
+                  isRequired: true,
+                ),
               ],
-              required: ['name'],
+              required: ['name', 'id'],
               additionalProperties: true,
             ),
           },
@@ -518,6 +524,16 @@ void main() {
         expect(
           src,
           contains('final Map<String, dynamic> additionalProperties;'),
+        );
+        final output = src
+            .split('toJson() =>')
+            .last
+            .replaceAll(RegExp(r'\s+'), '');
+        expect(
+          output,
+          contains(
+            "Map<String,dynamic>.of(additionalProperties)..removeWhere((k,_)=>const<String>{'id','name'}.contains(k))",
+          ),
         );
         expect(src, contains('final String name;'));
       },

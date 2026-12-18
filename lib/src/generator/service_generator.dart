@@ -2357,8 +2357,7 @@ final class ServiceGenerator {
           schema.items is EnumSchema ||
           schema.items is ArraySchema);
 
-  /// The data of a JSON array body that holds `DateTime`s: each one is sent
-  /// as its ISO-8601 string.
+  /// Convert nested array items using the configured scalar encoders.
   String _wireArrayExpr(
     ArraySchema schema,
     String value,
@@ -2368,18 +2367,11 @@ final class ServiceGenerator {
     final item = 'e$depth';
     final dot = nullable ? '?.' : '.';
     final items = schema.items;
-    final strong =
-        items is PrimitiveSchema
-            ? _scalars.toJson(items.primitiveType, items.format, item)
-            : null;
+    final nullableItem = _isNullableItem(items);
     final inner =
         items is ArraySchema
-            ? _wireArrayExpr(items, item, _isNullableItem(items), depth + 1)
-            : strong != null
-            ? (_isNullableItem(items)
-                ? '$item == null ? null : $strong'
-                : strong)
-            : '$item${_isNullableItem(items) ? '?.' : '.'}toIso8601String()';
+            ? _wireArrayExpr(items, item, nullableItem, depth + 1)
+            : _scalarWire(items, item, nullable: nullableItem);
     return '$value${dot}map(($item) => $inner).toList()';
   }
 

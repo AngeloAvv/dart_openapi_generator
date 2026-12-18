@@ -56,7 +56,9 @@ final class Metadata {
   final int? version;
 
   Map<String, dynamic> toJson() => {
-        ...additionalProperties,
+        ...(Map<String, String>.of(additionalProperties)
+          ..removeWhere(
+              (k, _) => const <String>{'createdBy', 'version'}.contains(k))),
         if (createdBy != null) 'createdBy': createdBy,
         if (version != null) 'version': version,
       };

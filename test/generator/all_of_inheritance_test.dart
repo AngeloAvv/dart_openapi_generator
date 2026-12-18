@@ -83,10 +83,7 @@ void main() {
       'serialized', () {
     expect(
       source('audited').replaceAll(RegExp(r'\s+'), ''),
-      contains(
-        "...additionalProperties"
-        '.map((k,v)=>MapEntry(k,v.toIso8601String()))',
-      ),
+      contains('.map((k,v)=>MapEntry(k,v.toIso8601String()))'),
     );
   });
 
@@ -172,7 +169,7 @@ void main() {
       expect(child, contains('Map<String, int> additionalProperties2'));
       expect(child, contains("json['additional_properties']"));
       expect(child, contains('removeWhere'));
-      expect(child, contains("...additionalProperties2"));
+      expect(child, contains("Map<String, int>.of(additionalProperties2)"));
     });
   });
 

@@ -125,6 +125,31 @@ String _formSource(
 // ---------------------------------------------------------------------------
 
 void main() {
+  test('nested nullable date-times use the configured converter', () {
+    final doc = _doc([
+      _post(
+        requestBody: const RequestBodyObject(
+          required: true,
+          mediaType: 'application/json',
+          schema: ArraySchema(
+            items: ArraySchema(
+              isNullable: true,
+              items: PrimitiveSchema(
+                primitiveType: 'string',
+                format: 'date-time',
+                isNullable: true,
+              ),
+            ),
+          ),
+        ),
+      ),
+    ]);
+    final src = _source(doc, dateTimeConverter: DateTimeConverter.timestamp);
+    expect(src, contains('e0?.map'));
+    expect(src, contains('e1?.millisecondsSinceEpoch'));
+    expect(_source(doc), contains('e1?.toIso8601String()'));
+  });
+
   group('ServiceGenerator — application/x-www-form-urlencoded body', () {
     const urlEncoded = 'application/x-www-form-urlencoded';
 

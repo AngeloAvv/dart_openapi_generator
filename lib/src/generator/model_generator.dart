@@ -654,14 +654,11 @@ final class ModelGenerator {
     final argLines = props
         .map((p) {
           if (p.specName == r'$additionalProperties') {
-            final keys = props
-                .where((prop) => prop != p)
-                .map((prop) => dartStringLiteral(prop.specName))
-                .join(', ');
-            final extras =
-                keys.isEmpty
-                    ? 'Map<String, dynamic>.from(json)'
-                    : "(Map<String, dynamic>.from(json)..removeWhere((k, _) => const <String>{$keys}.contains(k)))";
+            final extras = _extrasOnly(
+              props,
+              p,
+              'Map<String, dynamic>.from(json)',
+            );
             if (p.schema != null) {
               final vfj = _schemaFromJsonExpr(
                 p.schema!,
@@ -718,6 +715,16 @@ final class ModelGenerator {
     });
   }
 
+  String _extrasOnly(List<_ResolvedProp> props, _ResolvedProp p, String copy) {
+    final keys = props
+        .where((prop) => prop != p)
+        .map((prop) => dartStringLiteral(prop.specName))
+        .join(', ');
+    return keys.isEmpty
+        ? copy
+        : "($copy..removeWhere((k, _) => const <String>{$keys}.contains(k)))";
+  }
+
   Method _buildToJsonMethod(
     String className,
     List<_ResolvedProp> props, {
@@ -727,18 +734,22 @@ final class ModelGenerator {
         .where((p) => !p.isReadOnly)
         .map((p) {
           if (p.specName == r'$additionalProperties') {
+            final extras =
+                props.length == 1
+                    ? p.fieldName
+                    : _extrasOnly(props, p, '${p.dartType}.of(${p.fieldName})');
             final value = p.schema;
             if (value != null && _isGeneratedType(value)) {
               final v = value.isNullable ? 'v?' : 'v';
-              return "  ...${p.fieldName}.map((k, v) => MapEntry(k, $v.toJson())),";
+              return "  ...$extras.map((k, v) => MapEntry(k, $v.toJson())),";
             } else if (value != null &&
                 _wireItemToJson(value, value.isNullable ? 'v?' : 'v', 1) !=
                     null) {
               final v = value.isNullable ? 'v?' : 'v';
               final encode = _wireItemToJson(value, v, 1);
-              return "  ...${p.fieldName}.map((k, v) => MapEntry(k, $encode)),";
+              return "  ...$extras.map((k, v) => MapEntry(k, $encode)),";
             } else {
-              return "  ...${p.fieldName},";
+              return "  ...$extras,";
             }
           } else if (p.isAny) {
             return p.isRequired && !p.isReadOnly

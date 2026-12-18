@@ -319,6 +319,10 @@ properties and `required` names of all three. A member's `additionalProperties` 
 `anyOf`, array or primitive, is skipped with a build warning naming the schema. An `anyOf` of
 a single `$ref` and `{type: 'null'}` is that `$ref`, so it is merged like one.
 
+Generated object models read and write extras alongside declared JSON fields, including
+inherited fields. `toJson()` ignores entries in the extras map whose keys match declared
+fields, including read-only fields. See the changelog for migration from the old nested format.
+
 ### Discriminator on the base schema
 
 When the base schema of an `allOf` hierarchy declares a `discriminator` and other schemas
@@ -572,12 +576,10 @@ to that branch — no wrapper is generated.
 
 An `anyOf` is generated exactly like a `oneOf`: a sealed class whose `fromJson`
 dispatches on the `discriminator` when there is one, and otherwise tries the variants
-most specific first and returns the first that decodes. A payload valid against several
-branches is not an error; the most specific one wins. Object variants are tried before the
-others, and variants that are not objects (a primitive, an array, an enum) are tried in
-spec order: a `discriminator` cannot separate them, since they cannot declare its
-property, so with overlapping scalar branches (a plain `string` and a `date-time` string)
-the one listed first wins.
+in descending order of required property count, then declared property count. Spec order
+breaks ties. The first successful decode wins, so an earlier untyped branch can win over
+an object with no required or declared properties. Overlapping scalar branches, such as a
+plain `string` and a `date-time` string, also follow spec order.
 
 `{type: 'null'}` branches are not variants: they make the result nullable. The
 OpenAPI 3.1 spelling of an optional value, which Pydantic and FastAPI emit for
