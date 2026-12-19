@@ -468,7 +468,7 @@ final class OperationParser {
         ParameterObject(
           name: name,
           location: location,
-          description: description,
+          description: description ?? schema.description,
           required: required,
           schema: schema,
           style: style,

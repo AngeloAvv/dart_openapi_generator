@@ -1,0 +1,39 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Regression",
+    "version": "1"
+  },
+  "paths": {},
+  "components": {
+    "schemas": {
+      "User": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          }
+        }
+      },
+      "Holder": {
+        "type": "object",
+        "required": [
+          "owner"
+        ],
+        "properties": {
+          "owner": {
+            "$ref": "#/components/schemas/User",
+            "nullable": true,
+            "summary": "Owner at this use site."
+          },
+          "backup": {
+            "$ref": "#/components/schemas/User",
+            "default": {
+              "id": 42
+            }
+          }
+        }
+      }
+    }
+  }
+}

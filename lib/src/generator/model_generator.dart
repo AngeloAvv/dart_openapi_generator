@@ -542,6 +542,8 @@ final class ModelGenerator {
           if (value is num) {
             parts.add('exclusive ${_lowerFirst(key.substring(9))} $value');
           }
+        case 'default':
+          parts.add('$key `${_escapeLineTerminators('$value')}`');
         case 'multipleOf':
           parts.add('multiple of $value');
         case 'minLength' || 'maxLength':
@@ -566,6 +568,17 @@ final class ModelGenerator {
     if (parts.isEmpty) return null;
     return '/// Constraints: ${parts.join(', ')}.';
   }
+
+  String _defaultJsonLiteral(Object? value) => switch (value) {
+    String() => dartStringLiteral(value),
+    List() => '<dynamic>[${value.map(_defaultJsonLiteral).join(', ')}]',
+    Map() =>
+      '<String, dynamic>{${value.entries.map((entry) => '${dartStringLiteral(entry.key.toString())}: ${_defaultJsonLiteral(entry.value)}').join(', ')}}',
+    double() when value.isNaN => 'double.nan',
+    double() when value == double.infinity => 'double.infinity',
+    double() when value == double.negativeInfinity => 'double.negativeInfinity',
+    _ => '$value',
+  };
 
   static String _escapeLineTerminators(String s) => s
       .replaceAll('\r', r'\r')
@@ -598,6 +611,9 @@ final class ModelGenerator {
           Field((f) {
             f.modifier = FieldModifier.final$;
             f.name = p.fieldName;
+            if (p.constraints['deprecated'] == true) {
+              f.annotations.add(refer('deprecated'));
+            }
             f.type = refer(p.isNullable ? '${p.dartType}?' : p.dartType);
             final description = p.description;
             if (description != null && description.trim().isNotEmpty) {
@@ -725,6 +741,14 @@ final class ModelGenerator {
             } else {
               return "  ${p.fieldName}: $extras,";
             }
+          } else if (p.constraints['default'] case final value?
+              when !p.isRequired && !p.isWriteOnly) {
+            final key = dartStringLiteral(p.specName);
+            final access =
+                '(json.containsKey($key) ? json[$key] : ${_defaultJsonLiteral(value)})';
+            final decode =
+                p.isAny ? access : _fromJsonExpr(p, access, nullable: false);
+            return '  ${p.fieldName}: $access == null ? null : $decode,';
           } else if (p.isAny) {
             final key = dartStringLiteral(p.specName);
             // A required untyped value may be null, but its key must be
