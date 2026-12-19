@@ -361,9 +361,18 @@ final class ServiceGenerator {
       );
       return;
     }
+    if (_responseMap(schema) case final SchemaObject value when !isRequest) {
+      _addStrongImport(value, importSet);
+      _addSingleSchemaImport(value, op, isRequest: false, importSet: importSet);
+      return;
+    }
     // A scalar is typed with its Dart type (`num`, not the `Score` typedef),
     // so its component's file is not needed.
-    if (_scalarOf(schema) != null) return;
+    if (_scalarOf(schema) != null ||
+        isUntypedSchema(schema) ||
+        schema is NullSchema) {
+      return;
+    }
 
     final String specName;
     if (schema.name != null) {
@@ -374,7 +383,7 @@ final class ServiceGenerator {
       specName =
           isRequest
               ? '$base${op.requestBody?.suffix ?? ''}Request'
-              : '${base}Response';
+              : '$base${responseSuffix(_selectPrimary2xx(op.responses)!.statusCode)}';
     }
 
     final import = _modelImport(specName);
@@ -1451,6 +1460,8 @@ final class ServiceGenerator {
             .call([])
             .returned
             .statement
+      else if (returnType.decoder case final decoder?)
+        CodeExpression(Code(decoder)).returned.statement
       else if (isMap)
         refer(
           'Map<String, dynamic>',
@@ -1780,7 +1791,7 @@ final class ServiceGenerator {
         );
         return const _ReturnType.single('Uint8List');
       case _ResponseKind.json:
-        return _jsonReturnType(primary.schema!, op);
+        return _jsonReturnType(primary.schema!, op, primary.statusCode);
     }
   }
 
@@ -1806,7 +1817,11 @@ final class ServiceGenerator {
   /// A nullable body (`anyOf: [X, {type: 'null'}]`, 3.0's `nullable: true`) is
   /// `Future<X?>`, and a nullable item `List<X?>`, whether the schema is a
   /// component or inline. A body with no generated class is a JSON map.
-  _ReturnType _jsonReturnType(SchemaObject schema, OperationItem op) {
+  _ReturnType _jsonReturnType(
+    SchemaObject schema,
+    OperationItem op,
+    String status,
+  ) {
     // An untyped schema is whatever the server sent, `null` included.
     if (isUntypedSchema(schema)) return const _ReturnType.single('Object?');
     if (aliasTarget(schema) case final ArraySchema array) {
@@ -1815,6 +1830,14 @@ final class ServiceGenerator {
         item.type,
         isNullable: _isNullableThroughAliases(schema),
         itemDecoder: item.decoder,
+      );
+    }
+    if (_responseMap(schema) != null) {
+      final map = _responseItem(schema, 'data', 0, guardNull: false);
+      return _ReturnType.single(
+        map.type,
+        isNullable: _isNullableThroughAliases(schema),
+        decoder: map.decoder,
       );
     }
     // A primitive (inline, a typedef component, or a nullable `$ref` to one)
@@ -1831,7 +1854,10 @@ final class ServiceGenerator {
     final cls =
         schema.name != null
             ? _classOf(schema)
-            : _classOf(schema, '${_methodBaseName(op)}Response');
+            : _classOf(
+              schema,
+              '${_methodBaseName(op)}${responseSuffix(status)}',
+            );
     return _ReturnType.single(
       cls ?? 'Map<String, dynamic>',
       isNullable: schema.isNullable,
@@ -1842,8 +1868,9 @@ final class ServiceGenerator {
   ({String type, String decoder}) _responseItem(
     SchemaObject schema,
     String value,
-    int depth,
-  ) {
+    int depth, {
+    bool guardNull = true,
+  }) {
     final target = aliasTarget(schema);
     if (isUntypedSchema(schema)) return (type: 'Object?', decoder: value);
     if (target is NullSchema) return (type: 'Null', decoder: '$value as Null');
@@ -1855,6 +1882,13 @@ final class ServiceGenerator {
       type = 'List<${child.type}>';
       decoder =
           '($value as List<dynamic>).map(($variable) => ${child.decoder}).toList()';
+    } else if (_responseMap(schema) case final valueSchema?) {
+      final variable = 'v$depth';
+      final child = _responseItem(valueSchema, variable, depth + 1);
+      type = 'Map<String, ${child.type}>';
+      decoder =
+          'Map<String, dynamic>.from($value as Map)'
+          '.map<String, ${child.type}>((k, $variable) => MapEntry(k, ${child.decoder}))';
     } else if (_scalarOf(schema) case final scalar?) {
       type = _paramBaseType(scalar);
       decoder = _scalarFromJson(scalar, value);
@@ -1867,10 +1901,22 @@ final class ServiceGenerator {
               ? '$type.fromJson($value)'
               : '$type.fromJson(($value as Map<String, dynamic>))';
     }
-    return _isNullableItem(schema)
+    return guardNull && _isNullableItem(schema)
         ? (type: '$type?', decoder: '$value == null ? null : $decoder')
         : (type: type, decoder: decoder);
   }
+
+  SchemaObject? _responseMap(SchemaObject schema) => switch (aliasTarget(
+    schema,
+  )) {
+    ObjectSchema(
+      name: null,
+      properties: [],
+      additionalProperties: final SchemaObject value,
+    ) =>
+      value,
+    _ => null,
+  };
 
   /// The primitive [schema] is, or wraps as an `allOf` of a single `$ref` (a
   /// typedef component, possibly made nullable); null when it is neither.
@@ -2858,11 +2904,13 @@ final class _ReturnType {
 
   /// The primitive decoded for a single scalar response.
   final PrimitiveSchema? scalar;
+  final String? decoder;
 
   const _ReturnType.single(
     this.decodedClass, {
     this.isNullable = false,
     this.scalar,
+    this.decoder,
   }) : isList = false,
        itemDecoder = null;
 
@@ -2871,7 +2919,8 @@ final class _ReturnType {
     this.isNullable = false,
     required this.itemDecoder,
   }) : isList = true,
-       scalar = null;
+       scalar = null,
+       decoder = null;
 
   static const void$ = _ReturnType.single('void');
 

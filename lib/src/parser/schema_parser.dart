@@ -1044,6 +1044,27 @@ final class SchemaParser {
     }
   }
 
+  SchemaObject nameResponseItems(SchemaObject schema, String owner) {
+    if (schema is! ArraySchema) return schema;
+    final item = schema.items;
+    final named = switch (item) {
+      ObjectSchema(name: null, properties: [_, ...]) ||
+      EnumSchema(name: null) ||
+      AllOfSchema(name: null) ||
+      OneOfSchema(name: null) => _registerHoisted(item, '${owner}Item'),
+      ArraySchema(name: null) => nameResponseItems(item, '${owner}Item'),
+      _ => item,
+    };
+    return identical(item, named)
+        ? schema
+        : ArraySchema(
+          name: schema.name,
+          description: schema.description,
+          isNullable: schema.isNullable,
+          items: named,
+        );
+  }
+
   /// Names [schema] after [base], suffixed with a counter while the name is
   /// taken, and records it in [_hoisted].
   SchemaObject _registerHoisted(SchemaObject schema, String base) {

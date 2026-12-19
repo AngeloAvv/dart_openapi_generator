@@ -662,19 +662,23 @@ final class OperationParser {
     final isJson =
         mediaType != null && classifyMediaType(mediaType) == MediaTypeKind.json;
 
+    final schema =
+        isJson
+            ? _parseContentSchema(
+              content[mediaType] as Map?,
+              mediaType,
+              pointer,
+              owner,
+            )
+            : null;
     return ResponseObject(
       statusCode: statusCode,
       description: description,
       mediaType: mediaType,
       schema:
-          isJson
-              ? _parseContentSchema(
-                content[mediaType] as Map?,
-                mediaType,
-                pointer,
-                owner,
-              )
-              : null,
+          schema == null
+              ? null
+              : _schemaParser.nameResponseItems(schema, owner),
     );
   }
 
