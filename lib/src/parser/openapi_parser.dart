@@ -148,10 +148,9 @@ final class OpenApiParser {
       }
     }
 
-    // Inline enums of properties were hoisted into named enums while parsing:
-    // register them so ModelGenerator emits a class for each. Done after the
-    // operations are parsed, since inline bodies hoist theirs too.
-    for (final entry in schemaParser.hoistedEnums.entries) {
+    // Register inline enums and unions hoisted from properties while parsing.
+    // Inline bodies can contribute schemas too, so do this after operations.
+    for (final entry in schemaParser.hoistedSchemas.entries) {
       resolvedSchemas.putIfAbsent(entry.key, () => entry.value);
     }
 

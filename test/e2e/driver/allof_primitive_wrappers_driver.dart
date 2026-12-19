@@ -38,9 +38,7 @@ Future<void> main(List<String> args, SendPort port) async {
   };
   results['holder json'] = holder.toJson();
 
-  final stamps = StampMap.fromJson({
-    'additionalProperties': {'start': '2026-01-02T03:04:05.000Z'},
-  });
+  final stamps = StampMap.fromJson({'start': '2026-01-02T03:04:05.000Z'});
   results['stamp map json'] = stamps.toJson();
 
   port.send(results);

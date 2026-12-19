@@ -359,6 +359,10 @@ final class ModelGenerator {
       _addImportForName(selfFile, cyclicRefTargetName(schema), imports);
       return;
     }
+    if (aliasTarget(schema) case final ArraySchema array) {
+      _addImportForSchema(selfFile, array.items, imports);
+      if (schema is ArraySchema) return;
+    }
     // An untyped alias is a typedef of `Object?`: nothing to import.
     if (isUntypedSchema(schema)) return;
     final name = switch (schema) {
@@ -371,9 +375,6 @@ final class ModelGenerator {
     if (name != null) {
       _addImportForName(selfFile, name, imports);
       return;
-    }
-    if (schema is ArraySchema) {
-      _addImportForSchema(selfFile, schema.items, imports);
     }
   }
 
@@ -653,15 +654,20 @@ final class ModelGenerator {
     final argLines = props
         .map((p) {
           if (p.specName == r'$additionalProperties') {
+            final extras = _extrasOnly(
+              props,
+              p,
+              'Map<String, dynamic>.from(json)',
+            );
             if (p.schema != null) {
               final vfj = _schemaFromJsonExpr(
                 p.schema!,
                 'v',
-                _dartType(className, p.schema!),
+                _elementType(className, p.schema!),
               );
-              return "  ${p.fieldName}: ((json['additionalProperties'] as Map?) ?? {}).map((k, v) => MapEntry(k as String, $vfj)),";
+              return "  ${p.fieldName}: $extras.map((k, v) => MapEntry(k, $vfj)),";
             } else {
-              return "  ${p.fieldName}: Map<String, dynamic>.from((json['additionalProperties'] as Map?) ?? {}),";
+              return "  ${p.fieldName}: $extras,";
             }
           } else if (p.isAny) {
             final key = dartStringLiteral(p.specName);
@@ -709,6 +715,16 @@ final class ModelGenerator {
     });
   }
 
+  String _extrasOnly(List<_ResolvedProp> props, _ResolvedProp p, String copy) {
+    final keys = props
+        .where((prop) => prop != p)
+        .map((prop) => dartStringLiteral(prop.specName))
+        .join(', ');
+    return keys.isEmpty
+        ? copy
+        : "($copy..removeWhere((k, _) => const <String>{$keys}.contains(k)))";
+  }
+
   Method _buildToJsonMethod(
     String className,
     List<_ResolvedProp> props, {
@@ -718,15 +734,22 @@ final class ModelGenerator {
         .where((p) => !p.isReadOnly)
         .map((p) {
           if (p.specName == r'$additionalProperties') {
+            final extras =
+                props.length == 1
+                    ? p.fieldName
+                    : _extrasOnly(props, p, '${p.dartType}.of(${p.fieldName})');
             final value = p.schema;
             if (value != null && _isGeneratedType(value)) {
-              return "  if (${p.fieldName}.isNotEmpty) 'additionalProperties': ${p.fieldName}.map((k, v) => MapEntry(k, v.toJson())),";
+              final v = value.isNullable ? 'v?' : 'v';
+              return "  ...$extras.map((k, v) => MapEntry(k, $v.toJson())),";
             } else if (value != null &&
-                _wireItemToJson(value, 'v', 1) != null) {
-              final encode = _wireItemToJson(value, 'v', 1);
-              return "  if (${p.fieldName}.isNotEmpty) 'additionalProperties': ${p.fieldName}.map((k, v) => MapEntry(k, $encode)),";
+                _wireItemToJson(value, value.isNullable ? 'v?' : 'v', 1) !=
+                    null) {
+              final v = value.isNullable ? 'v?' : 'v';
+              final encode = _wireItemToJson(value, v, 1);
+              return "  ...$extras.map((k, v) => MapEntry(k, $encode)),";
             } else {
-              return "  if (${p.fieldName}.isNotEmpty) 'additionalProperties': ${p.fieldName},";
+              return "  ...$extras,";
             }
           } else if (p.isAny) {
             return p.isRequired && !p.isReadOnly
@@ -1011,7 +1034,7 @@ final class ModelGenerator {
     String selfFile,
   ) {
     final className = _registry.dartClassName(specName);
-    final itemType = _dartType(specName, schema.items);
+    final itemType = _elementType(specName, schema.items);
     final imports = <String>{};
     _addImportForSchema(selfFile, schema.items, imports);
     return _SchemaSpecs(
@@ -1103,7 +1126,8 @@ final class ModelGenerator {
   }
 
   static String _memberKind(SchemaObject member) => switch (member) {
-    OneOfSchema() => 'a oneOf/anyOf',
+    OneOfSchema(isAnyOf: true) => 'an anyOf',
+    OneOfSchema() => 'a oneOf',
     ArraySchema() => 'an array',
     EnumSchema() => 'an enum',
     PrimitiveSchema() => 'a primitive',
@@ -1183,7 +1207,8 @@ final class ModelGenerator {
 
     if (arms.isEmpty) {
       onWarning?.call(
-        'oneOf "$specName" has no usable variant; emitting an empty sealed class.',
+        '${schema.keyword} "$specName" has no usable variant; '
+        'emitting an empty sealed class.',
       );
     }
 
@@ -1217,7 +1242,7 @@ final class ModelGenerator {
         c.name = className;
         if (schema.discriminatorPropertyName == null && arms.isNotEmpty) {
           c.docs.addAll([
-            '/// A `oneOf` union with no `discriminator`.',
+            '/// A `${schema.keyword}` union with no `discriminator`.',
             '///',
             '/// [$className.fromJson] guesses the variant from the shape of the',
             '/// payload; read its documentation before relying on the result.',
@@ -1693,6 +1718,7 @@ final class ModelGenerator {
         (schema is AllOfSchema &&
             schema.name != null &&
             !isUntypedSchema(schema) &&
+            aliasTarget(schema) is! ArraySchema &&
             _primitiveMember(schema) == null) ||
         (schema is OneOfSchema && schema.name != null);
   }
@@ -1737,7 +1763,7 @@ final class ModelGenerator {
     }
     return switch (schema) {
       PrimitiveSchema() => _primitiveType(schema.primitiveType, schema.format),
-      ArraySchema() => 'List<${_dartType(schemaName, schema.items)}>',
+      ArraySchema() => 'List<${_elementType(schemaName, schema.items)}>',
       ObjectSchema() when schema.name != null => _registry.dartClassName(
         schema.name!,
       ),
@@ -1761,6 +1787,16 @@ final class ModelGenerator {
     };
   }
 
+  /// Dart type of a list item or map value: [_dartType], with `?` when
+  /// [schema] is nullable (`items: {anyOf: [{$ref: X}, {type: 'null'}]}`,
+  /// `items: {type: string, nullable: true}`...).
+  String _elementType(String schemaName, SchemaObject schema) {
+    final type = _dartType(schemaName, schema);
+    return schema.isNullable && type != 'dynamic' && !type.endsWith('?')
+        ? '$type?'
+        : type;
+  }
+
   String _primitiveType(String primitiveType, String? format) {
     final strong = _scalars.dartType(primitiveType, format);
     if (strong != null) return strong;
@@ -1769,6 +1805,7 @@ final class ModelGenerator {
       'string' => 'String',
       'integer' => 'int',
       'number' => 'double',
+      numericPrimitiveType => 'num',
       'boolean' => 'bool',
       _ => 'dynamic',
     };
@@ -1782,7 +1819,7 @@ final class ModelGenerator {
       return 'Map<String, dynamic>'; // shouldn't reach here, filtered above
     }
     if (additionalProperties is SchemaObject) {
-      final valueType = _dartType(schemaName, additionalProperties);
+      final valueType = _elementType(schemaName, additionalProperties);
       return 'Map<String, $valueType>';
     }
     return 'Map<String, dynamic>';
@@ -1814,7 +1851,7 @@ final class ModelGenerator {
     }
 
     if (schema is ArraySchema) {
-      final itemType = _dartType('', schema.items);
+      final itemType = _elementType('', schema.items);
       final itemExpr = _schemaFromJsonExpr(schema.items, 'e', itemType);
       if (itemExpr == 'e') {
         return '($jsonAccess as List<dynamic>).cast<$itemType>()';
@@ -1882,13 +1919,27 @@ final class ModelGenerator {
       'string' => '$jsonAccess as String',
       'integer' => '$jsonAccess as int',
       'number' => '($jsonAccess as num).toDouble()',
+      numericPrimitiveType => '$jsonAccess as num',
       'boolean' => '$jsonAccess as bool',
       _ => '$jsonAccess as dynamic',
     };
   }
 
   /// Generates a fromJson expression for a schema used as a list item or map value.
+  ///
+  /// A nullable item decodes `null` as `null` rather than handing it to the
+  /// item's decoder.
   String _schemaFromJsonExpr(SchemaObject schema, String varName, String type) {
+    final expr = _nonNullSchemaFromJsonExpr(schema, varName, type);
+    if (!schema.isNullable || expr == varName) return expr;
+    return '$varName == null ? null : $expr';
+  }
+
+  String _nonNullSchemaFromJsonExpr(
+    SchemaObject schema,
+    String varName,
+    String type,
+  ) {
     if (isCyclicRef(schema)) {
       final targetClass = _registry.dartClassName(cyclicRefTargetName(schema));
       return '$targetClass.fromJson($varName as Map<String, dynamic>)';
@@ -1922,7 +1973,8 @@ final class ModelGenerator {
     // Single-ref wrapper: the member may be a primitive or an enum rather than
     // an object, so it must not be cast to a Map.
     if (schema.schemas.length == 1) {
-      final member = schema.schemas.first;
+      final member = aliasTarget(schema);
+      if (member is ArraySchema) return _nestedArrayFromJson(member, varName);
       // A primitive component is emitted as a typedef with no fromJson, and so
       // is an alias of one, however many wrappers deep.
       if (_primitiveMember(schema) case final primitive?) {
@@ -1967,6 +2019,7 @@ final class ModelGenerator {
       'string' => '$varName as String',
       'integer' => '$varName as int',
       'number' => '($varName as num).toDouble()',
+      numericPrimitiveType => '$varName as num',
       'boolean' => '$varName as bool',
       _ => varName,
     };
@@ -1978,7 +2031,7 @@ final class ModelGenerator {
   }
 
   String _nestedArrayFromJson(ArraySchema schema, String varName) {
-    final itemType = _dartType('', schema.items);
+    final itemType = _elementType('', schema.items);
     final itemExpr = _schemaFromJsonExpr(schema.items, 'e', itemType);
     if (itemExpr == 'e') {
       return '($varName as List<dynamic>).cast<$itemType>()';
@@ -2023,6 +2076,9 @@ final class ModelGenerator {
     }
 
     if (schema is AllOfSchema && schema.name != null) {
+      if (aliasTarget(schema) case final ArraySchema array) {
+        return _arrayToJsonExpr(array, p.fieldName, p.isNullable);
+      }
       // A wrapped primitive is a typedef, serialized as the primitive.
       final primitive = _primitiveMember(schema);
       if (primitive != null) {
@@ -2068,10 +2124,11 @@ final class ModelGenerator {
     bool isNullable,
   ) {
     final access = isNullable ? '$fieldName!' : fieldName;
+    final e = schema.items.isNullable ? 'e?' : 'e';
     if (_isGeneratedType(schema.items)) {
-      return '$access.map((e) => e.toJson()).toList()';
+      return '$access.map((e) => $e.toJson()).toList()';
     }
-    final inner = _wireItemToJson(schema.items, 'e', 1);
+    final inner = _wireItemToJson(schema.items, e, 1);
     if (inner != null) return '$access.map((e) => $inner).toList()';
     // Primitive arrays: JSON serializable natively
     return fieldName;
@@ -2081,9 +2138,14 @@ final class ModelGenerator {
   /// when it is JSON serializable as it is. Nested arrays are converted down
   /// to their leaves; [depth] names the lambda parameter of each level.
   String? _wireItemToJson(SchemaObject item, String v, int depth) {
-    if (item is ArraySchema && !_isGeneratedType(item)) {
+    if (aliasTarget(item) case final ArraySchema array) {
       final name = 'e$depth';
-      final inner = _wireItemToJson(item.items, name, depth + 1);
+      final child = array.items;
+      final access = child.isNullable ? '$name?' : name;
+      final inner =
+          _isGeneratedType(child)
+              ? '$access.toJson()'
+              : _wireItemToJson(child, access, depth + 1);
       return inner == null ? null : '$v.map(($name) => $inner).toList()';
     }
     final primitive = _primitiveOf(item);

@@ -246,6 +246,7 @@ final class ServiceGenerator {
           primary.schema != null &&
           primary.schema is! NullSchema) {
         final schema = primary.schema!;
+        _addStrongImport(schema, importSet);
         _addSchemaImports(schema, op, importSet);
       }
 
@@ -278,7 +279,7 @@ final class ServiceGenerator {
   /// Adds the package import of the strong type [schema] resolves to, looking
   /// through arrays down to their items.
   void _addStrongImport(SchemaObject schema, Set<String> importSet) {
-    final effective = _effectiveSchema(schema);
+    final effective = aliasTarget(schema);
     if (effective is ArraySchema) {
       _addStrongImport(effective.items, importSet);
     } else if (effective is PrimitiveSchema) {
@@ -350,16 +351,19 @@ final class ServiceGenerator {
     required bool isRequest,
     required Set<String> importSet,
   }) {
-    if (schema is ArraySchema) {
+    if (aliasTarget(schema) case final ArraySchema array) {
       // Recurse into array items
       _addSingleSchemaImport(
-        schema.items,
+        array.items,
         op,
         isRequest: isRequest,
         importSet: importSet,
       );
       return;
     }
+    // A scalar is typed with its Dart type (`num`, not the `Score` typedef),
+    // so its component's file is not needed.
+    if (_scalarOf(schema) != null) return;
 
     final String specName;
     if (schema.name != null) {
@@ -496,7 +500,7 @@ final class ServiceGenerator {
       m.docs.add('/// Throws [${dioRef('DioException')}] on non-2xx response.');
 
       m.name = methodName;
-      m.returns = refer(returnType);
+      m.returns = refer(returnType.futureType);
       m.modifier = MethodModifier.async;
 
       // Positional required params: path params first, then required body
@@ -744,27 +748,23 @@ final class ServiceGenerator {
     required List<ParameterObject> queryParams,
     required List<ParameterObject> headerParams,
     required _ParameterNames names,
-    required String returnType,
+    required _ReturnType returnType,
     required _ResponseKind responseKind,
     required _BodyPlan body,
   }) {
     final method = op.method.toLowerCase();
     final isGetLike = _getLikeMethods.contains(method);
     final isDeleteLike = _deleteLikeMethods.contains(method);
-    final bool isVoid = returnType == 'Future<void>';
-    final bool isList = returnType.startsWith('Future<List<');
-    final bool isMap = returnType == 'Future<Map<String, dynamic>>';
-    final bool isAny = returnType == 'Future<Object?>';
-    // For a list response the union class is the *item* type, so
-    // `Future<List<X>>` has to be unwrapped twice before asking the layout —
-    // otherwise a list of a polymorphic union is decoded as if every element
-    // were a JSON object.
-    final innerType =
-        isList
-            ? RegExp(r'^Future<List<(.+)>>$').firstMatch(returnType)?.group(1)
-            : RegExp(r'^Future<(.+)>$').firstMatch(returnType)?.group(1);
-    final bool isPolymorphic =
-        innerType != null && _layout.isPolymorphicUnion(innerType);
+    final bool isVoid = returnType.isVoid;
+    final bool isList = returnType.isList;
+    // An untyped response is whatever the server sent, `null` included.
+    final bool isAny = !isList && returnType.decodedClass == 'Object?';
+    // For a list response the union class is the *item* type, so it is the
+    // decoded class, not the list, that is asked of the layout — otherwise a
+    // list of a polymorphic union is decoded as if every element were a JSON
+    // object.
+    final decodedClass = returnType.decodedClass;
+    final bool isPolymorphic = _layout.isPolymorphicUnion(decodedClass);
 
     return Block.of([
       ..._buildWarningComments(op),
@@ -786,23 +786,19 @@ final class ServiceGenerator {
         isDeleteLike: isDeleteLike,
         isVoid: isVoid,
         isList: isList,
-        isPolymorphic: isPolymorphic,
+        // A scalar body (a number, a string...) is no JSON map either.
+        isPolymorphic: isPolymorphic || (returnType.scalar != null && !isList),
         isAny: isAny,
         responseKind: responseKind,
         body: body,
       ),
       ..._buildResponseStatements(
         returnType,
-        isVoid: isVoid,
-        isList: isList,
-        isMap: isMap,
-        isPolymorphic: isPolymorphic,
         isUndecoded:
             responseKind == _ResponseKind.text ||
             responseKind == _ResponseKind.bytes,
         isAny: isAny,
-        isNullDecoded:
-            !isList && innerType != null && _layout.unionAdmitsNull(innerType),
+        isNullDecoded: !isList && _layout.unionAdmitsNull(decodedClass),
       ),
     ]);
   }
@@ -1372,20 +1368,18 @@ final class ServiceGenerator {
   }
 
   List<Code> _buildResponseStatements(
-    String returnType, {
-    required bool isVoid,
-    required bool isList,
-    required bool isMap,
-    required bool isPolymorphic,
+    _ReturnType returnType, {
     required bool isUndecoded,
     required bool isAny,
     bool isNullDecoded = false,
   }) {
-    if (isVoid) return const [];
+    if (returnType.isVoid) return const [];
     // An untyped response is whatever the server sent, `null` included.
     if (isAny) {
       return [refer('response').property('data').returned.statement];
     }
+    final isList = returnType.isList;
+    final isMap = returnType.isMap;
     if (isUndecoded) {
       return [
         declareFinal(
@@ -1406,14 +1400,8 @@ final class ServiceGenerator {
       ];
     }
 
-    String? innerType;
-    if (isList) {
-      innerType = RegExp(
-        r'^Future<List<(.+)>>$',
-      ).firstMatch(returnType)?.group(1);
-    } else if (!isMap) {
-      innerType = RegExp(r'^Future<(.+)>$').firstMatch(returnType)?.group(1);
-    }
+    final innerType = isMap ? null : returnType.decodedClass;
+    final scalar = returnType.scalar;
 
     final errorMsg =
         isList
@@ -1423,7 +1411,7 @@ final class ServiceGenerator {
             : 'Expected JSON response body but received null.';
 
     // A union with an untyped branch decodes a `null` body as that branch.
-    if (isNullDecoded) {
+    if (isNullDecoded && !returnType.isNullable) {
       return [
         refer(innerType!)
             .property('fromJson')
@@ -1438,7 +1426,12 @@ final class ServiceGenerator {
       ifStatement(
         refer('data').equalTo(literalNull),
         then: Block.of([
-          refer('StateError').call([literalString(errorMsg)]).thrown.statement,
+          if (returnType.isNullable)
+            literalNull.returned.statement
+          else
+            refer(
+              'StateError',
+            ).call([literalString(errorMsg)]).thrown.statement,
         ]),
       ),
       // Untyped items: whatever the server sent, `null` included.
@@ -1451,15 +1444,7 @@ final class ServiceGenerator {
               Method((m) {
                 m.lambda = true;
                 m.requiredParameters.add(Parameter((p) => p.name = 'e'));
-                m.body =
-                    refer(innerType!).property('fromJson').call([
-                      // A polymorphic union accepts Object?: an element may be
-                      // an array or a primitive, so casting it to a JSON map
-                      // would throw at runtime on exactly those branches.
-                      isPolymorphic
-                          ? refer('e')
-                          : refer('e').asA(refer('Map<String, dynamic>')),
-                    ]).code;
+                m.body = Code(returnType.itemDecoder!);
               }).closure,
             ])
             .property('toList')
@@ -1470,6 +1455,8 @@ final class ServiceGenerator {
         refer(
           'Map<String, dynamic>',
         ).property('from').call([refer('data')]).returned.statement
+      else if (scalar != null)
+        CodeExpression(Code(_scalarFromJson(scalar, 'data'))).returned.statement
       else if (innerType != null)
         refer(
           innerType,
@@ -1547,11 +1534,56 @@ final class ServiceGenerator {
     );
   }
 
+  /// Whether the JSON body [schema] is a scalar or a list of scalars (see
+  /// [_scalarOf]): a value with no class and no `toJson`. A list of strong
+  /// scalars (`UuidValue`, `Decimal`) keeps the wire-array encoding instead,
+  /// which Dio converts item by item.
+  bool _isScalarJson(SchemaObject schema) =>
+      _scalarOf(schema) != null ||
+      (schema is ArraySchema &&
+          _scalarOf(schema.items) != null &&
+          !_isStrongSchema(schema.items));
+
+  /// The JSON value of the scalar (or list of scalars) [schema] held by
+  /// [name]: a strong scalar is written with its converter, a `DateTime`
+  /// becomes its wire form, anything else is unchanged.
+  /// [nullable] is whether [name] may be null.
+  String _scalarWire(
+    SchemaObject schema,
+    String name, {
+    required bool nullable,
+  }) {
+    String dateTime(String access) =>
+        _dateTimeConverter == DateTimeConverter.timestamp
+            ? '${access}millisecondsSinceEpoch'
+            : '${access}toIso8601String()';
+    bool isDateTime(PrimitiveSchema? s) =>
+        s != null && s.primitiveType == 'string' && s.format == 'date-time';
+    if (schema is ArraySchema) {
+      final scalar = _scalarOf(schema.items);
+      if (scalar == null) return name;
+      final nullableItem = _isNullableItem(schema.items);
+      final wire = _scalarWire(scalar, 'e', nullable: nullableItem);
+      if (wire == 'e') return name;
+      final list = nullable ? '$name?' : name;
+      return '$list.map((e) => $wire).toList()';
+    }
+    final scalar = _scalarOf(schema);
+    if (scalar != null &&
+        _scalars.isStrong(scalar.primitiveType, scalar.format)) {
+      // [isStrong] was just checked, so the converter is there; a null body
+      // is sent as a JSON null, like the nullable items of a wire array.
+      final encoded =
+          _scalars.toJson(scalar.primitiveType, scalar.format, name)!;
+      return nullable ? '$name == null ? null : $encoded' : encoded;
+    }
+    if (!isDateTime(scalar)) return name;
+    return dateTime(nullable ? '$name?.' : '$name.');
+  }
+
   Expression _buildBodyExpr(String bodyType, bool bodyRequired) {
     final needsToJson =
-        bodyType != 'Map<String, dynamic>' &&
-        bodyType != 'Object' &&
-        !bodyType.startsWith('List<');
+        bodyType != 'Map<String, dynamic>' && !bodyType.startsWith('List<');
     if (!needsToJson) return refer('body');
     return bodyRequired
         ? refer('body').property('toJson').call([])
@@ -1712,7 +1744,7 @@ final class ServiceGenerator {
   /// correct behaviour, so it is not worth a warning per operation; the caller
   /// emits a single aggregated line at the end of [generate]. The same goes
   /// for a download returned as bytes.
-  String _resolveReturnType(
+  _ReturnType _resolveReturnType(
     OperationItem op,
     List<String> non200Primary,
     List<String> untypedPrimary,
@@ -1723,7 +1755,7 @@ final class ServiceGenerator {
         'Operation "${op.operationId ?? "${op.method} ${op.path}"}" has no 2xx '
         'response — returning Future<void>.',
       );
-      return 'Future<void>';
+      return _ReturnType.void$;
     }
     if (primary.statusCode != '200' && primary.statusCode.startsWith('2')) {
       non200Primary.add(
@@ -1738,17 +1770,17 @@ final class ServiceGenerator {
             '"${primary.mediaType}" without a schema — returning Future<void>.',
           );
         }
-        return 'Future<void>';
+        return _ReturnType.void$;
       case _ResponseKind.text:
         untypedPrimary.add('${_opLabel(op)} (${primary.mediaType} → String)');
-        return 'Future<String>';
+        return const _ReturnType.single('String');
       case _ResponseKind.bytes:
         untypedPrimary.add(
           '${_opLabel(op)} (${primary.mediaType} → Uint8List)',
         );
-        return 'Future<Uint8List>';
+        return const _ReturnType.single('Uint8List');
       case _ResponseKind.json:
-        return 'Future<${_schemaToType(primary.schema!, op)}>';
+        return _jsonReturnType(primary.schema!, op);
     }
   }
 
@@ -1757,6 +1789,8 @@ final class ServiceGenerator {
     final primary = _selectPrimary2xx(op.responses);
     return switch (primary?.kind) {
       null => _ResponseKind.none,
+      // A body that can only be `null` (`{type: 'null'}`, inline or as a
+      // component) carries nothing to decode.
       MediaTypeKind.json =>
         primary!.schema == null || primary.schema is NullSchema
             ? _ResponseKind.none
@@ -1766,40 +1800,133 @@ final class ServiceGenerator {
     };
   }
 
-  String _schemaToType(SchemaObject schema, OperationItem op) {
-    if (isUntypedSchema(schema)) return 'Object?';
-    if (schema is ArraySchema) {
-      final itemType = _itemType(schema.items, op);
-      return 'List<$itemType>';
+  /// The return type of an operation whose primary response is the JSON
+  /// [schema].
+  ///
+  /// A nullable body (`anyOf: [X, {type: 'null'}]`, 3.0's `nullable: true`) is
+  /// `Future<X?>`, and a nullable item `List<X?>`, whether the schema is a
+  /// component or inline. A body with no generated class is a JSON map.
+  _ReturnType _jsonReturnType(SchemaObject schema, OperationItem op) {
+    // An untyped schema is whatever the server sent, `null` included.
+    if (isUntypedSchema(schema)) return const _ReturnType.single('Object?');
+    if (aliasTarget(schema) case final ArraySchema array) {
+      final item = _responseItem(array.items, 'e', 0);
+      return _ReturnType.list(
+        item.type,
+        isNullable: _isNullableThroughAliases(schema),
+        itemDecoder: item.decoder,
+      );
     }
-    // Named component schema
-    if (schema.name != null) {
-      try {
-        return _registry.dartClassName(schema.name!);
-      } on StateError {
-        return 'Map<String, dynamic>';
-      }
+    // A primitive (inline, a typedef component, or a nullable `$ref` to one)
+    // has no class: it is decoded as its Dart type.
+    final scalar = _scalarOf(schema);
+    if (scalar != null) {
+      return _ReturnType.single(
+        _paramBaseType(scalar),
+        isNullable: _isNullableThroughAliases(schema),
+        scalar: scalar,
+      );
     }
-    // Inline response schema: look up by computed name
-    final base = _methodBaseName(op);
-    final computedName = '${base}Response';
-    try {
-      return _registry.dartClassName(computedName);
-    } on StateError {
-      return 'Map<String, dynamic>';
+    // Named component schema, or an inline one: looked up by computed name.
+    final cls =
+        schema.name != null
+            ? _classOf(schema)
+            : _classOf(schema, '${_methodBaseName(op)}Response');
+    return _ReturnType.single(
+      cls ?? 'Map<String, dynamic>',
+      isNullable: schema.isNullable,
+    );
+  }
+
+  /// Resolve the item type and conversion together at every list depth.
+  ({String type, String decoder}) _responseItem(
+    SchemaObject schema,
+    String value,
+    int depth,
+  ) {
+    final target = aliasTarget(schema);
+    if (isUntypedSchema(schema)) return (type: 'Object?', decoder: value);
+    if (target is NullSchema) return (type: 'Null', decoder: '$value as Null');
+    final String type;
+    final String decoder;
+    if (target is ArraySchema) {
+      final variable = 'e$depth';
+      final child = _responseItem(target.items, variable, depth + 1);
+      type = 'List<${child.type}>';
+      decoder =
+          '($value as List<dynamic>).map(($variable) => ${child.decoder}).toList()';
+    } else if (_scalarOf(schema) case final scalar?) {
+      type = _paramBaseType(scalar);
+      decoder = _scalarFromJson(scalar, value);
+    } else {
+      type = _classOf(schema) ?? 'Map<String, dynamic>';
+      decoder =
+          type == 'Map<String, dynamic>'
+              ? '$type.from(($value as Map))'
+              : _layout.isPolymorphicUnion(type)
+              ? '$type.fromJson($value)'
+              : '$type.fromJson(($value as Map<String, dynamic>))';
     }
+    return _isNullableItem(schema)
+        ? (type: '$type?', decoder: '$value == null ? null : $decoder')
+        : (type: type, decoder: decoder);
+  }
+
+  /// The primitive [schema] is, or wraps as an `allOf` of a single `$ref` (a
+  /// typedef component, possibly made nullable); null when it is neither.
+  /// Binary content is not a JSON scalar and is left to the media type.
+  PrimitiveSchema? _scalarOf(SchemaObject schema) {
+    final target = aliasTarget(schema);
+    return target is PrimitiveSchema && !target.isBinary ? target : null;
+  }
+
+  /// Decodes the JSON value [value] of the primitive [schema] (mirrors
+  /// ModelGenerator's primitive decoding).
+  String _scalarFromJson(PrimitiveSchema schema, String value) {
+    final strong = _scalars.fromJson(
+      schema.primitiveType,
+      schema.format,
+      value,
+    );
+    if (strong != null) return strong;
+    if (schema.primitiveType == 'string' && schema.format == 'date-time') {
+      return _dateTimeConverter == DateTimeConverter.timestamp
+          ? 'DateTime.fromMillisecondsSinceEpoch($value as int)'
+          : 'DateTime.parse($value as String)';
+    }
+    return switch (schema.primitiveType) {
+      'string' => '$value as String',
+      'integer' => '$value as int',
+      'number' => '($value as num).toDouble()',
+      numericPrimitiveType => '$value as num',
+      'boolean' => '$value as bool',
+      _ => value,
+    };
   }
 
   String _itemType(SchemaObject items, OperationItem op) {
     if (isUntypedSchema(items)) return 'Object?';
     if (items.name != null) {
       try {
-        return _registry.dartClassName(items.name!);
+        final type = _registry.dartClassName(items.name!);
+        return items.isNullable ? '$type?' : type;
       } on StateError {
         return 'Map<String, dynamic>';
       }
     }
     return 'Map<String, dynamic>';
+  }
+
+  /// The generated class of [schema], by its own name or else by [name]; null
+  /// when there is none.
+  String? _classOf(SchemaObject schema, [String? name]) {
+    final specName = schema.name ?? name;
+    if (specName == null) return null;
+    try {
+      return _registry.dartClassName(specName);
+    } on StateError {
+      return null;
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -1827,7 +1954,11 @@ final class ServiceGenerator {
     if (requestBody == null || kind == null) return const _BodyPlan();
     final mediaType = requestBody.mediaType ?? 'application/json';
     final required = requestBody.required;
-    final schema = requestBody.schema;
+    final declared = requestBody.schema;
+    final target = declared == null ? null : aliasTarget(declared);
+    final schema =
+        kind == MediaTypeKind.json && target is ArraySchema ? target : declared;
+    final nullable = declared != null && _isNullableThroughAliases(declared);
 
     // A null-only schema (`enum: [null]`, `type: 'null'`) has no model, so
     // the method takes no body. A JSON body is sent as the literal `null`; a
@@ -1851,6 +1982,44 @@ final class ServiceGenerator {
           );
         }
         final type = _resolveBodyType(op);
+        // A scalar or a list of scalars is neither a Map nor a List<Map>, so
+        // Dio would neither encode it as JSON nor declare it as JSON (it calls
+        // toString, and sends a String unquoted): it is encoded here, and Dio
+        // sends the resulting String as `application/json`. A required
+        // nullable body takes `null` and sends a JSON `null`.
+        if (_isScalarJson(schema)) {
+          final sendsNull = required && nullable;
+          final wire = _scalarWire(schema, 'body', nullable: sendsNull);
+          return _BodyPlan(
+            type: sendsNull ? '$type?' : type,
+            required: required,
+            isTyped: true,
+            data: CodeExpression(
+              Code(
+                required
+                    ? 'jsonEncode($wire)'
+                    : 'body == null ? null : jsonEncode($wire)',
+              ),
+            ),
+            needsJsonEncode: true,
+            contentType: CodeExpression(Code(dartStringLiteral(mediaType))),
+          );
+        }
+        if (required && nullable && !isUntypedSchema(schema)) {
+          final wire =
+              _hasWireItems(schema)
+                  ? _wireArrayExpr(schema as ArraySchema, 'body', false, 0)
+                  : type.startsWith('List<') || type == 'Map<String, dynamic>'
+                  ? 'body'
+                  : 'body.toJson()';
+          return _BodyPlan(
+            type: '$type?',
+            required: true,
+            isTyped: true,
+            data: CodeExpression(Code("body == null ? 'null' : $wire")),
+            contentType: CodeExpression(Code(dartStringLiteral(mediaType))),
+          );
+        }
         final isScalar = schema is PrimitiveSchema || schema is EnumSchema;
         return _BodyPlan(
           type: type,
@@ -2147,10 +2316,10 @@ final class ServiceGenerator {
   /// item that admits `null` is nullable.
   String _bodyItemType(SchemaObject items, OperationItem op) {
     final String type;
-    if (items is PrimitiveSchema) {
-      type = _paramBaseType(items);
-    } else if (items is ArraySchema && items.name == null) {
-      type = 'List<${_bodyItemType(items.items, op)}>';
+    if (_scalarOf(items) case final scalar?) {
+      type = _paramBaseType(scalar);
+    } else if (aliasTarget(items) case final ArraySchema array) {
+      type = 'List<${_bodyItemType(array.items, op)}>';
     } else if (items is EnumSchema && items.name == null) {
       type = switch (items.enumType) {
         'integer' => 'int',
@@ -2185,8 +2354,7 @@ final class ServiceGenerator {
           schema.items is EnumSchema ||
           schema.items is ArraySchema);
 
-  /// The data of a JSON array body that holds `DateTime`s: each one is sent
-  /// as its ISO-8601 string.
+  /// Convert nested array items using the configured scalar encoders.
   String _wireArrayExpr(
     ArraySchema schema,
     String value,
@@ -2196,18 +2364,11 @@ final class ServiceGenerator {
     final item = 'e$depth';
     final dot = nullable ? '?.' : '.';
     final items = schema.items;
-    final strong =
-        items is PrimitiveSchema
-            ? _scalars.toJson(items.primitiveType, items.format, item)
-            : null;
+    final nullableItem = _isNullableItem(items);
     final inner =
         items is ArraySchema
-            ? _wireArrayExpr(items, item, _isNullableItem(items), depth + 1)
-            : strong != null
-            ? (_isNullableItem(items)
-                ? '$item == null ? null : $strong'
-                : strong)
-            : '$item${_isNullableItem(items) ? '?.' : '.'}toIso8601String()';
+            ? _wireArrayExpr(items, item, nullableItem, depth + 1)
+            : _scalarWire(items, item, nullable: nullableItem);
     return '$value${dot}map(($item) => $inner).toList()';
   }
 
@@ -2221,9 +2382,13 @@ final class ServiceGenerator {
     // (that one is only a typedef).
     if (schema is PrimitiveSchema) return _paramBaseType(schema);
 
-    if (schema is ArraySchema) {
-      // Scalar items are their Dart scalars; the other items are looked up.
-      return 'List<${_bodyItemType(schema.items, op)}>';
+    // A primitive body (a typedef component such as a `num` union) has no
+    // class and no toJson: it is sent as its Dart type (see _buildBodyExpr).
+    final scalar = _scalarOf(schema);
+    if (scalar != null) return _paramBaseType(scalar);
+
+    if (aliasTarget(schema) case final ArraySchema array) {
+      return 'List<${_bodyItemType(array.items, op)}>';
     }
     if (schema.name != null) {
       try {
@@ -2275,6 +2440,7 @@ final class ServiceGenerator {
       PrimitiveSchema(primitiveType: 'string') => 'String',
       PrimitiveSchema(primitiveType: 'integer') => 'int',
       PrimitiveSchema(primitiveType: 'number') => 'double',
+      PrimitiveSchema(primitiveType: numericPrimitiveType) => 'num',
       PrimitiveSchema(primitiveType: 'boolean') => 'bool',
       ArraySchema() =>
         'List<${_paramBaseType(schema.items)}'
@@ -2306,11 +2472,19 @@ final class ServiceGenerator {
     };
   }
 
+  bool _isNullableThroughAliases(SchemaObject schema) {
+    if (schema.isNullable) return true;
+    return switch (schema) {
+      AllOfSchema(schemas: [final member]) => _isNullableThroughAliases(member),
+      _ => false,
+    };
+  }
+
   /// Whether an array item admits `null`, directly or through the anonymous
   /// `allOf` wrapper of OpenAPI 3.0.
   bool _isNullableItem(SchemaObject items) =>
       isUntypedSchema(items) ||
-      items.isNullable ||
+      _isNullableThroughAliases(items) ||
       _effectiveSchema(items).isNullable;
 
   /// Returns true when a query/header param needs `.toJson()` to serialize correctly.
@@ -2669,7 +2843,53 @@ final class ServiceGenerator {
 /// The Dart name of each parameter of an operation, by identity.
 typedef _ParameterNames = Map<ParameterObject, String>;
 
-/// How a generated method decodes its primary 2xx response.
+/// What a generated method returns: [futureType], built from the decoded
+/// type and its nullability rather than parsed back out of a type string.
+final class _ReturnType {
+  /// Dart type of a single body, or of each item of a list body.
+  final String decodedClass;
+  final bool isList;
+
+  /// Whether the body may be `null` (`Future<X?>`, `Future<List<X>?>`).
+  final bool isNullable;
+
+  /// Expression decoding a list element named `e`.
+  final String? itemDecoder;
+
+  /// The primitive decoded for a single scalar response.
+  final PrimitiveSchema? scalar;
+
+  const _ReturnType.single(
+    this.decodedClass, {
+    this.isNullable = false,
+    this.scalar,
+  }) : isList = false,
+       itemDecoder = null;
+
+  const _ReturnType.list(
+    this.decodedClass, {
+    this.isNullable = false,
+    required this.itemDecoder,
+  }) : isList = true,
+       scalar = null;
+
+  static const void$ = _ReturnType.single('void');
+
+  bool get isVoid => decodedClass == 'void';
+
+  /// A body decoded as a plain JSON map, with no generated class.
+  bool get isMap =>
+      !isList && scalar == null && decodedClass == 'Map<String, dynamic>';
+
+  String get dartType {
+    final q = isNullable ? '?' : '';
+    if (!isList) return '$decodedClass$q';
+    return 'List<$decodedClass>$q';
+  }
+
+  String get futureType => 'Future<$dartType>';
+}
+
 enum _ResponseKind {
   /// No body (`Future<void>`).
   none,

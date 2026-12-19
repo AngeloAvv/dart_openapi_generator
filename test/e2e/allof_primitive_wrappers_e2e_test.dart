@@ -75,8 +75,6 @@ void main() {
       'stamp': '2026-01-02T03:04:05.000Z',
       'stamps': ['2026-01-02T03:04:05.000Z'],
     });
-    expect(results['stamp map json'], {
-      'additionalProperties': {'start': '2026-01-02T03:04:05.000Z'},
-    });
+    expect(results['stamp map json'], {'start': '2026-01-02T03:04:05.000Z'});
   });
 }

@@ -39,8 +39,10 @@ final class Metadata {
   });
 
   factory Metadata.fromJson(Map<String, dynamic> json) => Metadata(
-        additionalProperties: ((json['additionalProperties'] as Map?) ?? {})
-            .map((k, v) => MapEntry(k as String, v as String)),
+        additionalProperties: (Map<String, dynamic>.from(json)
+              ..removeWhere(
+                  (k, _) => const <String>{'createdBy', 'version'}.contains(k)))
+            .map((k, v) => MapEntry(k, v as String)),
         createdBy:
             json['createdBy'] == null ? null : json['createdBy'] as String,
         version: json['version'] == null ? null : json['version'] as int,
@@ -54,8 +56,9 @@ final class Metadata {
   final int? version;
 
   Map<String, dynamic> toJson() => {
-        if (additionalProperties.isNotEmpty)
-          'additionalProperties': additionalProperties,
+        ...(Map<String, String>.of(additionalProperties)
+          ..removeWhere(
+              (k, _) => const <String>{'createdBy', 'version'}.contains(k))),
         if (createdBy != null) 'createdBy': createdBy,
         if (version != null) 'version': version,
       };

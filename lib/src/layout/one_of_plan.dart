@@ -5,7 +5,7 @@ import '../name_registry/name_converter.dart';
 /// One branch of a `oneOf`, classified once for the whole pipeline.
 ///
 /// [index] is the branch's position in `OneOfSchema.variants`, preserved so
-/// that generated names (`<Wrapper>Variant<index>`) and warning messages stay
+/// that generated names (`<Wrapper>Variant<index>`) stay
 /// stable when a branch in the middle is skipped.
 sealed class OneOfBranch {
   final int index;
@@ -149,12 +149,14 @@ final class OneOfPlan {
 
       for (var i = 0; i < schema.variants.length; i++) {
         final variant = schema.variants[i];
+        final sourceIndex = schema.sourceIndices?[i] ?? i;
 
         if (isCyclicRef(variant)) {
           branches.add(
             SkippedBranch(
               i,
-              'oneOf variant $i of "$wrapper" is a cyclic reference; skipped.',
+              '${schema.keyword} variant $sourceIndex of "$wrapper" is a cyclic reference; '
+              'skipped.',
             ),
           );
           continue;
@@ -168,7 +170,8 @@ final class OneOfPlan {
             branches.add(
               SkippedBranch(
                 i,
-                'oneOf variant $i of "$wrapper" resolves to "$refName", which '
+                '${schema.keyword} variant $sourceIndex of "$wrapper" resolves to "$refName", '
+                'which '
                 'is not a schema under #/components/schemas; the branch is '
                 'skipped and will not be decodable. Move the referenced schema '
                 'into components/schemas.',
@@ -183,7 +186,8 @@ final class OneOfPlan {
               ? '${wrapper}Variant$i'
               : '$wrapper${_typeSuffix(variant, i)}',
         );
-        synthesizedSources[specName] = '#/components/schemas/$wrapper/oneOf/$i';
+        synthesizedSources[specName] =
+            '#/components/schemas/$wrapper/${schema.keyword}/$sourceIndex';
         branches.add(
           variant is ObjectSchema
               ? InlineObjectBranch(i, specName, variant)
@@ -278,6 +282,7 @@ String _typeSuffix(SchemaObject schema, int index) {
       },
       'integer' => 'Int',
       'number' => 'Double',
+      numericPrimitiveType => 'Num',
       'boolean' => 'Bool',
       _ => 'Variant$index',
     },
