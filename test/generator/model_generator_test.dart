@@ -495,6 +495,28 @@ void main() {
   });
 
   group('ModelGenerator — additionalProperties', () {
+    test('a scalar model with a colliding extras field stays const', () {
+      final doc = _makeDoc(
+        schemas: {
+          'Config': const ObjectSchema(
+            name: 'Config',
+            properties: [
+              SchemaProperty(
+                specName: 'additionalProperties',
+                schema: PrimitiveSchema(primitiveType: 'string'),
+                isRequired: true,
+              ),
+            ],
+            required: ['additionalProperties'],
+            additionalProperties: PrimitiveSchema(primitiveType: 'string'),
+          ),
+        },
+      );
+      final src = _source(doc, 'models/config.dart');
+      expect(src, contains('const Config('));
+      expect(src, contains('this.additionalProperties2 = const {}'));
+    });
+
     test(
       'additionalProperties: true → Map<String, dynamic> field named additionalProperties',
       () {

@@ -152,6 +152,29 @@ final class ModelGenerator {
     final names = <String>{};
     final visited = Set<SchemaObject>.identity();
 
+    void recordModel(String name) {
+      if (!names.add(name)) return;
+      for (final branch in _layout.oneOfPlan.branchesOf(name)) {
+        switch (branch) {
+          case ReusedRefBranch(
+                :final specName,
+                schema: final SchemaObject schema,
+              ) ||
+              InlineObjectBranch(
+                :final specName,
+                schema: final SchemaObject schema,
+              ):
+            if (schema is ObjectSchema &&
+                schema.additionalProperties == false) {
+              continue;
+            }
+            recordModel(specName);
+          default:
+            break;
+        }
+      }
+    }
+
     void walk(SchemaObject schema) {
       if (!visited.add(schema)) return;
       switch (schema) {
@@ -165,7 +188,10 @@ final class ModelGenerator {
               final value = additionalProperties;
               final target =
                   isCyclicRef(value) ? cyclicRefTargetName(value) : value.name;
-              if (target != null) names.add(target);
+              if (target != null) recordModel(target);
+              if (aliasTarget(value) case OneOfSchema(name: final unionName?)) {
+                recordModel(unionName);
+              }
             }
             walk(additionalProperties);
           }
@@ -519,7 +545,12 @@ final class ModelGenerator {
         _buildObjectClass(
           className: className,
           props: allProps,
-          isConstEligible: _isConstEligible(allProps),
+          isConstEligible: _isConstEligible(
+            allProps,
+            allowExtras: resolvedProps.any(
+              (p) => p.specName == 'additionalProperties',
+            ),
+          ),
           extendsClause: extendsClause,
           implementsClauses: implementsClauses,
         ),
@@ -1328,29 +1359,20 @@ final class ModelGenerator {
       }),
     );
 
-    // Inline anonymous variants: full subclasses, as before.
-    final inlineProps = <({String specName, List<_ResolvedProp> props})>[
-      for (final v in inlineVariants)
-        (specName: v.specName, props: _resolveProperties(v.specName, v.schema)),
-    ];
-    for (final v in inlineProps) {
-      if (v.props.any((p) => p.isNullable)) needsUndefined = true;
-      if (v.props.any((p) => p.isListType)) needsListEquals = true;
-      if (v.props.any((p) => p.isMapType)) needsMapEquals = true;
-      imports.addAll(_collectImportsForProps(selfFile, v.props));
-    }
-    for (final (i, v) in inlineProps.indexed) {
-      body.add(
-        _withDescription(
-          _buildObjectClass(
-            className: _registry.dartClassName(v.specName),
-            props: v.props,
-            isConstEligible: _isConstEligible(v.props),
-            extendsClause: className,
-          ),
-          inlineVariants[i].schema,
-        ),
+    for (final v in inlineVariants) {
+      final specs = _objectSpecs(
+        v.specName,
+        v.schema,
+        selfFile,
+        extendsClause: className,
       );
+      body.addAll(
+        specs.body.map((spec) => _withDescription(spec as Class, v.schema)),
+      );
+      imports.addAll(specs.imports);
+      needsUndefined = needsUndefined || specs.needsUndefined;
+      needsListEquals = needsListEquals || specs.needsListEquals;
+      needsMapEquals = needsMapEquals || specs.needsMapEquals;
     }
 
     // Value-holding variants for branches that cannot implement the wrapper.
@@ -2242,7 +2264,7 @@ final class ModelGenerator {
   // Const-eligibility check
   // ---------------------------------------------------------------------------
 
-  bool _isConstEligible(List<_ResolvedProp> props) {
+  bool _isConstEligible(List<_ResolvedProp> props, {bool allowExtras = false}) {
     for (final p in props) {
       // DateTime is not const-eligible
       if (p.isDateTime) return false;
@@ -2253,6 +2275,9 @@ final class ModelGenerator {
       ) when _scalars.isStrong(primitiveType, format)) {
         return false;
       }
+      // The synthetic map has a constant default and can also accept a
+      // constant map argument.
+      if (allowExtras && p.specName == r'$additionalProperties') continue;
       // List and Map are not const-eligible
       if (p.isListType || p.isMapType) return false;
       // CyclicRef is not const-eligible
