@@ -1767,6 +1767,10 @@ final class ModelGenerator {
       ObjectSchema() when schema.name != null => _registry.dartClassName(
         schema.name!,
       ),
+      ObjectSchema(properties: []) => _additionalPropsType(
+        schemaName,
+        schema.additionalProperties,
+      ),
       ObjectSchema() => 'Map<String, dynamic>',
       EnumSchema() when schema.name != null => _registry.dartClassName(
         schema.name!,
@@ -1865,7 +1869,7 @@ final class ModelGenerator {
     }
 
     if (schema is ObjectSchema) {
-      return 'Map<String, dynamic>.from($jsonAccess as Map)';
+      return _inlineMapFromJson(schema, jsonAccess);
     }
 
     if (schema is EnumSchema && schema.name != null) {
@@ -1948,6 +1952,9 @@ final class ModelGenerator {
       PrimitiveSchema() => _primitiveFromJsonVar(schema, varName),
       ObjectSchema() when schema.name != null =>
         '${_registry.dartClassName(schema.name!)}.fromJson($varName as Map<String, dynamic>)',
+      ObjectSchema(properties: [])
+          when schema.additionalProperties is SchemaObject =>
+        _inlineMapFromJson(schema, varName),
       EnumSchema() when schema.name != null => _enumFromJsonVar(
         schema,
         varName,
@@ -1964,6 +1971,15 @@ final class ModelGenerator {
       ),
       _ => varName, // primitive or unrecognized — emit as-is
     };
+  }
+
+  String _inlineMapFromJson(ObjectSchema schema, String access) {
+    final value = schema.additionalProperties;
+    final map = 'Map<String, dynamic>.from($access as Map)';
+    if (schema.properties.isNotEmpty || value is! SchemaObject) return map;
+    final valueType = _elementType('', value);
+    final decode = _schemaFromJsonExpr(value, 'v', valueType);
+    return '$map.map<String, $valueType>((k, v) => MapEntry(k, $decode))';
   }
 
   String _allOfFromJsonVar(AllOfSchema schema, String varName) {
@@ -2066,8 +2082,8 @@ final class ModelGenerator {
     }
 
     if (schema is ObjectSchema) {
-      // Map<String, dynamic>
-      return p.fieldName;
+      final access = p.isNullable ? '${p.fieldName}!' : p.fieldName;
+      return _wireItemToJson(schema, access, 1) ?? p.fieldName;
     }
 
     if (schema is EnumSchema && schema.name != null) {
@@ -2147,6 +2163,19 @@ final class ModelGenerator {
               ? '$access.toJson()'
               : _wireItemToJson(child, access, depth + 1);
       return inner == null ? null : '$v.map(($name) => $inner).toList()';
+    }
+    if (item case ObjectSchema(
+      name: null,
+      properties: [],
+      additionalProperties: final SchemaObject value,
+    )) {
+      final name = 'v$depth';
+      final access = value.isNullable ? '$name?' : name;
+      final inner =
+          _isGeneratedType(value)
+              ? '$access.toJson()'
+              : _wireItemToJson(value, access, depth + 1);
+      return inner == null ? null : '$v.map((k, $name) => MapEntry(k, $inner))';
     }
     final primitive = _primitiveOf(item);
     if (primitive != null && !_isGeneratedType(item)) {

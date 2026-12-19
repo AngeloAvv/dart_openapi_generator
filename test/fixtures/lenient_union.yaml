@@ -26,10 +26,18 @@ components:
       properties:
         main:
           $ref: '#/components/schemas/Market'
+        byName:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/Market'
         markets:
           type: array
           items:
             $ref: '#/components/schemas/Market'
+    Registry:
+      type: object
+      additionalProperties:
+        $ref: '#/components/schemas/Market'
     Market:
       oneOf:
         - $ref: '#/components/schemas/Football'

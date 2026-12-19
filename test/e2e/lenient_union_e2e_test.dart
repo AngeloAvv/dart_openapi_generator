@@ -29,6 +29,25 @@ void main() {
     expect(found['main'], 'tennis:3');
   });
 
+  test(
+    'inline and named maps decode union values and round-trip their keys',
+    () {
+      final decoded = {
+        'home': 'football:2',
+        'additionalProperties': 'unknown:basketball',
+      };
+      final wire = {
+        'home': {'kind': 'football', 'goals': 2},
+        'additionalProperties': found['unknownJson'],
+      };
+      expect(found['inlineMap'], decoded);
+      expect(found['registry'], decoded);
+      expect((found['roundTrip'] as Map)['byName'], wire);
+      expect(found['registryJson'], wire);
+      expect(found['absentInlineMap'], isNull);
+    },
+  );
+
   test('UnknownMarket keeps the payload as received', () {
     expect(found['unknownJson'], {
       'kind': 'basketball',

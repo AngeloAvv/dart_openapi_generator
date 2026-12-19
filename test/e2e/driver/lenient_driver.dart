@@ -57,7 +57,12 @@ String _describe(Market market) => switch (market) {
 };
 
 Future<void> main(List<String> args, SendPort port) async {
+  final byName = <String, dynamic>{
+    'home': {'kind': 'football', 'goals': 2},
+    'additionalProperties': _basketball(),
+  };
   final portfolio = await _portfolio({
+    'byName': byName,
     'main': {'kind': 'tennis', 'sets': 3},
     'markets': [
       {'kind': 'football', 'goals': 2},
@@ -83,7 +88,15 @@ Future<void> main(List<String> args, SendPort port) async {
     }
   }
 
+  final Map<String, Market> inlineMap = portfolio.byName!;
+  final registry = Registry.fromJson(byName);
   port.send({
+    'inlineMap': inlineMap.map((key, value) => MapEntry(key, _describe(value))),
+    'registry': registry.additionalProperties.map(
+      (key, value) => MapEntry(key, _describe(value)),
+    ),
+    'registryJson': registry.toJson(),
+    'absentInlineMap': Portfolio.fromJson({'markets': []}).byName,
     'markets': [for (final m in portfolio.markets) _describe(m)],
     'main': _describe(portfolio.main!),
     'unknownJson': unknown.json,
