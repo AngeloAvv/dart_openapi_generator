@@ -58,7 +58,14 @@ String _describe(Market market) => switch (market) {
 
 Future<void> main(List<String> args, SendPort port) async {
   final byName = <String, dynamic>{
-    'home': {'kind': 'football', 'goals': 2, 'extension': 7},
+    'home': {
+      'kind': 'football',
+      'goals': 2,
+      'extension': 7,
+      'details': [
+        {'label': 'tag', 'extension': 42},
+      ],
+    },
     'additionalProperties': _basketball(),
   };
   final portfolio = await _portfolio({

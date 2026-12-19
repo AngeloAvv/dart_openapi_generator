@@ -69,6 +69,15 @@ components:
           type: string
         goals:
           type: integer
+        details:
+          type: array
+          items:
+            $ref: '#/components/schemas/Detail'
+    Detail:
+      type: object
+      properties:
+        label:
+          type: string
     Tennis:
       type: object
       required: [kind, sets]

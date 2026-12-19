@@ -351,6 +351,7 @@ void main() {}
       outputs: {
         'pkg|lib/generated/models/market.dart': decodedMatches(market),
         'pkg|lib/generated/models/pet.dart': anything,
+        'pkg|lib/generated/models/detail.dart': anything,
         'pkg|lib/generated/models/plain.dart': anything,
         'pkg|lib/generated/models/portfolio.dart': anything,
         'pkg|lib/generated/models/registry.dart': anything,

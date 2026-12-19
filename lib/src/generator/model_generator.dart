@@ -69,9 +69,7 @@ final class ModelGenerator {
   /// Returns `Map<String, String>` where keys are `'models/<name>.dart'`
   /// and values are formatted Dart source strings.
   Map<String, String> generate(SpecDocument document) {
-    _inlineMapValueModels = _collectInlineMapValueModels(
-      document.schemas.values,
-    );
+    _inlineMapValueModels = _collectInlineMapValueModels(document.schemas);
     final multipartBodies = multipartBodySchemaNames(document);
     _warnSharedMultipartModels(document, multipartBodies);
     // Names of the `allOf` component schemas: the only compositions that get
@@ -148,42 +146,52 @@ final class ModelGenerator {
     return result;
   }
 
-  Set<String> _collectInlineMapValueModels(Iterable<SchemaObject> schemas) {
+  Set<String> _collectInlineMapValueModels(Map<String, SchemaObject> schemas) {
     final names = <String>{};
     final visited = Set<SchemaObject>.identity();
+    final visitedValues = Set<SchemaObject>.identity();
 
-    void recordModel(String name) {
-      if (!names.add(name)) return;
-      for (final branch in _layout.oneOfPlan.branchesOf(name)) {
-        switch (branch) {
-          case ReusedRefBranch(
-                :final specName,
-                schema: final SchemaObject schema,
-              ) ||
-              InlineObjectBranch(
-                :final specName,
-                schema: final SchemaObject schema,
-              ):
-            if (schema is ObjectSchema &&
-                schema.additionalProperties == false) {
-              continue;
-            }
-            recordModel(specName);
-          default:
-            break;
-        }
+    void recordValue(SchemaObject value, {String? specName}) {
+      if (isCyclicRef(value)) {
+        if (!visitedValues.add(value)) return;
+        final target = cyclicRefTargetName(value);
+        final resolved = schemas[target];
+        if (resolved != null) recordValue(resolved, specName: target);
+        return;
       }
-    }
 
-    void recordValue(SchemaObject value) {
-      final target =
-          isCyclicRef(value) ? cyclicRefTargetName(value) : value.name;
-      if (target != null) recordModel(target);
-      switch (aliasTarget(value)) {
+      final name = specName ?? value.name;
+      if (name != null &&
+          (value is! ObjectSchema || value.additionalProperties != false)) {
+        names.add(name);
+      }
+      if (!visitedValues.add(value)) return;
+
+      switch (value) {
+        case ObjectSchema(:final properties, :final additionalProperties):
+          for (final property in properties) {
+            recordValue(property.schema);
+          }
+          if (additionalProperties is SchemaObject) {
+            recordValue(additionalProperties);
+          }
         case ArraySchema(:final items):
           recordValue(items);
+        case AllOfSchema(schemas: final members):
+          members.forEach(recordValue);
         case OneOfSchema(name: final unionName?):
-          recordModel(unionName);
+          for (final branch in _layout.oneOfPlan.branchesOf(unionName)) {
+            switch (branch) {
+              case ReusedRefBranch(:final specName, :final schema):
+                recordValue(schema, specName: specName);
+              case InlineObjectBranch(:final specName, :final schema):
+                recordValue(schema, specName: specName);
+              case ValueBranch(:final schema):
+                recordValue(schema);
+              case SkippedBranch():
+                break;
+            }
+          }
         default:
           break;
       }
@@ -217,7 +225,7 @@ final class ModelGenerator {
       }
     }
 
-    schemas.forEach(walk);
+    schemas.values.forEach(walk);
     return names;
   }
 

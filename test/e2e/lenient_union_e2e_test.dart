@@ -37,7 +37,14 @@ void main() {
         'additionalProperties': 'unknown:basketball',
       };
       final wire = {
-        'home': {'kind': 'football', 'goals': 2, 'extension': 7},
+        'home': {
+          'kind': 'football',
+          'goals': 2,
+          'extension': 7,
+          'details': [
+            {'label': 'tag', 'extension': 42},
+          ],
+        },
         'additionalProperties': found['unknownJson'],
       };
       expect(found['inlineMap'], decoded);
