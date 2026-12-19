@@ -53,6 +53,7 @@ final class OpenApiParser {
       sourceMap,
       refResolver,
       reservedNames: componentNames,
+      specVersion: specVersion,
     );
     final operationParser = OperationParser(
       sourceMap,

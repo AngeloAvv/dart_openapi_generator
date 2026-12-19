@@ -47,12 +47,14 @@ final class SchemaParser {
   /// be the same Dart class.
   final Set<String> _takenClassNames;
 
-  /// [reservedNames] are the spec names a hoisted schema must not take: the
-  /// component schemas.
+  final String specVersion;
+
+  /// [reservedNames] are the component names a hoisted schema must avoid.
   SchemaParser(
     this._sourceMap,
     this._refResolver, {
     Set<String> reservedNames = const {},
+    this.specVersion = '3.0',
   }) : _takenClassNames = {...reservedNames.map(toPascalCase)} {
     // Wire the mutual dependency
     _refResolver.bindParser(this);
@@ -259,8 +261,9 @@ final class SchemaParser {
 
     // 7. type: array OR items key present → ArraySchema
     if (effectiveType == 'array' ||
-        (effectiveType == null && raw.containsKey('items'))) {
-      // An array `const` needs no `items` to be typed.
+        (effectiveType == null &&
+            (raw.containsKey('items') || raw.containsKey('prefixItems')))) {
+      // An array `const` needs no `items`, even where OpenAPI 3.0 requires it.
       return _parseArray(
         raw.containsKey('const') && !raw.containsKey('items')
             ? {...raw, 'items': <String, dynamic>{}}
@@ -760,6 +763,7 @@ final class SchemaParser {
     'minimum',
     'maximum',
     'const',
+    'prefixItems',
     'exclusiveMinimum',
     'exclusiveMaximum',
     'multipleOf',
@@ -1023,21 +1027,32 @@ final class SchemaParser {
     bool isNullable,
   ) {
     final itemsRaw = raw['items'];
-    if (itemsRaw == null) {
+    if (itemsRaw is! Map && specVersion.startsWith('3.0')) {
       throw OpenApiParseException(
         'Array schema is missing required "items" field.',
         jsonPointer: '$pointer/items',
         sourceSpan: _sourceMap.spanAt('$pointer/items'),
       );
     }
-    final items = parseWithName(
-      Map<String, dynamic>.from(itemsRaw as Map),
-      '$pointer/items',
-      null,
-    );
+    final tuple = raw['prefixItems'];
+    final items =
+        itemsRaw is Map && tuple is! List
+            ? parseWithName(
+              Map<String, dynamic>.from(itemsRaw),
+              '$pointer/items',
+              null,
+            )
+            : const AnySchema();
+    final description = _descriptionOf(raw, name);
     return ArraySchema(
       name: name,
-      description: _descriptionOf(raw, name),
+      description:
+          tuple is List
+              ? [
+                if (description != null) description,
+                'Tuple positions: ${tuple.map((item) => item is Map ? item['type'] ?? item[r'$ref'] ?? item : item).join(', ')}.',
+              ].join('\n\n')
+              : description,
       items: items,
       isNullable: isNullable,
     );

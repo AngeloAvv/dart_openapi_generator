@@ -586,6 +586,12 @@ final class ModelGenerator {
           }
         case 'default' || 'const':
           parts.add('$key `${_escapeLineTerminators('$value')}`');
+        case 'prefixItems':
+          if (value is List) {
+            parts.add(
+              'tuple positions ${_escapeLineTerminators(value.map((item) => item is Map ? item['type'] ?? item[r'$ref'] ?? item : item).join(', '))}',
+            );
+          }
         case 'multipleOf':
           parts.add('multiple of $value');
         case 'minLength' || 'maxLength':
