@@ -775,35 +775,32 @@ void main() {
       expect(src, isNot(contains('if (requiredParam != null)')));
     });
 
-    test(
-      'location=querystring (3.2) → treated same as query, appears in queryParameters map',
-      () {
-        final doc = _makeDoc(
-          operations: [
-            const OperationItem(
-              path: '/items',
-              method: 'get',
-              operationId: 'listItems',
-              tags: ['item'],
-              parameters: [
-                ParameterObject(
-                  name: 'filter',
-                  location: 'querystring',
-                  required: false,
-                  schema: _strSchema,
-                ),
-              ],
-              responses: {'200': _ok200},
-              security: [],
-              additionalMethods: [],
-            ),
-          ],
-        );
-        final src = _source(doc, 'services/item_api.dart');
-        expect(src, contains('queryParameters'));
-        expect(src, contains("'filter'"));
-      },
-    );
+    test('location=querystring (3.2) appends the whole query string', () {
+      final doc = _makeDoc(
+        operations: [
+          const OperationItem(
+            path: '/items',
+            method: 'get',
+            operationId: 'listItems',
+            tags: ['item'],
+            parameters: [
+              ParameterObject(
+                name: 'filter',
+                location: 'querystring',
+                required: false,
+                schema: _strSchema,
+              ),
+            ],
+            responses: {'200': _ok200},
+            security: [],
+            additionalMethods: [],
+          ),
+        ],
+      );
+      final src = _source(doc, 'services/item_api.dart');
+      expect(src, contains('queryParameters'));
+      expect(src, contains("reservedQuery.addAll(filter"));
+    });
   });
 
   // -------------------------------------------------------------------------

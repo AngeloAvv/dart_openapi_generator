@@ -100,22 +100,27 @@ paths:
       expect(op.requestBody!.schema, isA<AnySchema>());
     });
 
-    test('additionalMethods stored on 3.2 spec (from fixture)', () async {
-      final dir = await _fixturesDir();
-      final fixtureFile = File(p.join(dir, 'openapi_32_features.yaml'));
-      final bytes = fixtureFile.readAsBytesSync();
-      final sniff = sniffSpec(bytes);
-      final sourceMap = switch (sniff) {
-        YamlSniffResult(:final sourceMap) => sourceMap,
-        JsonSniffResult(:final sourceMap) => sourceMap,
-      };
-      final doc = const OpenApiParser().parse(sniff.map, sourceMap);
-      // The fixture includes a non-standard verb (query:) under a path item;
-      // verify it is captured in additionalMethods (PARSE-08).
-      expect(
-        doc.operations.any((op) => op.additionalMethods.isNotEmpty),
-        isTrue,
-      );
-    });
+    test(
+      'QUERY parsed as a full operation on 3.2 spec (from fixture)',
+      () async {
+        final dir = await _fixturesDir();
+        final fixtureFile = File(p.join(dir, 'openapi_32_features.yaml'));
+        final bytes = fixtureFile.readAsBytesSync();
+        final sniff = sniffSpec(bytes);
+        final sourceMap = switch (sniff) {
+          YamlSniffResult(:final sourceMap) => sourceMap,
+          JsonSniffResult(:final sourceMap) => sourceMap,
+        };
+        final doc = const OpenApiParser().parse(sniff.map, sourceMap);
+        // The fixture includes a non-standard verb (query:) under a path item;
+        // verify it keeps its request body.
+        expect(
+          doc.operations.any(
+            (op) => op.method == 'query' && op.requestBody != null,
+          ),
+          isTrue,
+        );
+      },
+    );
   });
 }

@@ -7,7 +7,7 @@ import 'source_map.dart';
 /// Parses raw [Map<String, dynamic>] spec maps into [SchemaObject] instances.
 ///
 /// Implements the discrimination rules from OpenAPI 3.x § Schema Object:
-///   1. `$ref` key → delegate to [RefResolver] (FIRST; overrides all sibling keys in 3.0)
+///   1. `$ref` key → resolve the target and apply use-site annotations
 ///   2. `anyOf` key → [OneOfSchema] without a discriminator (see [_parseAnyOf])
 ///   3. `allOf` key → [AllOfSchema]
 ///   4. `oneOf` key → [OneOfSchema] (with optional discriminator validation)
@@ -44,12 +44,14 @@ final class SchemaParser {
   /// be the same Dart class.
   final Set<String> _takenClassNames;
 
-  /// [reservedNames] are the spec names a hoisted schema must not take: the
-  /// component schemas.
+  final String specVersion;
+
+  /// [reservedNames] are the component names a hoisted schema must avoid.
   SchemaParser(
     this._sourceMap,
     this._refResolver, {
     Set<String> reservedNames = const {},
+    this.specVersion = '3.0',
   }) : _takenClassNames = {...reservedNames.map(toPascalCase)} {
     // Wire the mutual dependency
     _refResolver.bindParser(this);
@@ -117,10 +119,17 @@ final class SchemaParser {
     String? owner,
     bool inherit = false,
   }) {
-    // 1. $ref takes priority over all sibling keys (OpenAPI 3.0 rule; Pitfall 3)
+    // Resolve the target without changing the schema shared by other uses.
     final ref = raw[r'$ref'];
     if (ref is String) {
-      return _refResolver.resolve(ref, jsonPointer, inherit: inherit);
+      final target = _refResolver.resolve(ref, jsonPointer, inherit: inherit);
+      return _rebuild(
+        target,
+        description:
+            (raw['description'] ?? raw['summary']) as String? ??
+            target.description,
+        isNullable: target.isNullable || raw['nullable'] == true,
+      );
     }
 
     // 2. anyOf → OneOfSchema (see _parseAnyOf)
@@ -138,7 +147,20 @@ final class SchemaParser {
       return _parseOneOf(raw, jsonPointer, name);
     }
 
-    final type = raw['type'];
+    final type =
+        raw['type'] ??
+        (raw.containsKey('const')
+            ? switch (raw['const']) {
+              null => 'null',
+              bool() => 'boolean',
+              int() => 'integer',
+              num() => 'number',
+              String() => 'string',
+              List() => 'array',
+              Map() => 'object',
+              _ => null,
+            }
+            : null);
 
     // Handle 3.1/3.2 type arrays: type: [T, 'null'] — extract effective type for dispatch
     // NOTE: normalise BEFORE the enum branch so that nullable 3.1 enums
@@ -148,7 +170,25 @@ final class SchemaParser {
     if (type is List) {
       final normalized = _normalizeTypeArray(type, raw, jsonPointer);
       effectiveType = normalized.$1;
-      isNullable = normalized.$2;
+      isNullable = normalized.$2 || raw['nullable'] == true;
+      final types = type.where((value) => value != 'null').toSet().toList();
+      if (types.length > 1 &&
+          _numericTypeOf(types) == null &&
+          !raw.containsKey('enum')) {
+        return _parseAnyOf(
+          {
+            'description': _descriptionOf(raw, name),
+            'anyOf': [
+              for (final member in types)
+                {...raw, 'type': member, 'nullable': false},
+              if (isNullable) {'type': 'null'},
+            ],
+          },
+          jsonPointer,
+          name,
+        );
+      }
+      if (types.isEmpty && type.contains('null')) effectiveType = 'null';
     } else {
       effectiveType = type as String?;
       isNullable = raw['nullable'] == true;
@@ -192,7 +232,9 @@ final class SchemaParser {
     }
 
     // 7. type: array OR items key present → ArraySchema
-    if (effectiveType == 'array' || raw.containsKey('items')) {
+    if (effectiveType == 'array' ||
+        (effectiveType == null &&
+            (raw.containsKey('items') || raw.containsKey('prefixItems')))) {
       return _parseArray(raw, jsonPointer, name, isNullable);
     }
 
@@ -204,7 +246,6 @@ final class SchemaParser {
     // 8. type: object OR properties present OR no type (implicit object) → ObjectSchema
     // IMPORTANT: type==null with no enum/array/oneOf/allOf = implicit object (Pitfall 6)
     if (effectiveType == 'object' ||
-        raw.containsKey('properties') ||
         (effectiveType == null &&
             !raw.containsKey('enum') &&
             !raw.containsKey('oneOf') &&
@@ -671,6 +712,8 @@ final class SchemaParser {
   static const _constraintKeywords = {
     'minimum',
     'maximum',
+    'const',
+    'prefixItems',
     'exclusiveMinimum',
     'exclusiveMaximum',
     'multipleOf',
@@ -688,8 +731,9 @@ final class SchemaParser {
     if (rawSchema is! Map) return const {};
     return {
       for (final e in rawSchema.entries)
-        if (_constraintKeywords.contains(e.key) && e.value != null)
-          e.key as String: e.value as Object,
+        if (_constraintKeywords.contains(e.key) &&
+            (e.value != null || e.key == 'const'))
+          e.key as String: e.value ?? 'null',
     };
   }
 
@@ -932,21 +976,34 @@ final class SchemaParser {
     bool isNullable,
   ) {
     final itemsRaw = raw['items'];
-    if (itemsRaw == null) {
+    if (itemsRaw is! Map &&
+        specVersion.startsWith('3.0') &&
+        raw['const'] is! List) {
       throw OpenApiParseException(
         'Array schema is missing required "items" field.',
         jsonPointer: '$pointer/items',
         sourceSpan: _sourceMap.spanAt('$pointer/items'),
       );
     }
-    final items = parseWithName(
-      Map<String, dynamic>.from(itemsRaw as Map),
-      '$pointer/items',
-      null,
-    );
+    final tuple = raw['prefixItems'];
+    final items =
+        itemsRaw is Map && tuple is! List
+            ? parseWithName(
+              Map<String, dynamic>.from(itemsRaw),
+              '$pointer/items',
+              null,
+            )
+            : const AnySchema();
+    final description = _descriptionOf(raw, name);
     return ArraySchema(
       name: name,
-      description: _descriptionOf(raw, name),
+      description:
+          tuple is List
+              ? [
+                if (description != null) description,
+                'Tuple positions: ${tuple.map((item) => item is Map ? item['type'] ?? item[r'$ref'] ?? item : item).join(', ')}.',
+              ].join('\n\n')
+              : description,
       items: items,
       isNullable: isNullable,
     );
@@ -980,9 +1037,15 @@ final class SchemaParser {
           SchemaProperty(
             specName: propName,
             schema: propSchema,
-            description: value['description'] as String?,
+            description: (value['description'] ?? value['summary']) as String?,
             isRequired: requiredList.contains(propName),
-            constraints: _constraintsOf(value),
+            constraints: {
+              ..._constraintsOf(value),
+              if (value[r'$ref'] is String && value['default'] != null)
+                'default': value['default'] as Object,
+              if (_refResolver.declaresFlag(value, 'deprecated'))
+                'deprecated': true,
+            },
             isReadOnly: _refResolver.declaresFlag(value, 'readOnly'),
             isWriteOnly: _refResolver.declaresFlag(value, 'writeOnly'),
           ),
@@ -1043,6 +1106,27 @@ final class SchemaParser {
       default:
         return schema;
     }
+  }
+
+  SchemaObject nameResponseItems(SchemaObject schema, String owner) {
+    if (schema is! ArraySchema) return schema;
+    final item = schema.items;
+    final named = switch (item) {
+      ObjectSchema(name: null, properties: [_, ...]) ||
+      EnumSchema(name: null) ||
+      AllOfSchema(name: null) ||
+      OneOfSchema(name: null) => _registerHoisted(item, '${owner}Item'),
+      ArraySchema(name: null) => nameResponseItems(item, '${owner}Item'),
+      _ => item,
+    };
+    return identical(item, named)
+        ? schema
+        : ArraySchema(
+          name: schema.name,
+          description: schema.description,
+          isNullable: schema.isNullable,
+          items: named,
+        );
   }
 
   /// Names [schema] after [base], suffixed with a counter while the name is

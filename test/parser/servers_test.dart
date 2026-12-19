@@ -125,33 +125,34 @@ paths:
     query:
       servers: [{url: https://query.example.com}]
       $_ok
-    purge: {$_ok}
+    x-internal: true
+    additionalOperations:
+      PURGE: {$_ok}
   /b:
     get: {$_ok}
     query: {$_ok}
 ''';
 
-    OperationItem op(SpecDocument doc, String path) =>
-        doc.operations.singleWhere((o) => o.path == path);
+    OperationItem op(SpecDocument doc, String path, String method) =>
+        doc.operations.singleWhere((o) => o.path == path && o.method == method);
 
     test('an additional operation keeps its own servers', () {
-      final servers = op(_parse(spec), '/a').additionalMethodServers['query']!;
+      final servers = op(_parse(spec), '/a', 'query').servers;
       expect(servers.map((s) => s.url), ['https://query.example.com']);
     });
 
     test('without its own, it takes the path item servers, not the verb', () {
       final doc = _parse(spec);
-      expect(op(doc, '/a').servers.map((s) => s.url), [
+      expect(op(doc, '/a', 'get').servers.map((s) => s.url), [
         'https://get.example.com',
       ]);
-      expect(
-        op(doc, '/a').additionalMethodServers['purge']!.map((s) => s.url),
-        ['https://path.example.com'],
-      );
+      expect(op(doc, '/a', 'purge').servers.map((s) => s.url), [
+        'https://path.example.com',
+      ]);
     });
 
     test('with no servers anywhere it has none', () {
-      expect(op(_parse(spec), '/b').additionalMethodServers['query'], isEmpty);
+      expect(op(_parse(spec), '/b', 'query').servers, isEmpty);
     });
   });
 }

@@ -53,6 +53,7 @@ final class OpenApiParser {
       sourceMap,
       refResolver,
       reservedNames: componentNames,
+      specVersion: specVersion,
     );
     final operationParser = OperationParser(
       sourceMap,
@@ -65,6 +66,7 @@ final class OpenApiParser {
     schemaParser.reserveClassNames(
       operationParser.inlineModelNames(
         Map<String, dynamic>.from(rawMap['paths'] as Map? ?? {}),
+        specVersion,
       ),
     );
 

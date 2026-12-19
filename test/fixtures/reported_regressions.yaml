@@ -1,0 +1,76 @@
+openapi: 3.2.0
+info: {title: Regression API, version: '1'}
+paths:
+  /docs:
+    x-internal: true
+    query:
+      tags: [docs]
+      operationId: queryDocs
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                text: {type: string}
+      responses:
+        '202':
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [owner, choice, kind, tuple, items]
+                properties:
+                  owner: {$ref: '#/components/schemas/User', nullable: true, description: Owner at this use site.}
+                  backup: {$ref: '#/components/schemas/User', default: {id: 42}}
+                  choice: {type: [string, integer, 'null']}
+                  kind: {const: document}
+                  tuple: {type: array, prefixItems: [{type: string}, {type: integer}], items: false}
+                  items: {type: array}
+    additionalOperations:
+      COPY:
+        tags: [docs]
+        operationId: copyDocs
+        responses:
+          default:
+            description: Copied
+            content:
+              application/json:
+                schema:
+                  type: array
+                  items:
+                    type: object
+                    required: [id]
+                    properties:
+                      id: {type: integer}
+  /search:
+    get:
+      tags: [docs]
+      operationId: search
+      parameters:
+        - name: qs
+          in: querystring
+          content:
+            application/x-www-form-urlencoded:
+              schema:
+                type: object
+                properties:
+                  text: {type: string}
+      responses:
+        '2XX':
+          description: Matched
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties:
+                  type: array
+                  items: {type: string, format: date-time}
+components:
+  schemas:
+    User:
+      type: object
+      properties:
+        id: {type: integer}
