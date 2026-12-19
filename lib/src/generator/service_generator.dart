@@ -1745,7 +1745,8 @@ final class ServiceGenerator {
       (responses.entries.where((e) => e.key.startsWith('2')).toList()
             ..sort((a, b) => a.key.compareTo(b.key)))
           .firstOrNull
-          ?.value;
+          ?.value ??
+      responses['default'];
 
   /// Resolves the Dart return type of [op], recording into [non200Primary] the
   /// operations whose primary 2xx response is not `200`, and into
