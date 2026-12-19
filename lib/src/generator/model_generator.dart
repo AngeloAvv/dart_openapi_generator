@@ -175,6 +175,20 @@ final class ModelGenerator {
       }
     }
 
+    void recordValue(SchemaObject value) {
+      final target =
+          isCyclicRef(value) ? cyclicRefTargetName(value) : value.name;
+      if (target != null) recordModel(target);
+      switch (aliasTarget(value)) {
+        case ArraySchema(:final items):
+          recordValue(items);
+        case OneOfSchema(name: final unionName?):
+          recordModel(unionName);
+        default:
+          break;
+      }
+    }
+
     void walk(SchemaObject schema) {
       if (!visited.add(schema)) return;
       switch (schema) {
@@ -185,13 +199,7 @@ final class ModelGenerator {
         ):
           if (additionalProperties is SchemaObject) {
             if (name == null && properties.isEmpty) {
-              final value = additionalProperties;
-              final target =
-                  isCyclicRef(value) ? cyclicRefTargetName(value) : value.name;
-              if (target != null) recordModel(target);
-              if (aliasTarget(value) case OneOfSchema(name: final unionName?)) {
-                recordModel(unionName);
-              }
+              recordValue(additionalProperties);
             }
             walk(additionalProperties);
           }
@@ -547,9 +555,9 @@ final class ModelGenerator {
           props: allProps,
           isConstEligible: _isConstEligible(
             allProps,
-            allowExtras: resolvedProps.any(
-              (p) => p.specName == 'additionalProperties',
-            ),
+            allowExtras:
+                schema.additionalProperties == null ||
+                resolvedProps.any((p) => p.specName == 'additionalProperties'),
           ),
           extendsClause: extendsClause,
           implementsClauses: implementsClauses,

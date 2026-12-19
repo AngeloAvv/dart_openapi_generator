@@ -64,7 +64,9 @@ Future<void> main(List<String> args, SendPort port) async {
   final portfolio = await _portfolio({
     'byName': byName,
     'cats': {
-      'tabby': {'species': 'cat', 'extension': 7},
+      'tabby': [
+        {'species': 'cat', 'extension': 7},
+      ],
     },
     'children': {
       'child': {
@@ -101,7 +103,9 @@ Future<void> main(List<String> args, SendPort port) async {
   final Map<String, Market> inlineMap = portfolio.byName!;
   final registry = Registry.fromJson(byName);
   final child = portfolio.children!['child']!;
+  const cat = Cat(species: 'cat');
   port.send({
+    'constCatExtras': cat.additionalProperties,
     'emptyExtras': Portfolio(markets: []).additionalProperties2,
     'childDeclared': child.additionalProperties,
     'childExtras': child.additionalProperties2,

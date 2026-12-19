@@ -37,7 +37,9 @@ components:
         cats:
           type: object
           additionalProperties:
-            $ref: '#/components/schemas/Cat'
+            type: array
+            items:
+              $ref: '#/components/schemas/Cat'
         children:
           type: object
           additionalProperties:

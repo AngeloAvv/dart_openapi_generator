@@ -64,10 +64,16 @@ void main() {
     },
   );
 
-  test('a typed map preserves undeclared keys when extras are implicit', () {
+  test('a typed map preserves implicit extras in its array items', () {
     expect((found['roundTrip'] as Map)['cats'], {
-      'tabby': {'species': 'cat', 'extension': 7},
+      'tabby': [
+        {'species': 'cat', 'extension': 7},
+      ],
     });
+  });
+
+  test('a scalar map item model can still be constructed as const', () {
+    expect(found['constCatExtras'], isEmpty);
   });
 
   test('UnknownMarket keeps the payload as received', () {
