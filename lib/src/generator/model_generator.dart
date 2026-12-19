@@ -414,13 +414,9 @@ final class ModelGenerator {
       multipartBody: multipartBody,
     );
 
-    // Check for additionalProperties field.
-    // Guard: skip synthetic entry if a real property already uses the same
-    // specName to avoid duplicate fields and constructor params (CR-01).
     final hasAdditionalProps =
         schema.additionalProperties != null &&
-        schema.additionalProperties != false &&
-        schema.properties.every((p) => p.specName != 'additionalProperties');
+        schema.additionalProperties != false;
 
     // Build the additional props entry if needed.
     // Use the sentinel specName '\$additionalProperties' to distinguish the

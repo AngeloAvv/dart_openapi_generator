@@ -23,7 +23,11 @@ components:
     Portfolio:
       type: object
       required: [markets]
+      additionalProperties:
+        type: string
       properties:
+        additionalProperties:
+          type: string
         main:
           $ref: '#/components/schemas/Market'
         byName:

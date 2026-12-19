@@ -48,11 +48,20 @@ void main() {
     },
   );
 
-  test('a recursive map serializes child models to JSON objects', () {
-    expect((found['roundTrip'] as Map)['children'], {
-      'child': {'markets': []},
-    });
-  });
+  test(
+    'a recursive map preserves its child’s declared property and extras',
+    () {
+      expect(found['childDeclared'], 'declared');
+      expect(found['childExtras'], {'extra': 'kept'});
+      expect((found['roundTrip'] as Map)['children'], {
+        'child': {
+          'markets': [],
+          'additionalProperties': 'declared',
+          'extra': 'kept',
+        },
+      });
+    },
+  );
 
   test('UnknownMarket keeps the payload as received', () {
     expect(found['unknownJson'], {
