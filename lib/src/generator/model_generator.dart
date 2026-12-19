@@ -33,6 +33,7 @@ final class ModelGenerator {
   final DateTimeConverter _dateTimeConverter;
   final ModelClassModifier _modelClassModifier;
   final StrongScalars _scalars;
+  Set<String> _inlineMapValueModels = {};
 
   /// Optional warning sink for enum value sanitization and other advisory
   /// messages. Callers should route this to `log.warning` in the builder context.
@@ -68,6 +69,9 @@ final class ModelGenerator {
   /// Returns `Map<String, String>` where keys are `'models/<name>.dart'`
   /// and values are formatted Dart source strings.
   Map<String, String> generate(SpecDocument document) {
+    _inlineMapValueModels = _collectInlineMapValueModels(
+      document.schemas.values,
+    );
     final multipartBodies = multipartBodySchemaNames(document);
     _warnSharedMultipartModels(document, multipartBodies);
     // Names of the `allOf` component schemas: the only compositions that get
@@ -142,6 +146,45 @@ final class ModelGenerator {
       );
     }
     return result;
+  }
+
+  Set<String> _collectInlineMapValueModels(Iterable<SchemaObject> schemas) {
+    final names = <String>{};
+    final visited = Set<SchemaObject>.identity();
+
+    void walk(SchemaObject schema) {
+      if (!visited.add(schema)) return;
+      switch (schema) {
+        case ObjectSchema(
+          :final name,
+          :final properties,
+          :final additionalProperties,
+        ):
+          if (additionalProperties is SchemaObject) {
+            if (name == null && properties.isEmpty) {
+              final value = additionalProperties;
+              final target =
+                  isCyclicRef(value) ? cyclicRefTargetName(value) : value.name;
+              if (target != null) names.add(target);
+            }
+            walk(additionalProperties);
+          }
+          for (final property in properties) {
+            walk(property.schema);
+          }
+        case ArraySchema(:final items):
+          walk(items);
+        case AllOfSchema(schemas: final members):
+          members.forEach(walk);
+        case OneOfSchema(:final variants):
+          variants.forEach(walk);
+        default:
+          break;
+      }
+    }
+
+    schemas.forEach(walk);
+    return names;
   }
 
   /// Warns about every model of [multipartBodies] with files that is also
@@ -415,8 +458,9 @@ final class ModelGenerator {
     );
 
     final hasAdditionalProps =
-        schema.additionalProperties != null &&
-        schema.additionalProperties != false;
+        schema.additionalProperties != false &&
+        (schema.additionalProperties != null ||
+            _inlineMapValueModels.contains(specName));
 
     // Build the additional props entry if needed.
     // Use the sentinel specName '\$additionalProperties' to distinguish the
@@ -587,6 +631,10 @@ final class ModelGenerator {
                 param.name = p.fieldName;
                 param.toThis = true;
                 param.named = true;
+                if (p.specName == r'$additionalProperties') {
+                  param.defaultTo = const Code('const {}');
+                  return;
+                }
                 param.required =
                     p.isAny
                         ? p.isRequired && !p.isReadOnly

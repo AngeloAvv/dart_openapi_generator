@@ -51,6 +51,7 @@ void main() {
   test(
     'a recursive map preserves its child’s declared property and extras',
     () {
+      expect(found['emptyExtras'], isEmpty);
       expect(found['childDeclared'], 'declared');
       expect(found['childExtras'], {'extra': 'kept'});
       expect((found['roundTrip'] as Map)['children'], {
@@ -62,6 +63,12 @@ void main() {
       });
     },
   );
+
+  test('a typed map preserves undeclared keys when extras are implicit', () {
+    expect((found['roundTrip'] as Map)['cats'], {
+      'tabby': {'species': 'cat', 'extension': 7},
+    });
+  });
 
   test('UnknownMarket keeps the payload as received', () {
     expect(found['unknownJson'], {
