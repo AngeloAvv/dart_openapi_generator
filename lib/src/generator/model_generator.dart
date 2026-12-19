@@ -566,7 +566,7 @@ final class ModelGenerator {
           if (value is num) {
             parts.add('exclusive ${_lowerFirst(key.substring(9))} $value');
           }
-        case 'default':
+        case 'default' || 'const':
           parts.add('$key `${_escapeLineTerminators('$value')}`');
         case 'multipleOf':
           parts.add('multiple of $value');

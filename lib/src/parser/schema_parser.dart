@@ -147,7 +147,20 @@ final class SchemaParser {
       return _parseOneOf(raw, jsonPointer, name);
     }
 
-    final type = raw['type'];
+    final type =
+        raw['type'] ??
+        (raw.containsKey('const')
+            ? switch (raw['const']) {
+              null => 'null',
+              bool() => 'boolean',
+              int() => 'integer',
+              num() => 'number',
+              String() => 'string',
+              List() => 'array',
+              Map() => 'object',
+              _ => null,
+            }
+            : null);
 
     // Handle 3.1/3.2 type arrays: type: [T, 'null'] — extract effective type for dispatch
     // NOTE: normalise BEFORE the enum branch so that nullable 3.1 enums
@@ -157,7 +170,25 @@ final class SchemaParser {
     if (type is List) {
       final normalized = _normalizeTypeArray(type, raw, jsonPointer);
       effectiveType = normalized.$1;
-      isNullable = normalized.$2;
+      isNullable = normalized.$2 || raw['nullable'] == true;
+      final types = type.where((value) => value != 'null').toSet().toList();
+      if (types.length > 1 &&
+          _numericTypeOf(types) == null &&
+          !raw.containsKey('enum')) {
+        return _parseAnyOf(
+          {
+            'description': _descriptionOf(raw, name),
+            'anyOf': [
+              for (final member in types)
+                {...raw, 'type': member, 'nullable': false},
+              if (isNullable) {'type': 'null'},
+            ],
+          },
+          jsonPointer,
+          name,
+        );
+      }
+      if (types.isEmpty && type.contains('null')) effectiveType = 'null';
     } else {
       effectiveType = type as String?;
       isNullable = raw['nullable'] == true;
@@ -201,7 +232,8 @@ final class SchemaParser {
     }
 
     // 7. type: array OR items key present → ArraySchema
-    if (effectiveType == 'array' || raw.containsKey('items')) {
+    if (effectiveType == 'array' ||
+        (effectiveType == null && raw.containsKey('items'))) {
       return _parseArray(raw, jsonPointer, name, isNullable);
     }
 
@@ -213,7 +245,6 @@ final class SchemaParser {
     // 8. type: object OR properties present OR no type (implicit object) → ObjectSchema
     // IMPORTANT: type==null with no enum/array/oneOf/allOf = implicit object (Pitfall 6)
     if (effectiveType == 'object' ||
-        raw.containsKey('properties') ||
         (effectiveType == null &&
             !raw.containsKey('enum') &&
             !raw.containsKey('oneOf') &&
@@ -694,6 +725,7 @@ final class SchemaParser {
   static const _constraintKeywords = {
     'minimum',
     'maximum',
+    'const',
     'exclusiveMinimum',
     'exclusiveMaximum',
     'multipleOf',
@@ -711,8 +743,9 @@ final class SchemaParser {
     if (rawSchema is! Map) return const {};
     return {
       for (final e in rawSchema.entries)
-        if (_constraintKeywords.contains(e.key) && e.value != null)
-          e.key as String: e.value as Object,
+        if (_constraintKeywords.contains(e.key) &&
+            (e.value != null || e.key == 'const'))
+          e.key as String: e.value ?? 'null',
     };
   }
 
