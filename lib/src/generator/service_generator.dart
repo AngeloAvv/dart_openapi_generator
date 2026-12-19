@@ -990,7 +990,7 @@ final class ServiceGenerator {
   }
 
   bool _isReserved(ParameterObject p) =>
-      p.location == 'query' && p.allowReserved;
+      p.location == 'querystring' || (p.location == 'query' && p.allowReserved);
 
   /// The Dart source of a wire value turned into text, for the scalar [dart]
   /// of [schema].
@@ -1119,6 +1119,20 @@ final class ServiceGenerator {
 
   String _reservedStatement(ParameterObject p, _ParameterNames names) {
     final dart = names[p]!;
+    if (p.location == 'querystring') {
+      if (!_isJsonParam(p) &&
+          _parameterKind(p.schema) == ParameterValueKind.object) {
+        final entries = _entriesText(dart, p.schema);
+        return 'reservedQuery.addAll([for (final e in $entries) '
+            'if (e.value != null) Uri.encodeQueryComponent(e.key) + '
+            '"=" + Uri.encodeQueryComponent(e.value.toString())]);';
+      }
+      final value = _styledValueText(p, names, encode: false);
+      if (_isJsonParam(p)) {
+        return 'reservedQuery.add(Uri.encodeQueryComponent($value));';
+      }
+      return "reservedQuery.addAll($value.replaceAll('#', '%23').split('&').where((part) => part.isNotEmpty));";
+    }
     final key = Uri.encodeQueryComponent(p.name);
     final eq = dartStringLiteral('$key=');
     if (p.contentMediaType != null) {
@@ -1335,7 +1349,7 @@ final class ServiceGenerator {
         // Each name is encoded, so the first '=' is the name/value separator.
         Code(
           "for (final pair in reservedQuery) { "
-          "final key = Uri.decodeQueryComponent(pair.substring(0, pair.indexOf('='))); "
+          "final key = Uri.decodeQueryComponent(pair.split('=').first); "
           "queryParameters.putIfAbsent(key, () => const "
           "${dioRef('ListParam')}(<String>[], ${dioRef('ListFormat')}.multi)); }",
         ),
@@ -1610,6 +1624,7 @@ final class ServiceGenerator {
   /// is neither JSON nor a text value is reported (when [operation] is given)
   /// and typed as the `String` it was before.
   ParameterObject _supportedContent(ParameterObject p, {String? operation}) {
+    if (p.location == 'querystring') return p;
     final mediaType = p.contentMediaType;
     if (mediaType == null || _isJsonParam(p)) return p;
     if (classifyMediaType(mediaType) == MediaTypeKind.text &&

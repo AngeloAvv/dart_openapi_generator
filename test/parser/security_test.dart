@@ -116,7 +116,7 @@ void main() {
                 '204': {'description': 'ok'},
               },
             },
-            'QUERY': {
+            'query': {
               'security': [
                 {'own': []},
               ],
@@ -124,21 +124,20 @@ void main() {
                 '204': {'description': 'ok'},
               },
             },
-            'PURGE': {
-              'responses': {
-                '204': {'description': 'ok'},
+            'additionalOperations': {
+              'PURGE': {
+                'responses': {
+                  '204': {'description': 'ok'},
+                },
               },
             },
           },
         },
       }, const SourceMap({}));
-      final op = document.operations.single;
-      expect(op.additionalMethodSecurity['QUERY']!.single.schemes.keys, [
-        'own',
-      ]);
-      expect(op.additionalMethodSecurity['PURGE']!.single.schemes.keys, [
-        'doc',
-      ]);
+      OperationItem op(String method) =>
+          document.operations.singleWhere((op) => op.method == method);
+      expect(op('query').security.single.schemes.keys, ['own']);
+      expect(op('purge').security.single.schemes.keys, ['doc']);
     });
   });
 }

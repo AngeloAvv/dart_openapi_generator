@@ -70,9 +70,11 @@ void main() {
 
     _testFixture('openapi_32_features.yaml', (doc) {
       // 3.2 fixture includes a non-standard verb under a path item (PARSE-08).
-      // Verify additionalMethods is populated on at least one operation.
+      // Verify the QUERY operation keeps its request body.
       expect(
-        doc.operations.any((op) => op.additionalMethods.isNotEmpty),
+        doc.operations.any(
+          (op) => op.method == 'query' && op.requestBody != null,
+        ),
         isTrue,
       );
     });

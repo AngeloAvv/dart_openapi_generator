@@ -92,12 +92,34 @@ class CategoriesApi {
     dio_.ValidateStatus? validateStatus,
     dio_.ProgressCallback? onReceiveProgress,
   }) async {
-    final queryParameters = <String, dynamic>{};
+    final reservedQuery = <String>[];
     if (filter != null) {
-      queryParameters['filter'] = filter;
+      reservedQuery.addAll(filter
+          .replaceAll('#', '%23')
+          .split('&')
+          .where((part) => part.isNotEmpty));
+    }
+    final queryParameters = <String, dynamic>{};
+    for (final pair in reservedQuery) {
+      final key = Uri.decodeQueryComponent(pair.split('=').first);
+      queryParameters.putIfAbsent(
+          key, () => const dio_.ListParam(<String>[], dio_.ListFormat.multi));
+    }
+    var requestPath = '/categories';
+    if (reservedQuery.isNotEmpty) {
+      if (reservedQuery.any((pair) => pair.contains('//')) &&
+          !requestPath.startsWith(RegExp(r'https?:')) &&
+          _dio.options.baseUrl.startsWith(RegExp(r'https?:'))) {
+        requestPath = dio_.RequestOptions(
+                path: requestPath, baseUrl: _dio.options.baseUrl)
+            .uri
+            .toString();
+      }
+      requestPath +=
+          (requestPath.contains('?') ? '&' : '?') + reservedQuery.join('&');
     }
     final response = await _dio.get<List<dynamic>>(
-      '/categories',
+      requestPath,
       queryParameters: queryParameters,
       options: dio_.Options(
         headers: headers,

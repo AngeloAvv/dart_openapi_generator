@@ -65,6 +65,7 @@ final class OpenApiParser {
     schemaParser.reserveClassNames(
       operationParser.inlineModelNames(
         Map<String, dynamic>.from(rawMap['paths'] as Map? ?? {}),
+        specVersion,
       ),
     );
 

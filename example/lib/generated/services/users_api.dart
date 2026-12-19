@@ -8,6 +8,7 @@ import '../models/notification.dart';
 import '../models/upload_avatar_request.dart';
 import '../models/user.dart';
 import '../models/user_profile.dart';
+import '../models/user_search_request.dart';
 
 class UsersApi {
   const UsersApi(this._dio);
@@ -346,6 +347,38 @@ class UsersApi {
     return User.fromJson(data);
   }
 
+  /// Search users (3.2 additionalOperations)
+  ///
+  /// Throws [dio_.DioException] on non-2xx response.
+  Future<List<User>> searchUsers(
+    UserSearchRequest body, {
+    dio_.CancelToken? cancelToken,
+    Map<String, dynamic>? headers,
+    Map<String, dynamic>? extra,
+    dio_.ValidateStatus? validateStatus,
+    dio_.ProgressCallback? onSendProgress,
+    dio_.ProgressCallback? onReceiveProgress,
+  }) async {
+    final response = await _dio.request<List<dynamic>>(
+      '/users',
+      data: body.toJson(),
+      options: dio_.Options(
+        method: 'QUERY',
+        headers: headers,
+        extra: {'security': const <Map<String, List<String>>>[], ...?extra},
+        validateStatus: validateStatus,
+      ),
+      cancelToken: cancelToken,
+      onSendProgress: onSendProgress,
+      onReceiveProgress: onReceiveProgress,
+    );
+    final data = response.data;
+    if (data == null) {
+      throw StateError('Expected JSON list response body but received null.');
+    }
+    return data.map((e) => User.fromJson((e as Map<String, dynamic>))).toList();
+  }
+
   /// Replace a user
   ///
   /// Throws [dio_.DioException] on non-2xx response.
@@ -425,30 +458,6 @@ class UsersApi {
       ),
       cancelToken: cancelToken,
       onSendProgress: onSendProgress,
-      onReceiveProgress: onReceiveProgress,
-    );
-  }
-
-  /// QUERY /users (OpenAPI 3.2 additional operation)
-  ///
-  /// Throws [dio_.DioException] on non-2xx response.
-  Future<void> queryUsers({
-    dio_.CancelToken? cancelToken,
-    Map<String, dynamic>? headers,
-    Map<String, dynamic>? extra,
-    dio_.ValidateStatus? validateStatus,
-    dio_.ProgressCallback? onSendProgress,
-    dio_.ProgressCallback? onReceiveProgress,
-  }) async {
-    await _dio.request<void>(
-      '/users',
-      options: dio_.Options(
-        method: 'QUERY',
-        headers: headers,
-        extra: {'security': const <Map<String, List<String>>>[], ...?extra},
-        validateStatus: validateStatus,
-      ),
-      cancelToken: cancelToken,
       onReceiveProgress: onReceiveProgress,
     );
   }
