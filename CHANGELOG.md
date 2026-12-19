@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-19
+
 ### Added
 
 - **One method per request media type.** A request body declaring several media types generated a single method for the preferred one (JSON, then url-encoded, then multipart) and the others could not be used from the client. The preferred media type keeps the plain method name and every other one gets a variant with a suffix and its own typed `body`: `createItem(...)`, `createItemMultipart(...)`, `createItemForm(...)`, `createItemOctetStream(...)`. A variant has the parameters, responses and return type of the main method; an inline body schema gets a model per media type (`CreateNoteFormRequest`). A body with a single media type, and every `GET`, `HEAD` or `OPTIONS` operation, generate byte-identical output. ([#61](https://github.com/AngeloAvv/dart_openapi_generator/issues/61))
