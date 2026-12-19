@@ -33,7 +33,7 @@ bool _mapEquals<K, V>(
 
 final class Metadata {
   Metadata({
-    required this.additionalProperties,
+    this.additionalProperties = const {},
     this.createdBy,
     this.version,
   });
