@@ -48,6 +48,12 @@ void main() {
     },
   );
 
+  test('a recursive map serializes child models to JSON objects', () {
+    expect((found['roundTrip'] as Map)['children'], {
+      'child': {'markets': []},
+    });
+  });
+
   test('UnknownMarket keeps the payload as received', () {
     expect(found['unknownJson'], {
       'kind': 'basketball',

@@ -363,6 +363,14 @@ final class ModelGenerator {
       _addImportForSchema(selfFile, array.items, imports);
       if (schema is ArraySchema) return;
     }
+    if (schema case ObjectSchema(
+      name: null,
+      properties: [],
+      additionalProperties: final SchemaObject value,
+    )) {
+      _addImportForSchema(selfFile, value, imports);
+      return;
+    }
     // An untyped alias is a typedef of `Object?`: nothing to import.
     if (isUntypedSchema(schema)) return;
     final name = switch (schema) {
@@ -1713,7 +1721,8 @@ final class ModelGenerator {
   /// An `allOf` wrapping a single primitive component is not: it names a
   /// `typedef` of the primitive (see [_primitiveMember]).
   bool _isGeneratedType(SchemaObject schema) {
-    return (schema is ObjectSchema && schema.name != null) ||
+    return isCyclicRef(schema) ||
+        (schema is ObjectSchema && schema.name != null) ||
         (schema is EnumSchema && schema.name != null) ||
         (schema is AllOfSchema &&
             schema.name != null &&

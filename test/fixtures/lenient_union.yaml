@@ -30,6 +30,10 @@ components:
           type: object
           additionalProperties:
             $ref: '#/components/schemas/Market'
+        children:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/Portfolio'
         markets:
           type: array
           items:

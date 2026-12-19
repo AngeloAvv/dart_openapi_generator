@@ -63,6 +63,9 @@ Future<void> main(List<String> args, SendPort port) async {
   };
   final portfolio = await _portfolio({
     'byName': byName,
+    'children': {
+      'child': {'markets': []},
+    },
     'main': {'kind': 'tennis', 'sets': 3},
     'markets': [
       {'kind': 'football', 'goals': 2},
