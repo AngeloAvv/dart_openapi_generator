@@ -1,0 +1,21 @@
+openapi: 3.1.0
+info: {title: Map regression, version: '1'}
+paths: {}
+components:
+  schemas:
+    Config:
+      type: object
+      properties:
+        labels:
+          type: object
+          additionalProperties: {type: string}
+        limits:
+          type: object
+          additionalProperties: {type: integer}
+        dates:
+          type: array
+          items:
+            type: object
+            additionalProperties:
+              type: object
+              additionalProperties: {type: string, format: date-time}
