@@ -76,6 +76,12 @@ Future<void> main(List<String> args, SendPort port) async {
       ],
     },
     'measurements': {'large': 9007199254740993, 'fraction': 1.5, 'empty': null},
+    'numberLists': {
+      'a': [9007199254740993, 1.5, null],
+    },
+    'aliasNumbers': {'a': 9007199254740993},
+    'decimalNumbers': {'a': 9007199254740993, 'b': 1.5},
+    'integerNumbers': {'a': 1.0},
     'children': {
       'child': {
         'markets': [],

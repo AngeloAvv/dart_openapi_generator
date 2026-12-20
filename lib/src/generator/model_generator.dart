@@ -2024,8 +2024,24 @@ final class ModelGenerator {
   ///
   /// A nullable item decodes `null` as `null` rather than handing it to the
   /// item's decoder.
-  String _schemaFromJsonExpr(SchemaObject schema, String varName, String type) {
-    final expr = _nonNullSchemaFromJsonExpr(schema, varName, type);
+  String _schemaFromJsonExpr(
+    SchemaObject schema,
+    String varName,
+    String type, {
+    bool inlineMap = false,
+  }) {
+    final primitive = inlineMap ? _primitiveOf(schema) : null;
+    final expr =
+        primitive?.primitiveType == 'integer'
+            ? '$varName is double && $varName.toInt() == $varName '
+                '&& $varName < 9223372036854775808.0 '
+                '? $varName.toInt() : $varName as int'
+            : _nonNullSchemaFromJsonExpr(
+              schema,
+              varName,
+              type,
+              inlineMap: inlineMap,
+            );
     if (!schema.isNullable || expr == varName) return expr;
     return '$varName == null ? null : $expr';
   }
@@ -2033,8 +2049,12 @@ final class ModelGenerator {
   String _nonNullSchemaFromJsonExpr(
     SchemaObject schema,
     String varName,
-    String type,
-  ) {
+    String type, {
+    required bool inlineMap,
+  }) {
+    if (aliasTarget(schema) case final ArraySchema array when inlineMap) {
+      return _nestedArrayFromJson(array, varName, inlineMap: true);
+    }
     if (isCyclicRef(schema)) {
       final targetClass = _registry.dartClassName(cyclicRefTargetName(schema));
       return '$targetClass.fromJson($varName as Map<String, dynamic>)';
@@ -2066,16 +2086,26 @@ final class ModelGenerator {
 
   Object? _inlineMapValue(ObjectSchema schema) {
     final value = schema.additionalProperties;
+    return value is SchemaObject ? _normalizeInlineMapValue(value) : value;
+  }
+
+  SchemaObject _normalizeInlineMapValue(SchemaObject value) {
+    final target = aliasTarget(value);
     // Keep unformatted JSON numbers in their original int or double form.
-    if (value case PrimitiveSchema(
+    if (_primitiveOf(value) case PrimitiveSchema(
       primitiveType: 'number',
       format: null,
-      :final isNullable,
     )) {
       return PrimitiveSchema(
         primitiveType: numericPrimitiveType,
-        isNullable: isNullable,
+        isNullable: value.isNullable,
       );
+    }
+    if (target is ArraySchema) {
+      final items = _normalizeInlineMapValue(target.items);
+      if (!identical(items, target.items)) {
+        return ArraySchema(items: items, isNullable: value.isNullable);
+      }
     }
     return value;
   }
@@ -2085,7 +2115,7 @@ final class ModelGenerator {
     final map = 'Map<String, dynamic>.from($access as Map)';
     if (schema.properties.isNotEmpty || value is! SchemaObject) return map;
     final valueType = _elementType('', value);
-    final decode = _schemaFromJsonExpr(value, 'v', valueType);
+    final decode = _schemaFromJsonExpr(value, 'v', valueType, inlineMap: true);
     return '$map.map<String, $valueType>((k, v) => MapEntry(k, $decode))';
   }
 
@@ -2153,9 +2183,18 @@ final class ModelGenerator {
     return '$cls.fromJson(${_enumWireFromJson(schema, varName)})';
   }
 
-  String _nestedArrayFromJson(ArraySchema schema, String varName) {
+  String _nestedArrayFromJson(
+    ArraySchema schema,
+    String varName, {
+    bool inlineMap = false,
+  }) {
     final itemType = _elementType('', schema.items);
-    final itemExpr = _schemaFromJsonExpr(schema.items, 'e', itemType);
+    final itemExpr = _schemaFromJsonExpr(
+      schema.items,
+      'e',
+      itemType,
+      inlineMap: inlineMap,
+    );
     if (itemExpr == 'e') {
       return '($varName as List<dynamic>).cast<$itemType>()';
     }
@@ -2260,7 +2299,12 @@ final class ModelGenerator {
   /// The expression writing the array item or map value [v] as JSON, or null
   /// when it is JSON serializable as it is. Nested arrays are converted down
   /// to their leaves; [depth] names the lambda parameter of each level.
-  String? _wireItemToJson(SchemaObject item, String v, int depth) {
+  String? _wireItemToJson(
+    SchemaObject item,
+    String v,
+    int depth, {
+    bool inlineMap = false,
+  }) {
     if (aliasTarget(item) case final ArraySchema array) {
       final name = 'e$depth';
       final child = array.items;
@@ -2268,7 +2312,7 @@ final class ModelGenerator {
       final inner =
           _isGeneratedType(child)
               ? '$access.toJson()'
-              : _wireItemToJson(child, access, depth + 1);
+              : _wireItemToJson(child, access, depth + 1, inlineMap: inlineMap);
       return inner == null ? null : '$v.map(($name) => $inner).toList()';
     }
     if (item case ObjectSchema(
@@ -2281,10 +2325,20 @@ final class ModelGenerator {
       final inner =
           _isGeneratedType(value)
               ? '$access.toJson()'
-              : _wireItemToJson(value, access, depth + 1);
+              : _wireItemToJson(value, access, depth + 1, inlineMap: true);
       return inner == null ? null : '$v.map((k, $name) => MapEntry(k, $inner))';
     }
     final primitive = _primitiveOf(item);
+    if (inlineMap &&
+        primitive?.primitiveType == 'number' &&
+        primitive?.format == 'decimal' &&
+        _scalars.isStrong('number', 'decimal')) {
+      final access = item.isNullable ? v.substring(0, v.length - 1) : v;
+      final encode = 'int.tryParse($access.toString()) ?? $access.toDouble()';
+      return item.isNullable
+          ? '$access == null ? null : ($encode)'
+          : '($encode)';
+    }
     if (primitive != null && !_isGeneratedType(item)) {
       final encoded = _primitiveToJson(primitive, v, false);
       return encoded == v ? null : encoded;

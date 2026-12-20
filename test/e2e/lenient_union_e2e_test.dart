@@ -93,6 +93,19 @@ void main() {
     });
   });
 
+  test('numeric map shapes preserve exact wire values', () {
+    final json = found['roundTrip'] as Map;
+    expect(json['numberLists'], {
+      'a': [9007199254740993, 1.5, null],
+    });
+    expect(json['aliasNumbers'], {'a': 9007199254740993});
+    expect(json['decimalNumbers'], {'a': 9007199254740993, 'b': 1.5});
+    expect(
+      (json['integerNumbers'] as Map)['a'],
+      isA<int>().having((v) => v, 'value', 1),
+    );
+  });
+
   test('UnknownMarket keeps the payload as received', () {
     expect(found['unknownJson'], {
       'kind': 'basketball',

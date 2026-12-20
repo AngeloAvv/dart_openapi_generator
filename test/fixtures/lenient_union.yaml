@@ -45,6 +45,26 @@ components:
           additionalProperties:
             type: number
             nullable: true
+        numberLists:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: number
+              nullable: true
+        aliasNumbers:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/NumberAlias'
+        decimalNumbers:
+          type: object
+          additionalProperties:
+            type: number
+            format: decimal
+        integerNumbers:
+          type: object
+          additionalProperties:
+            type: integer
         children:
           type: object
           additionalProperties:
@@ -53,6 +73,11 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Market'
+    BaseNumber:
+      type: number
+    NumberAlias:
+      allOf:
+        - $ref: '#/components/schemas/BaseNumber'
     Registry:
       type: object
       additionalProperties:
