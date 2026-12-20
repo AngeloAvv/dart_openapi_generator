@@ -557,6 +557,7 @@ final class ModelGenerator {
         _buildObjectClass(
           className: className,
           props: allProps,
+          inlineMapValue: _inlineMapValueModels.contains(specName),
           isConstEligible: _isConstEligible(
             allProps,
             allowExtras:
@@ -628,6 +629,7 @@ final class ModelGenerator {
   Class _buildObjectClass({
     required String className,
     required List<_ResolvedProp> props,
+    required bool inlineMapValue,
     required bool isConstEligible,
     String? extendsClause,
     List<String> implementsClauses = const [],
@@ -723,6 +725,7 @@ final class ModelGenerator {
         _buildToJsonMethod(
           className,
           props,
+          inlineMapValue: inlineMapValue,
           isOverride: extendsClause != null || implementsClauses.isNotEmpty,
         ),
       );
@@ -824,6 +827,7 @@ final class ModelGenerator {
     String className,
     List<_ResolvedProp> props, {
     required bool isOverride,
+    required bool inlineMapValue,
   }) {
     final entryLines = props
         .where((p) => !p.isReadOnly)
@@ -837,15 +841,20 @@ final class ModelGenerator {
             if (value != null && _isGeneratedType(value)) {
               final v = value.isNullable ? 'v?' : 'v';
               return "  ...$extras.map((k, v) => MapEntry(k, $v.toJson())),";
-            } else if (value != null &&
-                _wireItemToJson(value, value.isNullable ? 'v?' : 'v', 1) !=
-                    null) {
-              final v = value.isNullable ? 'v?' : 'v';
-              final encode = _wireItemToJson(value, v, 1);
-              return "  ...$extras.map((k, v) => MapEntry(k, $encode)),";
-            } else {
-              return "  ...$extras,";
             }
+            if (value != null) {
+              final v = value.isNullable ? 'v?' : 'v';
+              final encode = _wireItemToJson(
+                value,
+                v,
+                1,
+                inlineMap: inlineMapValue,
+              );
+              if (encode != null) {
+                return "  ...$extras.map((k, v) => MapEntry(k, $encode)),";
+              }
+            }
+            return "  ...$extras,";
           } else if (p.isAny) {
             return p.isRequired && !p.isReadOnly
                 ? "  ${dartStringLiteral(p.specName)}: ${p.fieldName},"
@@ -952,7 +961,8 @@ final class ModelGenerator {
                   : (p.isNullable
                       ? '(${p.fieldName} ?? {}).entries.map((e) => Object.hash(e.key, e.value))'
                       : '${p.fieldName}.entries.map((e) => Object.hash(e.key, e.value))');
-          m.body = Code('Object.hashAll($expr)');
+          final hash = p.isMapType ? 'hashAllUnordered' : 'hashAll';
+          m.body = Code('Object.$hash($expr)');
         } else {
           m.body = Code('${p.fieldName}.hashCode');
         }
@@ -967,7 +977,7 @@ final class ModelGenerator {
                 p.isNullable
                     ? '(${p.fieldName} ?? {}).entries.map((e) => Object.hash(e.key, e.value))'
                     : '${p.fieldName}.entries.map((e) => Object.hash(e.key, e.value))';
-            hashLines.add('  Object.hashAll($v),');
+            hashLines.add('  Object.hashAllUnordered($v),');
           } else {
             hashLines.add('  ${p.fieldName},');
           }
@@ -2029,9 +2039,7 @@ final class ModelGenerator {
     final primitive = inlineMap ? _primitiveOf(schema) : null;
     final expr =
         primitive?.primitiveType == 'integer'
-            ? '$varName is double && $varName.toInt() == $varName '
-                '&& $varName < 9223372036854775808.0 '
-                '? $varName.toInt() : $varName as int'
+            ? _inlineMapIntegerFromJson(varName)
             : _nonNullSchemaFromJsonExpr(
               schema,
               varName,
@@ -2042,6 +2050,11 @@ final class ModelGenerator {
     return '$varName == null ? null : $expr';
   }
 
+  String _inlineMapIntegerFromJson(String access) =>
+      '$access is double && $access.toInt() == $access '
+      '&& $access < 9223372036854775808.0 '
+      '? $access.toInt() : $access as int';
+
   String _nonNullSchemaFromJsonExpr(
     SchemaObject schema,
     String varName,
@@ -2050,6 +2063,15 @@ final class ModelGenerator {
   }) {
     if (aliasTarget(schema) case final ArraySchema array when inlineMap) {
       return _nestedArrayFromJson(array, varName, inlineMap: true);
+    }
+    if (aliasTarget(schema) case EnumSchema(
+      enumType: 'integer',
+    ) when inlineMap) {
+      final decode = _inlineMapIntegerFromJson(varName);
+      final name = schema.name;
+      return name == null
+          ? decode
+          : '${_registry.dartClassName(name)}.fromJson($decode)';
     }
     if (isCyclicRef(schema)) {
       final targetClass = _registry.dartClassName(cyclicRefTargetName(schema));
@@ -2091,8 +2113,9 @@ final class ModelGenerator {
     // strong numeric type applies.
     if (_primitiveOf(value)
         case PrimitiveSchema(primitiveType: 'number', :final format)
-        when format == null ||
-            (format == 'decimal' && !_scalars.isStrong('number', format))) {
+        when format != 'float' &&
+            format != 'double' &&
+            !_scalars.isStrong('number', format)) {
       return PrimitiveSchema(
         primitiveType: numericPrimitiveType,
         isNullable: value.isNullable,

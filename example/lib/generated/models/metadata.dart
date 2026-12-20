@@ -87,7 +87,7 @@ final class Metadata {
 
   @override
   int get hashCode => Object.hash(
-        Object.hashAll(additionalProperties.entries
+        Object.hashAllUnordered(additionalProperties.entries
             .map((e) => Object.hash(e.key, e.value))),
         createdBy,
         version,

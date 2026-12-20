@@ -69,6 +69,20 @@ components:
           type: object
           additionalProperties:
             $ref: '#/components/schemas/NumberRegistry'
+        customNumbers:
+          type: object
+          additionalProperties:
+            type: number
+            format: custom
+        integerEnums:
+          type: object
+          additionalProperties:
+            type: integer
+            enum: [1, 2]
+        decimalRegistries:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/DecimalRegistry'
         children:
           type: object
           additionalProperties:
@@ -86,6 +100,11 @@ components:
       type: object
       additionalProperties:
         type: number
+    DecimalRegistry:
+      type: object
+      additionalProperties:
+        type: number
+        format: decimal
     Registry:
       type: object
       additionalProperties:

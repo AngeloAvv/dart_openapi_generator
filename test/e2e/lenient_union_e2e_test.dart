@@ -101,6 +101,12 @@ void main() {
     expect(json['numberRegistries'], {
       'first': {'large': 9007199254740993},
     });
+    expect(json['customNumbers'], {'a': 9007199254740993});
+    expect((json['integerEnums'] as Map)['a'], isA<int>());
+    expect(json['decimalRegistries'], {
+      'first': {'large': 9007199254740993},
+    });
+    expect(found['sameCatHash'], isTrue);
     expect(json['aliasNumbers'], {'a': 9007199254740993});
     expect(json['decimalNumbers'], {'a': 9007199254740993, 'b': 1.5});
     expect(

@@ -91,18 +91,23 @@ void main() {
     });
   });
 
-  test(
-    'numeric decimal inline maps keep num with the string setting',
-    () async {
-      final fixture = await generateFixture(
-        'lenient_union.yaml',
-        decimalType: DecimalType.string,
-      );
-      final source = fixture.files['models/portfolio.dart']!;
-      expect(source, contains('final Map<String, num>? decimalNumbers;'));
-      expect(source, contains('MapEntry(k, v as num)'));
-    },
-  );
+  test('numeric decimal inline maps keep num with the string setting', () async {
+    final fixture = await generateFixture(
+      'lenient_union.yaml',
+      decimalType: DecimalType.string,
+    );
+    final source = fixture.files['models/portfolio.dart']!;
+    expect(source, contains('final Map<String, num>? decimalNumbers;'));
+    expect(
+      source,
+      matches(
+        RegExp(
+          r"decimalNumbers:\s*json\['decimalNumbers'\](?:(?!\n\s+\w+:).)*?\.map<String, num>\(\(k, v\) => MapEntry\(k, v as num\)\)",
+          dotAll: true,
+        ),
+      ),
+    );
+  });
 
   group('string types', () {
     late Map<String, String> files;

@@ -85,6 +85,11 @@ Future<void> main(List<String> args, SendPort port) async {
     'numberRegistries': {
       'first': {'large': 9007199254740993},
     },
+    'customNumbers': {'a': 9007199254740993},
+    'integerEnums': {'a': 1.0},
+    'decimalRegistries': {
+      'first': {'large': 9007199254740993},
+    },
     'children': {
       'child': {
         'markets': [],
@@ -121,7 +126,10 @@ Future<void> main(List<String> args, SendPort port) async {
   final registry = Registry.fromJson(byName);
   final child = portfolio.children!['child']!;
   const cat = Cat(species: 'cat');
+  final catA = Cat.fromJson({'species': 'cat', 'x': 1, 'y': 2});
+  final catB = Cat.fromJson({'species': 'cat', 'y': 2, 'x': 1});
   port.send({
+    'sameCatHash': catA == catB && {catA}.contains(catB),
     'constCatExtras': cat.additionalProperties,
     'emptyExtras': Portfolio(markets: []).additionalProperties2,
     'childDeclared': child.additionalProperties,
