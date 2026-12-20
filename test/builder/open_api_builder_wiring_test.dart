@@ -358,6 +358,7 @@ void main() {}
         'pkg|lib/generated/models/base_number.dart': anything,
         'pkg|lib/generated/models/number_registry.dart': anything,
         'pkg|lib/generated/models/decimal_registry.dart': anything,
+        'pkg|lib/generated/models/integer_registry.dart': anything,
         'pkg|lib/generated/models/number_alias.dart': anything,
         'pkg|lib/generated/api_client.dart': anything,
         'pkg|lib/generated/generated.dart': anything,

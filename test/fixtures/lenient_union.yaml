@@ -83,10 +83,16 @@ components:
           type: object
           additionalProperties:
             $ref: '#/components/schemas/DecimalRegistry'
+        integerRegistries:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/IntegerRegistry'
         children:
           type: object
           additionalProperties:
-            $ref: '#/components/schemas/Portfolio'
+            anyOf:
+              - $ref: '#/components/schemas/Portfolio'
+              - type: 'null'
         markets:
           type: array
           items:
@@ -100,6 +106,10 @@ components:
       type: object
       additionalProperties:
         type: number
+    IntegerRegistry:
+      type: object
+      additionalProperties:
+        type: integer
     DecimalRegistry:
       type: object
       additionalProperties:

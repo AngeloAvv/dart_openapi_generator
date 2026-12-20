@@ -62,6 +62,7 @@ void main() {
       expect(found['childDeclared'], 'declared');
       expect(found['childExtras'], {'extra': 'kept'});
       expect((found['roundTrip'] as Map)['children'], {
+        'missing': null,
         'child': {
           'markets': [],
           'additionalProperties': 'declared',
@@ -107,6 +108,11 @@ void main() {
       'first': {'large': 9007199254740993},
     });
     expect(found['sameCatHash'], isTrue);
+    final integers = json['integerRegistries'] as Map;
+    expect(
+      (integers['first'] as Map)['a'],
+      isA<int>().having((v) => v, 'value', 1),
+    );
     expect(json['aliasNumbers'], {'a': 9007199254740993});
     expect(json['decimalNumbers'], {'a': 9007199254740993, 'b': 1.5});
     expect(

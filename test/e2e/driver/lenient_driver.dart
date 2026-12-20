@@ -90,7 +90,11 @@ Future<void> main(List<String> args, SendPort port) async {
     'decimalRegistries': {
       'first': {'large': 9007199254740993},
     },
+    'integerRegistries': {
+      'first': {'a': 1.0},
+    },
     'children': {
+      'missing': null,
       'child': {
         'markets': [],
         'additionalProperties': 'declared',

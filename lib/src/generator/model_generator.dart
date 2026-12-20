@@ -718,7 +718,13 @@ final class ModelGenerator {
       }
 
       // fromJson factory
-      c.constructors.add(_buildFromJsonConstructor(className, props));
+      c.constructors.add(
+        _buildFromJsonConstructor(
+          className,
+          props,
+          inlineMapValue: inlineMapValue,
+        ),
+      );
 
       // toJson
       c.methods.add(
@@ -747,8 +753,9 @@ final class ModelGenerator {
 
   Constructor _buildFromJsonConstructor(
     String className,
-    List<_ResolvedProp> props,
-  ) {
+    List<_ResolvedProp> props, {
+    required bool inlineMapValue,
+  }) {
     final argLines = props
         .map((p) {
           if (p.specName == r'$additionalProperties') {
@@ -762,6 +769,7 @@ final class ModelGenerator {
                 p.schema!,
                 'v',
                 _elementType(className, p.schema!),
+                inlineMap: inlineMapValue,
               );
               return "  ${p.fieldName}: $extras.map((k, v) => MapEntry(k, $vfj)),";
             } else {
