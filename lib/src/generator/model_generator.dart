@@ -1860,7 +1860,7 @@ final class ModelGenerator {
       ),
       ObjectSchema(properties: []) => _additionalPropsType(
         schemaName,
-        schema.additionalProperties,
+        _inlineMapValue(schema),
       ),
       ObjectSchema() => 'Map<String, dynamic>',
       EnumSchema() when schema.name != null => _registry.dartClassName(
@@ -2064,8 +2064,24 @@ final class ModelGenerator {
     };
   }
 
-  String _inlineMapFromJson(ObjectSchema schema, String access) {
+  Object? _inlineMapValue(ObjectSchema schema) {
     final value = schema.additionalProperties;
+    // Keep unformatted JSON numbers in their original int or double form.
+    if (value case PrimitiveSchema(
+      primitiveType: 'number',
+      format: null,
+      :final isNullable,
+    )) {
+      return PrimitiveSchema(
+        primitiveType: numericPrimitiveType,
+        isNullable: isNullable,
+      );
+    }
+    return value;
+  }
+
+  String _inlineMapFromJson(ObjectSchema schema, String access) {
+    final value = _inlineMapValue(schema);
     final map = 'Map<String, dynamic>.from($access as Map)';
     if (schema.properties.isNotEmpty || value is! SchemaObject) return map;
     final valueType = _elementType('', value);

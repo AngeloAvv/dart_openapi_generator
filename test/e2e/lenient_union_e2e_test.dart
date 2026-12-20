@@ -83,6 +83,16 @@ void main() {
     expect(found['constCatExtras'], isEmpty);
   });
 
+  test('unformatted map numbers keep large integers and fractions', () {
+    final measurements = (found['roundTrip'] as Map)['measurements'] as Map;
+    expect(measurements['large'], isA<int>());
+    expect(measurements, {
+      'large': 9007199254740993,
+      'fraction': 1.5,
+      'empty': null,
+    });
+  });
+
   test('UnknownMarket keeps the payload as received', () {
     expect(found['unknownJson'], {
       'kind': 'basketball',

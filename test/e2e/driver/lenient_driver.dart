@@ -75,6 +75,7 @@ Future<void> main(List<String> args, SendPort port) async {
         {'species': 'cat', 'extension': 7},
       ],
     },
+    'measurements': {'large': 9007199254740993, 'fraction': 1.5, 'empty': null},
     'children': {
       'child': {
         'markets': [],

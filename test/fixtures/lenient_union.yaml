@@ -40,6 +40,11 @@ components:
             type: array
             items:
               $ref: '#/components/schemas/Cat'
+        measurements:
+          type: object
+          additionalProperties:
+            type: number
+            nullable: true
         children:
           type: object
           additionalProperties:
