@@ -65,6 +65,10 @@ components:
           type: object
           additionalProperties:
             type: integer
+        numberRegistries:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/NumberRegistry'
         children:
           type: object
           additionalProperties:
@@ -78,6 +82,10 @@ components:
     NumberAlias:
       allOf:
         - $ref: '#/components/schemas/BaseNumber'
+    NumberRegistry:
+      type: object
+      additionalProperties:
+        type: number
     Registry:
       type: object
       additionalProperties:

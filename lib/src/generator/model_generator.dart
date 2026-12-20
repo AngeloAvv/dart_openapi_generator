@@ -509,16 +509,12 @@ final class ModelGenerator {
     // synthetic entry from any real spec property named 'additionalProperties'.
     _ResolvedProp? additionalPropEntry;
     if (hasAdditionalProps) {
-      final apType = _additionalPropsType(
-        specName,
-        schema.additionalProperties,
-      );
-      // Pass the SchemaObject (if typed) so that fromJson/toJson can dispatch
-      // through the typed value expressions.
-      final apSchema =
-          schema.additionalProperties is SchemaObject
-              ? schema.additionalProperties as SchemaObject
-              : null;
+      final extras =
+          _inlineMapValueModels.contains(specName)
+              ? _inlineMapValue(schema)
+              : schema.additionalProperties;
+      final apType = _additionalPropsType(specName, extras);
+      final apSchema = extras is SchemaObject ? extras : null;
       // A real property can resolve to the same Dart name (`additional_properties`
       // → `additionalProperties`): the map then takes a counter, as inline
       // enums do. Its wire key is untouched.
@@ -2091,11 +2087,12 @@ final class ModelGenerator {
 
   SchemaObject _normalizeInlineMapValue(SchemaObject value) {
     final target = aliasTarget(value);
-    // Keep unformatted JSON numbers in their original int or double form.
-    if (_primitiveOf(value) case PrimitiveSchema(
-      primitiveType: 'number',
-      format: null,
-    )) {
+    // Keep JSON numbers in their original int or double form when no
+    // strong numeric type applies.
+    if (_primitiveOf(value)
+        case PrimitiveSchema(primitiveType: 'number', :final format)
+        when format == null ||
+            (format == 'decimal' && !_scalars.isStrong('number', format))) {
       return PrimitiveSchema(
         primitiveType: numericPrimitiveType,
         isNullable: value.isNullable,

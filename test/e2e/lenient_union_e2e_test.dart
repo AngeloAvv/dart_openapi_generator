@@ -98,6 +98,9 @@ void main() {
     expect(json['numberLists'], {
       'a': [9007199254740993, 1.5, null],
     });
+    expect(json['numberRegistries'], {
+      'first': {'large': 9007199254740993},
+    });
     expect(json['aliasNumbers'], {'a': 9007199254740993});
     expect(json['decimalNumbers'], {'a': 9007199254740993, 'b': 1.5});
     expect(
