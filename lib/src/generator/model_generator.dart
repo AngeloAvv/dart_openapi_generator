@@ -2119,11 +2119,15 @@ final class ModelGenerator {
     final target = aliasTarget(value);
     // Keep JSON numbers in their original int or double form when no
     // strong numeric type applies.
-    if (_primitiveOf(value)
-        case PrimitiveSchema(primitiveType: 'number', :final format)
-        when format != 'float' &&
+    final preserveNumber = switch (_primitiveOf(value) ?? value) {
+      PrimitiveSchema(primitiveType: 'number', :final format) =>
+        format != 'float' &&
             format != 'double' &&
-            !_scalars.isStrong('number', format)) {
+            !_scalars.isStrong('number', format),
+      EnumSchema(name: null, enumType: 'number') => true,
+      _ => false,
+    };
+    if (preserveNumber) {
       return PrimitiveSchema(
         primitiveType: numericPrimitiveType,
         isNullable: value.isNullable,

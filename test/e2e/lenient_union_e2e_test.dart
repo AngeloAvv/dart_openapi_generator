@@ -102,6 +102,9 @@ void main() {
     expect(json['numberRegistries'], {
       'first': {'large': 9007199254740993},
     });
+    expect(json['numberEnums'], {
+      'a': [9007199254740993, 1.5, null],
+    });
     expect(json['customNumbers'], {'a': 9007199254740993});
     expect((json['integerEnums'] as Map)['a'], isA<int>());
     expect(json['decimalRegistries'], {

@@ -74,6 +74,14 @@ components:
           additionalProperties:
             type: number
             format: custom
+        numberEnums:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: number
+              enum: [9007199254740993, 1.5]
+              nullable: true
         integerEnums:
           type: object
           additionalProperties:
