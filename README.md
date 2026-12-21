@@ -295,6 +295,8 @@ final client = MyApiClient(
 | Implicit object (no `type`, with `properties`, `additionalProperties` or `required`) | Treated as `object` |
 | Untyped schema (`{}`, or only `title`, `description` or `not`) | `Object?`, passed through unchanged |
 | `array` with `items` | Supported |
+| `array` without `items` (3.1+) | `List<Object?>`; OpenAPI 3.0 requires `items` |
+| `prefixItems` tuple (3.1+) | `List<T>` when every element it allows (positions, plus `items` or a `maxItems` that rules out trailing ones) has the same type, otherwise `List<Object?>`; position types are documented, not validated |
 | `allOf` | Flat merge of all `object` members, recursively through members that are `allOf` themselves; a member that is not an object (e.g. a `oneOf`) is reported as a warning |
 | `discriminator` on an `allOf` base | The base becomes a sealed class over the subtypes extending it; `fromJson` dispatches on the discriminator (explicit `mapping` or schema names) |
 | `description` / `title` | Doc comments on classes, enums, typedefs, unions and fields |

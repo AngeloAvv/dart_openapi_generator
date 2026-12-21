@@ -24,8 +24,80 @@
               }
             ],
             "items": false
+          },
+          "closed": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number",
+                "minimum": -90
+              },
+              {
+                "type": "number",
+                "minimum": -180
+              }
+            ],
+            "items": false
+          },
+          "bounded": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "maxItems": 2
+          },
+          "open": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ]
+          },
+          "trailing": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "string"
+              }
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "mixedTrailing": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "string"
+              }
+            ],
+            "items": {
+              "type": "integer"
+            }
           }
         }
+      },
+      "Point": {
+        "type": "array",
+        "description": "A point.",
+        "prefixItems": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "number"
+          }
+        ],
+        "items": false
       }
     }
   }

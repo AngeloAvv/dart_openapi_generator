@@ -1,13 +1,49 @@
+import 'package:dart_openapi_generator/src/model/openapi_parse_exception.dart';
 import 'package:test/test.dart';
 
 import '../support/fixtures.dart';
 
 void main() {
-  test('generates the schema and service for issue #42', () async {
+  late String sources;
+
+  setUpAll(() async {
     final generated = await generateFixture('issue_42.json');
-    final sources = generated.files.values.join('\n');
-    expect(sources, contains("final List<Object?>? items"));
-    expect(sources, contains("final List<Object?>? tuple"));
-    expect(sources, contains("tuple positions string, integer"));
+    sources = generated.files.values.join('\n');
+  });
+
+  test('generates an array without items as a list of anything', () {
+    expect(sources, contains('final List<Object?>? items'));
+  });
+
+  test('documents the positions of a tuple', () {
+    expect(sources, contains('final List<Object?>? tuple'));
+    expect(sources, contains('tuple positions string, integer'));
+    expect(sources, contains('/// A point.\n///\n'));
+    expect(sources, contains('/// Tuple positions: number, number.'));
+  });
+
+  test('types a tuple whose elements all share a type', () {
+    expect(sources, contains('final List<double>? closed'));
+    expect(sources, contains('final List<double>? bounded'));
+    expect(sources, contains('final List<String>? trailing'));
+    expect(sources, contains('typedef Point = List<double>;'));
+  });
+
+  test('keeps a tuple untyped when trailing elements can differ', () {
+    expect(sources, contains('final List<Object?>? open'));
+    expect(sources, contains('final List<Object?>? mixedTrailing'));
+  });
+
+  test('rejects an array without items in OpenAPI 3.0', () {
+    expect(
+      generateFixture('issue_42_openapi30.json'),
+      throwsA(
+        isA<OpenApiParseException>().having(
+          (e) => e.toString(),
+          'message',
+          contains('missing required "items"'),
+        ),
+      ),
+    );
   });
 }
