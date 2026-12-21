@@ -340,6 +340,18 @@ bool _isUntypedSchema(SchemaObject schema, Map<SchemaObject, bool> memo) {
   return result;
 }
 
+/// Whether [schema] is an inline union with a branch that is not an object.
+///
+/// Where such a union has no class to decode into (a parameter, a list item, a
+/// map value), it is an `Object?`: the value may not be a `Map`. An inline
+/// request or response body is different: it gets a class of its own.
+bool isClasslessValueUnion(SchemaObject schema) =>
+    schema is OneOfSchema &&
+    schema.name == null &&
+    schema.variants.any(
+      (v) => v is! ObjectSchema && v is! AllOfSchema && v is! NullSchema,
+    );
+
 /// Follow single-member aliases without flattening object compositions.
 SchemaObject aliasTarget(SchemaObject schema) => switch (schema) {
   AllOfSchema(schemas: [final member]) => aliasTarget(member),

@@ -21,6 +21,9 @@ import 'source_map.dart';
 ///   - 3.0: `nullable: true` → `isNullable: true`
 ///   - 3.1/3.2: `type: [T, 'null']` → `isNullable: true`, extract T as effective type
 ///   - Both present simultaneously → throw [OpenApiParseException]
+///   - `type: [A, B]` without `enum` → an `anyOf` of the schema once per type
+///
+/// A schema without `type` but with `const` is typed after its value.
 ///
 /// Inline enums and unions:
 ///   Inline property enums and unions are named `<Owner><Property>` and
@@ -180,7 +183,15 @@ final class SchemaParser {
             'description': _descriptionOf(raw, name),
             'anyOf': [
               for (final member in types)
-                {...raw, 'type': member, 'nullable': false},
+                {
+                  ...raw,
+                  'type': member,
+                  'nullable': false,
+                  // `items` is optional in JSON Schema: without it the array
+                  // member holds any value.
+                  if (member == 'array' && !raw.containsKey('items'))
+                    'items': <String, dynamic>{},
+                },
               if (isNullable) {'type': 'null'},
             ],
           },
@@ -189,6 +200,13 @@ final class SchemaParser {
         );
       }
       if (types.isEmpty && type.contains('null')) effectiveType = 'null';
+      // Only an enum gets here with several types: its values say which one
+      // its constants have.
+      if (types.length > 1 &&
+          _numericTypeOf(types) == null &&
+          (raw['enum'] as List?)?.any((v) => v != null) == true) {
+        effectiveType = null;
+      }
     } else {
       effectiveType = type as String?;
       isNullable = raw['nullable'] == true;
@@ -234,7 +252,15 @@ final class SchemaParser {
     // 7. type: array OR items key present → ArraySchema
     if (effectiveType == 'array' ||
         (effectiveType == null && raw.containsKey('items'))) {
-      return _parseArray(raw, jsonPointer, name, isNullable);
+      // An array `const` needs no `items` to be typed.
+      return _parseArray(
+        raw.containsKey('const') && !raw.containsKey('items')
+            ? {...raw, 'items': <String, dynamic>{}}
+            : raw,
+        jsonPointer,
+        name,
+        isNullable,
+      );
     }
 
     // 8a. nothing constrains the type → AnySchema (`Object?`)

@@ -1180,7 +1180,9 @@ final class ServiceGenerator {
 
   ParameterValueKind _parameterKind(SchemaObject schema) {
     final effective = _effectiveSchema(schema);
-    if (isUntypedSchema(schema) || isUntypedSchema(effective)) {
+    if (isUntypedSchema(schema) ||
+        isUntypedSchema(effective) ||
+        isClasslessValueUnion(effective)) {
       return ParameterValueKind.primitive;
     }
     return switch (effective) {
@@ -1875,7 +1877,9 @@ final class ServiceGenerator {
     bool inMap = false,
   }) {
     final target = aliasTarget(schema);
-    if (isUntypedSchema(schema)) return (type: 'Object?', decoder: value);
+    if (isUntypedSchema(schema) || isClasslessValueUnion(target)) {
+      return (type: 'Object?', decoder: value);
+    }
     if (target is NullSchema) return (type: 'Null', decoder: '$value as Null');
     if (_layout.cyclicArrayRefNullability(schema) case final nullable?) {
       return nullable || _isNullableItem(schema)
@@ -2602,6 +2606,7 @@ final class ServiceGenerator {
       OneOfSchema() when schema.name != null => _registry.dartClassName(
         schema.name!,
       ),
+      OneOfSchema() when isClasslessValueUnion(schema) => 'Object',
       // Anonymous allOf (e.g. allOf: [$ref, {nullable: true}] in OpenAPI 3.0):
       // extract the type from the first meaningful schema in the list.
       AllOfSchema() when schema.schemas.isNotEmpty => _paramBaseType(

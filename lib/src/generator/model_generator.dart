@@ -810,7 +810,9 @@ final class ModelGenerator {
             // A union with an untyped branch decodes an explicit null: only a
             // missing key is rejected.
             final schema = p.schema;
-            if (schema != null && unionAdmitsNull(schema)) {
+            // So does the null schema (`const: null`), whose only value it is.
+            if (schema is NullSchema ||
+                (schema != null && unionAdmitsNull(schema))) {
               final key = dartStringLiteral(p.specName);
               return "  ${p.fieldName}: json.containsKey($key)\n      ? $decode\n      : (throw ArgumentError.notNull(${dartStringLiteral('$className.${p.specName}')})),";
             }
@@ -1688,7 +1690,8 @@ final class ModelGenerator {
       // A readOnly property is absent from what the caller builds, and a
       // writeOnly one from what the server answers: `required` only holds in
       // the other direction, so the one class has to accept both.
-      final isAny = isUntypedSchema(prop.schema);
+      final isAny =
+          isUntypedSchema(prop.schema) || isClasslessValueUnion(prop.schema);
       // An untyped value may be null: `Object?`, with no wrapper nullability.
       final isNullable =
           isAny ||
@@ -1902,6 +1905,7 @@ final class ModelGenerator {
       OneOfSchema() when schema.name != null => _registry.dartClassName(
         schema.name!,
       ),
+      OneOfSchema() when isClasslessValueUnion(schema) => 'Object?',
       AnySchema() => 'Object?',
       NullSchema() => 'dynamic',
       _ => 'dynamic',
