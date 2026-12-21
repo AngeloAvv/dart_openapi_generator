@@ -495,6 +495,42 @@ void main() {
   });
 
   group('ModelGenerator — additionalProperties', () {
+    test(
+      'array typedefs keep anonymous map items compatible with responses',
+      () {
+        final doc = _makeDoc(
+          schemas: {
+            'Rows': const ArraySchema(
+              name: 'Rows',
+              items: ArraySchema(
+                items: ObjectSchema(
+                  isNullable: true,
+                  properties: [],
+                  required: [],
+                  additionalProperties: ObjectSchema(
+                    name: 'Market',
+                    properties: [],
+                    required: [],
+                  ),
+                ),
+              ),
+            ),
+            'Market': const ObjectSchema(
+              name: 'Market',
+              properties: [],
+              required: [],
+            ),
+          },
+        );
+        final source = _source(doc, 'models/rows.dart');
+        expect(
+          source,
+          contains('typedef Rows = List<List<Map<String, dynamic>?>>;'),
+        );
+        expect(source, isNot(contains("import 'market.dart'")));
+      },
+    );
+
     test('a scalar model with a colliding extras field stays const', () {
       final doc = _makeDoc(
         schemas: {

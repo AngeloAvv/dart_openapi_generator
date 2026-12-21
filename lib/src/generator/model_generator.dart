@@ -1147,9 +1147,25 @@ final class ModelGenerator {
     String selfFile,
   ) {
     final className = _registry.dartClassName(specName);
-    final itemType = _elementType(specName, schema.items);
     final imports = <String>{};
-    _addImportForSchema(selfFile, schema.items, imports);
+
+    // Response arrays decode anonymous objects as wire maps. Keep their
+    // component typedefs compatible with that representation.
+    String responseItemType(SchemaObject item) {
+      final String type;
+      switch (item) {
+        case ObjectSchema(name: null):
+          type = 'Map<String, dynamic>';
+        case ArraySchema(:final items):
+          type = 'List<${responseItemType(items)}>';
+        default:
+          _addImportForSchema(selfFile, item, imports);
+          return _elementType(specName, item);
+      }
+      return item.isNullable ? '$type?' : type;
+    }
+
+    final itemType = responseItemType(schema.items);
     return _SchemaSpecs(
       body: [
         TypeDef((t) {
