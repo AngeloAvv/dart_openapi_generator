@@ -495,6 +495,33 @@ void main() {
   });
 
   group('ModelGenerator — additionalProperties', () {
+    test('standalone inline union variants keep declared-only codecs', () {
+      final doc = _makeDoc(
+        schemas: {
+          'Choice': const OneOfSchema(
+            name: 'Choice',
+            variants: [
+              ObjectSchema(
+                properties: [
+                  SchemaProperty(
+                    specName: 'label',
+                    schema: PrimitiveSchema(primitiveType: 'string'),
+                    isRequired: true,
+                  ),
+                ],
+                required: ['label'],
+                additionalProperties: PrimitiveSchema(primitiveType: 'integer'),
+              ),
+              ObjectSchema(properties: [], required: []),
+            ],
+          ),
+        },
+      );
+      final source = _source(doc, 'models/choice.dart');
+      expect(source, contains('final String label;'));
+      expect(source, isNot(contains('additionalProperties')));
+    });
+
     test(
       'array typedefs keep anonymous map items compatible with responses',
       () {

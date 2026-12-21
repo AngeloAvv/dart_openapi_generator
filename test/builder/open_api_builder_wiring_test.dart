@@ -356,6 +356,7 @@ void main() {}
         'pkg|lib/generated/models/portfolio.dart': anything,
         'pkg|lib/generated/models/registry.dart': anything,
         'pkg|lib/generated/models/base_number.dart': anything,
+        'pkg|lib/generated/models/exact_number.dart': anything,
         'pkg|lib/generated/models/number_registry.dart': anything,
         'pkg|lib/generated/models/decimal_registry.dart': anything,
         'pkg|lib/generated/models/integer_registry.dart': anything,

@@ -489,6 +489,7 @@ final class ModelGenerator {
     String? extendsClause,
     List<String> implementsClauses = const [],
     bool multipartBody = false,
+    bool includeExplicitExtras = true,
   }) {
     final className = _registry.dartClassName(specName);
 
@@ -501,7 +502,7 @@ final class ModelGenerator {
 
     final hasAdditionalProps =
         schema.additionalProperties != false &&
-        (schema.additionalProperties != null ||
+        ((includeExplicitExtras && schema.additionalProperties != null) ||
             _inlineMapValueModels.contains(specName));
 
     // Build the additional props entry if needed.
@@ -1047,7 +1048,7 @@ final class ModelGenerator {
     entries.sort((a, b) => a.dart.compareTo(b.dart));
 
     // Determine fromJson/toJson parameter type
-    final jsonType = _enumWireType(schema);
+    final jsonType = _enumWireType(schema, specName: specName);
 
     return _SchemaSpecs(
       body: [
@@ -1413,6 +1414,7 @@ final class ModelGenerator {
         v.schema,
         selfFile,
         extendsClause: className,
+        includeExplicitExtras: false,
       );
       body.addAll(
         specs.body.map((spec) => _withDescription(spec as Class, v.schema)),
@@ -2034,7 +2036,10 @@ final class ModelGenerator {
 
   /// Dart type of the wire value of [schema]: the type of an inline enum that
   /// has no generated class.
-  String _enumWireType(EnumSchema schema) => switch (schema.enumType) {
+  String _enumWireType(EnumSchema schema, {String? specName}) => switch (schema
+      .enumType) {
+    'number' when _inlineMapValueModels.contains(specName ?? schema.name) =>
+      'num',
     'integer' => 'int',
     'number' => 'double',
     'boolean' => 'bool',
@@ -2042,7 +2047,7 @@ final class ModelGenerator {
   };
 
   String _enumWireFromJson(EnumSchema schema, String access) =>
-      schema.enumType == 'number'
+      _enumWireType(schema) == 'double'
           ? '($access as num).toDouble()'
           : '$access as ${_enumWireType(schema)}';
 
@@ -2503,7 +2508,7 @@ final class ModelGenerator {
       );
       return _stringLiteral(wire);
     }
-    final n = double.tryParse(wire);
+    final n = jsonType == 'num' ? num.tryParse(wire) : double.tryParse(wire);
     if (n != null) return literalNum(n);
     onWarning?.call(
       'Enum wire value "$wire" could not be parsed as a number; '

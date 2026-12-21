@@ -86,6 +86,7 @@ Future<void> main(List<String> args, SendPort port) async {
       'first': {'large': 9007199254740993},
     },
     'customNumbers': {'a': 9007199254740993},
+    'namedNumberEnums': {'a': 9007199254740993, 'b': 1.5},
     'numberEnums': {
       'a': [9007199254740993, 1.5, null],
     },

@@ -103,6 +103,7 @@ void main() {
     expect(json['numberRegistries'], {
       'first': {'large': 9007199254740993},
     });
+    expect(json['namedNumberEnums'], {'a': 9007199254740993, 'b': 1.5});
     expect(json['numberEnums'], {
       'a': [9007199254740993, 1.5, null],
     });

@@ -74,6 +74,10 @@ components:
           additionalProperties:
             type: number
             format: custom
+        namedNumberEnums:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/ExactNumber'
         numberEnums:
           type: object
           additionalProperties:
@@ -109,6 +113,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Market'
+    ExactNumber:
+      type: number
+      enum: [9007199254740993, 1.5]
     BaseNumber:
       type: number
     NumberAlias:
