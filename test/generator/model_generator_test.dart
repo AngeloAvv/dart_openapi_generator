@@ -558,6 +558,40 @@ void main() {
       },
     );
 
+    // `.map<String, V>(...)` calls nested in place took the formatter seconds
+    // per property: the conversion has to stay in a file-level helper.
+    test('nested inline maps decode through the file-level helpers', () {
+      final doc = _makeDoc(
+        schemas: {
+          'Limits': const ObjectSchema(
+            name: 'Limits',
+            properties: [
+              SchemaProperty(
+                specName: 'byName',
+                schema: ObjectSchema(
+                  properties: [],
+                  required: [],
+                  additionalProperties: ObjectSchema(
+                    properties: [],
+                    required: [],
+                    additionalProperties: PrimitiveSchema(
+                      primitiveType: 'integer',
+                    ),
+                  ),
+                ),
+                isRequired: false,
+              ),
+            ],
+            required: [],
+          ),
+        },
+      );
+      final src = _source(doc, 'models/limits.dart');
+      expect(src, contains('final Map<String, Map<String, int>>? byName;'));
+      expect(src, contains('_mapFromJson<int>(v, (v) => _intFromJson(v))'));
+      expect(src, isNot(contains('.map<String,')));
+    });
+
     test('a scalar model with a colliding extras field stays const', () {
       final doc = _makeDoc(
         schemas: {

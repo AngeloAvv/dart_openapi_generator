@@ -397,7 +397,7 @@ Every generated multipart method states this in its dartdoc.
 | `string`, `integer`, `number`, `boolean` primitives | Supported |
 | `string` + `format: date-time` | Supported (see `date_time_converter`) |
 | `string` + `format: uuid` | `UuidValue`, or `String` with [`uuid_type: string`](/options-reference#uuid_type-and-decimal_type) |
-| `string` / `number` + `format: decimal` | `Decimal`, or `String`/`double` with [`decimal_type: string`](/options-reference#uuid_type-and-decimal_type) |
+| `string` / `number` + `format: decimal` | `Decimal`, or `String`/`double` (`num` in an [inline map](/generated-code#inline-maps)) with [`decimal_type: string`](/options-reference#uuid_type-and-decimal_type) |
 | `string` + `format: date` | `DateTime` at UTC midnight, or `String` with [`date_type: string`](/options-reference#date_type-1) |
 | `string` + `format: uri` / `uri-reference` | `Uri` |
 | `enum` (string, integer, number, boolean values) | Supported |

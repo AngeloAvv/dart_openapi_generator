@@ -33,8 +33,24 @@ final class ModelGenerator {
   final DateTimeConverter _dateTimeConverter;
   final ModelClassModifier _modelClassModifier;
   final StrongScalars _scalars;
+
+  /// Components reached from the values of an inline map. Their JSON was kept
+  /// raw before those maps were typed, so they hold on to what a plain model
+  /// drops or rounds: undeclared keys, and numbers a `double` cannot represent.
   Set<String> _inlineMapValueModels = {};
+
+  /// Components emitted as a `List` typedef, aliases included: a cyclic
+  /// reference to one has no `fromJson` and `toJson` to call.
   Set<String> _arrayComponents = {};
+
+  /// Components that accept `null`, which a cyclic reference to one does not
+  /// carry.
+  Set<String> _nullableComponents = {};
+
+  /// File-level codecs the file being generated calls.
+  bool _needsMapFromJson = false;
+  bool _needsIntFromJson = false;
+  bool _needsDecimalToJson = false;
 
   /// Optional warning sink for enum value sanitization and other advisory
   /// messages. Callers should route this to `log.warning` in the builder context.
@@ -72,7 +88,11 @@ final class ModelGenerator {
   Map<String, String> generate(SpecDocument document) {
     _arrayComponents = {
       for (final entry in document.schemas.entries)
-        if (entry.value is ArraySchema) entry.key,
+        if (_isArrayComponent(entry.value, document.schemas)) entry.key,
+    };
+    _nullableComponents = {
+      for (final entry in document.schemas.entries)
+        if (entry.value.isNullable) entry.key,
     };
     _inlineMapValueModels = _collectInlineMapValueModels(document.schemas);
     final multipartBodies = multipartBodySchemaNames(document);
@@ -89,6 +109,9 @@ final class ModelGenerator {
       final body = <Spec>[];
       final imports = <String>{};
       _scalars.reset();
+      _needsMapFromJson = false;
+      _needsIntFromJson = false;
+      _needsDecimalToJson = false;
       var needsUndefined = false;
       var needsListEquals = false;
       var needsMapEquals = false;
@@ -144,6 +167,9 @@ final class ModelGenerator {
             lib.body.add(_deepEqualsMethod());
             lib.body.add(_deepHashMethod());
           }
+          if (_needsMapFromJson) lib.body.add(_mapFromJsonMethod());
+          if (_needsIntFromJson) lib.body.add(_intFromJsonMethod());
+          if (_needsDecimalToJson) lib.body.add(_decimalToJsonMethod());
           lib.body.addAll(body);
         }),
       );
@@ -445,6 +471,7 @@ final class ModelGenerator {
     SchemaObject schema,
     Set<String> imports,
   ) {
+    if (_isCyclicArrayRef(schema)) return;
     if (isCyclicRef(schema)) {
       _addImportForName(selfFile, cyclicRefTargetName(schema), imports);
       return;
@@ -458,9 +485,7 @@ final class ModelGenerator {
       properties: [],
       additionalProperties: final SchemaObject value,
     )) {
-      if (!_containsCyclicArrayRef(value)) {
-        _addImportForSchema(selfFile, value, imports);
-      }
+      _addImportForSchema(selfFile, value, imports);
       return;
     }
     // An untyped alias is a typedef of `Object?`: nothing to import.
@@ -1743,7 +1768,7 @@ final class ModelGenerator {
           prop.isReadOnly ||
           prop.isWriteOnly;
 
-      if (isCyclicRef(prop.schema)) {
+      if (isCyclicRef(prop.schema) && !_isCyclicArrayRef(prop.schema)) {
         final targetName = cyclicRefTargetName(prop.schema);
         final targetClass = _registry.dartClassName(targetName);
         result.add(
@@ -1844,6 +1869,7 @@ final class ModelGenerator {
   /// An `allOf` wrapping a single primitive component is not: it names a
   /// `typedef` of the primitive (see [_primitiveMember]).
   bool _isGeneratedType(SchemaObject schema) {
+    if (_isCyclicArrayRef(schema)) return false;
     return isCyclicRef(schema) ||
         (schema is ObjectSchema && schema.name != null) ||
         (schema is EnumSchema && schema.name != null) ||
@@ -1889,6 +1915,9 @@ final class ModelGenerator {
   // Type mapping
   // ---------------------------------------------------------------------------
 
+  /// Whether [array] ends, at any depth, in anonymous maps with typed values.
+  /// Its component typedef keeps them raw (see [_arraySpecs]), so a field
+  /// spells out its own type instead of naming the typedef.
   bool _hasTypedMapArrayItems(ArraySchema array) => switch (aliasTarget(
     array.items,
   )) {
@@ -1896,13 +1925,40 @@ final class ModelGenerator {
     ObjectSchema(
       name: null,
       properties: [],
-      additionalProperties: final SchemaObject value,
+      additionalProperties: SchemaObject(),
     ) =>
-      !_containsCyclicArrayRef(value),
+      true,
     _ => false,
   };
 
+  /// Whether [schema] is an array, or an alias of one in [schemas]: an alias
+  /// inside a cycle only holds the cyclic reference to its target.
+  bool _isArrayComponent(
+    SchemaObject schema,
+    Map<String, SchemaObject> schemas,
+  ) {
+    final seen = <String>{};
+    var target = aliasTarget(schema);
+    while (isCyclicRef(target)) {
+      final name = cyclicRefTargetName(target);
+      final next = schemas[name];
+      if (next == null || !seen.add(name)) return false;
+      target = aliasTarget(next);
+    }
+    return target is ArraySchema;
+  }
+
+  /// Whether [schema] refers back, directly or through aliases, to an array
+  /// component being expanded. The typedef cannot be recursive nor supply a
+  /// codec, so the list stays as received from there on.
+  bool _isCyclicArrayRef(SchemaObject schema) {
+    final target = aliasTarget(schema);
+    return isCyclicRef(target) &&
+        _arrayComponents.contains(cyclicRefTargetName(target));
+  }
+
   String _dartType(String schemaName, SchemaObject schema) {
+    if (_isCyclicArrayRef(schema)) return 'List<dynamic>';
     if (isCyclicRef(schema)) {
       return _registry.dartClassName(cyclicRefTargetName(schema));
     }
@@ -1998,6 +2054,7 @@ final class ModelGenerator {
 
     final schema = p.schema;
     if (schema == null) return jsonAccess;
+    if (_isCyclicArrayRef(schema)) return '$jsonAccess as List<dynamic>';
 
     if (schema is PrimitiveSchema) {
       return _primitiveFromJson(schema, jsonAccess);
@@ -2105,10 +2162,12 @@ final class ModelGenerator {
     return '$varName == null ? null : $expr';
   }
 
-  String _inlineMapIntegerFromJson(String access) =>
-      '$access is double && $access.toInt() == $access '
-      '&& $access < 9223372036854775808.0 '
-      '? $access.toInt() : $access as int';
+  /// Decodes [access] with a file-level helper, for the same reason as
+  /// [_inlineMapFromJson].
+  String _inlineMapIntegerFromJson(String access) {
+    _needsIntFromJson = true;
+    return '_intFromJson($access)';
+  }
 
   String _nonNullSchemaFromJsonExpr(
     SchemaObject schema,
@@ -2128,6 +2187,7 @@ final class ModelGenerator {
           ? decode
           : '${_registry.dartClassName(name)}.fromJson($decode)';
     }
+    if (_isCyclicArrayRef(schema)) return '$varName as List<dynamic>';
     if (isCyclicRef(schema)) {
       final targetClass = _registry.dartClassName(cyclicRefTargetName(schema));
       return '$targetClass.fromJson($varName as Map<String, dynamic>)';
@@ -2157,27 +2217,20 @@ final class ModelGenerator {
     };
   }
 
-  bool _containsCyclicArrayRef(SchemaObject schema) {
-    if (isCyclicRef(schema)) {
-      return _arrayComponents.contains(cyclicRefTargetName(schema));
-    }
-    return switch (aliasTarget(schema)) {
-      ArraySchema(:final items) => _containsCyclicArrayRef(items),
-      _ => false,
-    };
-  }
-
+  /// The `additionalProperties` of [schema] as a typed map declares them: the
+  /// value schema (see [_normalizeInlineMapValue]), a `bool` or null.
   Object? _inlineMapValue(ObjectSchema schema) {
     final value = schema.additionalProperties;
-    if (value is! SchemaObject) return value;
-    // A recursive List typedef cannot supply a model codec. Preserve the
-    // wire entries at the point where the array refers back to itself.
-    if (_containsCyclicArrayRef(value)) return true;
-    return _normalizeInlineMapValue(value);
+    return value is SchemaObject ? _normalizeInlineMapValue(value) : value;
   }
 
   SchemaObject _normalizeInlineMapValue(SchemaObject value) {
     final target = aliasTarget(value);
+    if (isCyclicRef(value) &&
+        !value.isNullable &&
+        _nullableComponents.contains(cyclicRefTargetName(value))) {
+      return cyclicRefWithNullability(value, true);
+    }
     // Keep JSON numbers in their original int or double form when no
     // strong numeric type applies.
     final preserveNumber = switch (_primitiveOf(value) ?? value) {
@@ -2205,11 +2258,15 @@ final class ModelGenerator {
 
   String _inlineMapFromJson(ObjectSchema schema, String access) {
     final value = _inlineMapValue(schema);
-    final map = 'Map<String, dynamic>.from($access as Map)';
-    if (schema.properties.isNotEmpty || value is! SchemaObject) return map;
+    if (schema.properties.isNotEmpty || value is! SchemaObject) {
+      return 'Map<String, dynamic>.from($access as Map)';
+    }
     final valueType = _elementType('', value);
     final decode = _schemaFromJsonExpr(value, 'v', valueType, inlineMap: true);
-    return '$map.map<String, $valueType>((k, v) => MapEntry(k, $decode))';
+    // A file-level helper: nested `.map<String, V>(...)` calls written in place
+    // make the formatter's search explode.
+    _needsMapFromJson = true;
+    return '_mapFromJson<$valueType>($access, (v) => $decode)';
   }
 
   String _allOfFromJsonVar(AllOfSchema schema, String varName) {
@@ -2304,8 +2361,11 @@ final class ModelGenerator {
 
     final schema = p.schema;
     if (schema == null) return p.fieldName;
-    // An untyped alias is an `Object?` with no toJson.
-    if (isUntypedSchema(schema)) return p.fieldName;
+    // An untyped alias is an `Object?` with no toJson, and a recursive array
+    // holds the JSON as received.
+    if (isUntypedSchema(schema) || _isCyclicArrayRef(schema)) {
+      return p.fieldName;
+    }
 
     if (schema is PrimitiveSchema) {
       return _primitiveToJson(schema, p.fieldName, p.isNullable);
@@ -2411,9 +2471,9 @@ final class ModelGenerator {
     if (item case ObjectSchema(
       name: null,
       properties: [],
-      additionalProperties: final SchemaObject value,
+      additionalProperties: SchemaObject(),
     )) {
-      if (_containsCyclicArrayRef(value)) return null;
+      final value = _inlineMapValue(item) as SchemaObject;
       final name = 'v$depth';
       final access = value.isNullable ? '$name?' : name;
       final inner =
@@ -2428,10 +2488,8 @@ final class ModelGenerator {
         primitive?.format == 'decimal' &&
         _scalars.isStrong('number', 'decimal')) {
       final access = item.isNullable ? v.substring(0, v.length - 1) : v;
-      final encode = 'int.tryParse($access.toString()) ?? $access.toDouble()';
-      return item.isNullable
-          ? '$access == null ? null : ($encode)'
-          : '($encode)';
+      _needsDecimalToJson = true;
+      return '_decimalToJson($access)';
     }
     if (primitive != null && !_isGeneratedType(item)) {
       final encoded = _primitiveToJson(primitive, v, false);
@@ -2821,6 +2879,59 @@ final class _SchemaSpecs {
 // ---------------------------------------------------------------------------
 // Top-level helper spec builders
 // ---------------------------------------------------------------------------
+
+/// Decodes a JSON object as a map, value by value.
+Method _mapFromJsonMethod() => Method((m) {
+  m.name = '_mapFromJson';
+  m.types.add(refer('V'));
+  m.returns = refer('Map<String, V>');
+  m.requiredParameters.addAll([
+    Parameter((p) {
+      p.name = 'json';
+      p.type = refer('Object?');
+    }),
+    Parameter((p) {
+      p.name = 'decode';
+      p.type = refer('V Function(dynamic)');
+    }),
+  ]);
+  m.lambda = true;
+  m.body = const Code(
+    '(json as Map).map((k, v) => MapEntry(k as String, decode(v)))',
+  );
+});
+
+/// Decodes a JSON integer, also when written with a zero fraction (`1.0`), as
+/// JSON Schema allows. 2^63 is the first double an `int` cannot hold.
+Method _intFromJsonMethod() => Method((m) {
+  m.name = '_intFromJson';
+  m.returns = refer('int');
+  m.requiredParameters.add(
+    Parameter((p) {
+      p.name = 'json';
+      p.type = refer('Object?');
+    }),
+  );
+  m.lambda = true;
+  m.body = const Code(
+    'json is double && json == json.truncateToDouble() && '
+    'json.abs() < 9223372036854775808.0 ? json.toInt() : json as int',
+  );
+});
+
+/// Encodes a `Decimal` as a JSON number, exactly when it is an integer.
+Method _decimalToJsonMethod() => Method((m) {
+  m.name = '_decimalToJson';
+  m.returns = refer('num?');
+  m.requiredParameters.add(
+    Parameter((p) {
+      p.name = 'value';
+      p.type = refer('Object?');
+    }),
+  );
+  m.lambda = true;
+  m.body = const Code("value == null ? null : num.parse('\$value')");
+});
 
 /// Sentinel class for nullable-field detection in copyWith.
 final _undefinedSentinelClass = Class((c) {

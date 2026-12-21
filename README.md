@@ -104,7 +104,7 @@ The barrel file's name is derived from `output_dir`'s last path segment, not har
 Each `object` schema in `components/schemas` becomes a `final class` with:
 
 - `final` fields for every property (nullable or non-nullable based on the `required` list)
-- Named constructor (`const` when all fields are primitives or enums with no `DateTime` / `List` / `Map`)
+- Named constructor (`const` when all fields are primitives or enums with no `DateTime` / `List` / `Map`; the generated `additionalProperties` of a model that does not declare it does not count)
 - `factory fromJson(Map<String, dynamic> json)` — throws `ArgumentError` for missing required fields
 - `Map<String, dynamic> toJson()`
 - `copyWith(...)` — nullable fields use an `_Undefined` sentinel to distinguish `null` from "not provided"

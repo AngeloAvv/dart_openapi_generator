@@ -238,7 +238,7 @@ value type is the schema's `type` (the non-null member of a 3.1 `type` array), o
 there is none, the type shared by the values. `enum: [1, 2, 3]` generates
 `fromJson(int v)` and `int toJson()`. When a model decodes a `number` enum field it accepts
 an integer JSON value and converts it to a double; the enum's own `fromJson(double v)` takes a
-double. A `null` value in `enum` is not a constant: it makes the schema nullable, and an
+double (a `num` when the enum is reached from an [inline map](#inline-maps)). A `null` value in `enum` is not a constant: it makes the schema nullable, and an
 enum of only `null` is the null schema. An enum
 mixing value types (`[1, 'two', true]`) fails the build, since an enum has a single wire type.
 
@@ -282,7 +282,28 @@ if the enum were a component referenced with `$ref`. The same goes for inline re
 response bodies (`CreateTicketRequest.severity` → `CreateTicketRequestSeverity`) and for the
 items of an array (`List<TicketLabels>`). If a component already has that name, a counter is
 appended (`TicketKind2`). An inline enum that no property can name (a parameter, an
-`additionalProperties` value) is typed with its wire type: `String`, `int` or `double`.
+`additionalProperties` value) is typed with its wire type: `String`, `int` or `double`
+(`num` in an [inline map](#inline-maps)).
+
+### Inline maps
+
+A property declared as a map (`type: object` with only `additionalProperties: <schema>`) is typed
+after its value schema and converted value by value: `additionalProperties: {$ref: Market}` gives
+`Map<String, Market>`. The same goes for the items of an array and for nested maps.
+
+The values keep what the JSON carries:
+
+- a `number` with no `format`, or an enum of them, is a `num`, so that integers beyond the
+  precision of a `double` are not rounded; `format: float` and `format: double` stay `double`
+- an `integer` written as `1.0` is accepted
+- the models reached from a map value get an `additionalProperties` field with the undeclared
+  keys, written back by `toJson`, unless the schema sets `additionalProperties: false`
+
+This is about map values and undeclared keys. The declared properties of those models, and the
+branches of a union, have the types they have everywhere else.
+
+An array component that contains itself through a map is a `List` typedef, which cannot be
+recursive: from the recursion on, the list is a `List<dynamic>` with the JSON as received.
 
 ### Untyped schemas
 

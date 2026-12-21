@@ -102,8 +102,7 @@ void main() {
       source,
       matches(
         RegExp(
-          r"decimalNumbers:\s*json\['decimalNumbers'\](?:(?!\n\s+\w+:).)*?\.map<String, num>\(\(k, v\) => MapEntry\(k, v as num\)\)",
-          dotAll: true,
+          r"_mapFromJson<num>\(\s*json\['decimalNumbers'\], \(v\) => v as num\)",
         ),
       ),
     );

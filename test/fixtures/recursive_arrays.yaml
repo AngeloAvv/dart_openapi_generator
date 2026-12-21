@@ -1,0 +1,75 @@
+# Feature: array components that refer back to themselves from the values of an
+# inline map, directly or through arrays, maps and aliases. A `List` typedef has
+# no codec, so the list stays as received from the recursion on.
+# NullableNode: a cyclic reference to a nullable component accepts null too.
+openapi: "3.0.3"
+info:
+  title: "Recursive Arrays Fixture"
+  version: "1.0.0"
+paths: {}
+components:
+  schemas:
+    Holder:
+      type: object
+      properties:
+        direct:
+          $ref: '#/components/schemas/Direct'
+        throughArray:
+          $ref: '#/components/schemas/ThroughArray'
+        throughMap:
+          $ref: '#/components/schemas/ThroughMap'
+        throughAlias:
+          $ref: '#/components/schemas/ThroughAlias'
+        nullableNodes:
+          $ref: '#/components/schemas/NullableNode'
+        inMap:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/ThroughArray'
+        limits:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: object
+              additionalProperties:
+                type: integer
+    Direct:
+      type: array
+      items:
+        type: object
+        additionalProperties:
+          $ref: '#/components/schemas/Direct'
+    ThroughArray:
+      type: array
+      items:
+        type: object
+        additionalProperties:
+          type: array
+          items:
+            $ref: '#/components/schemas/ThroughArray'
+    ThroughMap:
+      type: array
+      items:
+        type: object
+        additionalProperties:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/ThroughMap'
+    ThroughAlias:
+      type: array
+      items:
+        type: object
+        additionalProperties:
+          $ref: '#/components/schemas/RowsAlias'
+    RowsAlias:
+      allOf:
+        - $ref: '#/components/schemas/ThroughAlias'
+    NullableNode:
+      type: object
+      nullable: true
+      properties:
+        children:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/NullableNode'
