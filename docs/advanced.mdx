@@ -425,7 +425,7 @@ Every generated multipart method states this in its dartdoc.
 | `trace` method | Parsed, routed via `_dio.request` |
 | `in: path` parameters | Supported (positional, URL-encoded) |
 | `in: query` parameters | Supported (required → named required, optional → named optional) |
-| `in: querystring` parameters (OpenAPI 3.2) | Supported — treated identically to `in: query` |
+| `in: querystring` parameters (OpenAPI 3.2) | Supported — sent as the whole query string according to the `content` media type: form objects as one pair per property (arrays repeat the name, nested objects are JSON), JSON and text percent-encoded. A form `encoding` object is ignored |
 | `in: header` parameters | Supported (optional `String?` named params merged at runtime) |
 | `in: cookie` parameters | Not emitted — a warning is logged; use Dio interceptors instead |
 | `requestBody` with a JSON media type (`application/json`, `; charset=…`, `*/*+json`) | Supported — typed `body` |
@@ -441,7 +441,7 @@ Every generated multipart method states this in its dartdoc.
 | Inline response schemas | Supported — named `<OperationId>Response` |
 | Primary response selection | `200` → `201` → lowest 2xx code (`2XX` included) → `default` (not on `HEAD`) |
 | Operations with no 2xx or `default` response | Return type is `Future<void>`; a warning is logged |
-| OpenAPI 3.2 `additionalOperations` (non-standard verbs) | Supported — emitted as `_dio.request` with `Options(method: 'VERB')` |
+| OpenAPI 3.2 `query` and `additionalOperations` | Supported — full methods with parameters, request body and typed response; Dio upper-cases the method |
 
 ### Security Schemes
 

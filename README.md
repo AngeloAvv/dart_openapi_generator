@@ -315,7 +315,7 @@ final client = MyApiClient(
 | Request body (other media types) | `Object body` sent as-is with a `contentType` parameter; build warning emitted |
 | Response types | Primary 2xx response body (200 preferred): JSON decoded, `text/*`/XML → `String`, other → `Uint8List` |
 | Tags | One service class per tag; untagged ops → `DefaultApi` |
-| OpenAPI 3.2 non-standard verbs | Emitted as stubs using `_dio.request(options: Options(method: '...'))` |
+| OpenAPI 3.2 `query` and `additionalOperations` | Supported — full methods with parameters, request body and typed response; Dio upper-cases the method |
 
 ### Keywords that are not enforced
 

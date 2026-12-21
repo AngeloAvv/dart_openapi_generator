@@ -1,0 +1,58 @@
+openapi: 3.2.0
+info: {title: T, version: "1"}
+paths:
+  /docs:
+    x-internal: true
+    query:
+      operationId: queryDocs
+      requestBody: {content: {application/json: {schema: {type: object, properties: {q: {type: string}}}}}}
+      responses: {'200': {description: ok, content: {application/json: {schema: {type: object, properties: {n: {type: integer}}}}}}}
+    additionalOperations:
+      COPY:
+        operationId: copyDoc
+        responses: {'204': {description: ok}}
+  /search:
+    get:
+      operationId: search
+      parameters:
+        - name: qs
+          in: querystring
+          content:
+            application/x-www-form-urlencoded:
+              schema: {$ref: '#/components/schemas/Filter'}
+      responses: {'204': {description: ok}}
+  /search-inline:
+    get:
+      operationId: searchInline
+      parameters:
+        - name: qs
+          in: querystring
+          content:
+            application/x-www-form-urlencoded:
+              schema: {type: object, properties: {a: {type: string}, b: {type: integer}}}
+      responses: {'204': {description: ok}}
+  /search-json:
+    get:
+      operationId: searchJson
+      parameters:
+        - name: qs
+          in: querystring
+          content: {application/json: {schema: {$ref: '#/components/schemas/Filter'}}}
+      responses: {'204': {description: ok}}
+  /search-text:
+    get:
+      operationId: searchText
+      parameters:
+        - name: qs
+          in: querystring
+          content: {text/plain: {schema: {type: string}}}
+      responses: {'204': {description: ok}}
+components:
+  schemas:
+    Color: {type: string, enum: [red, dark-blue]}
+    Filter:
+      type: object
+      properties:
+        a: {type: string}
+        colors: {type: array, items: {$ref: '#/components/schemas/Color'}}
+        nested: {type: object, additionalProperties: {type: integer}}

@@ -1,0 +1,49 @@
+import 'package:test/test.dart';
+
+import '../support/e2e.dart';
+import '../support/fixtures.dart';
+
+/// Runs the code generated from `openapi_32_operations.yaml` against a
+/// recording Dio adapter (see `driver/openapi_32_driver.dart`) and checks what
+/// the 3.2 operations and `querystring` parameters put on the wire.
+void main() {
+  late List<String> requests;
+
+  setUpAll(() async {
+    final generated = await generateFixture('openapi_32_operations.yaml');
+    requests = List<String>.from(
+      await runGeneratedDriver(
+            generated.files,
+            'openapi_32_driver.dart',
+            folder: '',
+          )
+          as List,
+    );
+  });
+
+  test('QUERY sends its body and types its response', () {
+    expect(requests.take(3), ['QUERY /docs ', '{"q":"dart"}', '2']);
+  });
+
+  test('an additional operation is sent with its method', () {
+    expect(requests[3], 'COPY /docs ');
+  });
+
+  test('a form querystring repeats arrays and sends objects as JSON', () {
+    expect(
+      requests[4],
+      'GET /search a=x+y%26z&colors=red&colors=dark-blue'
+      '&nested=%7B%22k%22%3A1%7D',
+    );
+    expect(requests[5], 'GET /search-inline a=b+c&b=1');
+  });
+
+  test('a JSON or text querystring is percent-encoded as a whole', () {
+    expect(requests[6], 'GET /search-json %7B%22a%22%3A%22x%20y%22%7D');
+    expect(requests[7], 'GET /search-text a%20b%26c');
+  });
+
+  test('an absent querystring sends none', () {
+    expect(requests[8], 'GET /search ');
+  });
+}

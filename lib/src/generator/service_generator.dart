@@ -143,7 +143,11 @@ final class ServiceGenerator {
     final imports = _collectImports(methodOps, bodyPlans);
     final dartImports = {
       if (bodyPlans.values.any((p) => p.needsJsonEncode) ||
-          ops.any((op) => op.parameters.any(_isJsonParam)))
+          ops.any(
+            (op) => op.parameters.any(
+              (p) => _isJsonParam(p) || _isQuerystringForm(p),
+            ),
+          ))
         'dart:convert',
       if (ops.any((op) => _responseKind(op) == _ResponseKind.bytes))
         'dart:typed_data',
@@ -1119,20 +1123,7 @@ final class ServiceGenerator {
 
   String _reservedStatement(ParameterObject p, _ParameterNames names) {
     final dart = names[p]!;
-    if (p.location == 'querystring') {
-      if (!_isJsonParam(p) &&
-          _parameterKind(p.schema) == ParameterValueKind.object) {
-        final entries = _entriesText(dart, p.schema);
-        return 'reservedQuery.addAll([for (final e in $entries) '
-            'if (e.value != null) Uri.encodeQueryComponent(e.key) + '
-            '"=" + Uri.encodeQueryComponent(e.value.toString())]);';
-      }
-      final value = _styledValueText(p, names, encode: false);
-      if (_isJsonParam(p)) {
-        return 'reservedQuery.add(Uri.encodeQueryComponent($value));';
-      }
-      return "reservedQuery.addAll($value.replaceAll('#', '%23').split('&').where((part) => part.isNotEmpty));";
-    }
+    if (p.location == 'querystring') return _querystringStatement(p, names);
     final key = Uri.encodeQueryComponent(p.name);
     final eq = dartStringLiteral('$key=');
     if (p.contentMediaType != null) {
@@ -1177,6 +1168,51 @@ final class ServiceGenerator {
         return 'reservedQuery.add($eq + [for (final e in $entries) '
             "if (e.value != null) ...[${_reserved('e.key')}, $value]].join(','));";
     }
+  }
+
+  /// Whether the `querystring` parameter [p] is sent as one pair per property.
+  bool _isQuerystringForm(ParameterObject p) =>
+      p.location == 'querystring' &&
+      !_isJsonParam(p) &&
+      _parameterKind(p.schema) == ParameterValueKind.object;
+
+  /// The statement adding the `querystring` parameter [p] to `reservedQuery`,
+  /// serialized as its media type requires.
+  String _querystringStatement(ParameterObject p, _ParameterNames names) {
+    final dart = names[p]!;
+    if (_isQuerystringForm(p)) {
+      // A form array repeats its name; an object, also inside an array, is
+      // sent as JSON, the default content type of a complex form value.
+      return 'reservedQuery.addAll([for (final e in '
+          '${_entriesText(dart, p.schema)}) '
+          'for (final value in <Object?>[e.value]) '
+          'for (final item in value is Iterable ? value : <Object?>[value]) '
+          'if (item != null) Uri.encodeQueryComponent(e.key) + "=" + '
+          'Uri.encodeQueryComponent(item is Map ? jsonEncode(item) : '
+          'item is DateTime ? item.toIso8601String() : item.toString())]);';
+    }
+    // The statement runs only when the value is not null: it is encoded as a
+    // required one.
+    final present = ParameterObject(
+      name: p.name,
+      location: p.location,
+      required: true,
+      schema: p.schema,
+      contentMediaType: p.contentMediaType,
+    );
+    final value = _styledValueText(
+      present,
+      Map.identity()..[present] = dart,
+      encode: false,
+    );
+    final mediaType = p.contentMediaType;
+    // A url-encoded string already is a query string.
+    if (mediaType == null ||
+        classifyMediaType(mediaType) == MediaTypeKind.formUrlEncoded) {
+      return "reservedQuery.addAll($value.replaceAll('#', '%23')"
+          ".split('&').where((part) => part.isNotEmpty));";
+    }
+    return 'reservedQuery.add(Uri.encodeComponent($value));';
   }
 
   String _emit(Expression e) => e.accept(DartEmitter()).toString();
@@ -1624,9 +1660,12 @@ final class ServiceGenerator {
   /// is neither JSON nor a text value is reported (when [operation] is given)
   /// and typed as the `String` it was before.
   ParameterObject _supportedContent(ParameterObject p, {String? operation}) {
-    if (p.location == 'querystring') return p;
     final mediaType = p.contentMediaType;
     if (mediaType == null || _isJsonParam(p)) return p;
+    if (p.location == 'querystring' &&
+        classifyMediaType(mediaType) == MediaTypeKind.formUrlEncoded) {
+      return p;
+    }
     if (classifyMediaType(mediaType) == MediaTypeKind.text &&
         _effectiveSchema(p.schema) is PrimitiveSchema) {
       return p;
