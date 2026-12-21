@@ -439,8 +439,8 @@ Every generated multipart method states this in its dartdoc.
 | `requestBody` on GET/HEAD/OPTIONS | Not sent (HTTP semantics); a warning is logged |
 | Inline request body schemas | Supported — named `<OperationId>Request` |
 | Inline response schemas | Supported — named `<OperationId>Response` |
-| Primary response selection | `200` → `201` → lowest 2xx code |
-| Operations with no 2xx response | Return type is `Future<void>`; a warning is logged |
+| Primary response selection | `200` → `201` → lowest 2xx code (`2XX` included) → `default` |
+| Operations with no 2xx or `default` response | Return type is `Future<void>`; a warning is logged |
 | OpenAPI 3.2 `additionalOperations` (non-standard verbs) | Supported — emitted as `_dio.request` with `Options(method: 'VERB')` |
 
 ### Security Schemes

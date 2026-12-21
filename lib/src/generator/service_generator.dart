@@ -1738,7 +1738,8 @@ final class ServiceGenerator {
   // ---------------------------------------------------------------------------
 
   // Sort remaining 2xx keys so selection is deterministic regardless of
-  // insertion order in the parsed spec map.
+  // insertion order in the parsed spec map. `default` covers the codes not
+  // declared, so it is the success response only when no 2xx one is.
   ResponseObject? _selectPrimary2xx(Map<String, ResponseObject> responses) =>
       responses['200'] ??
       responses['201'] ??
@@ -1765,7 +1766,7 @@ final class ServiceGenerator {
     if (primary == null) {
       onWarning?.call(
         'Operation "${op.operationId ?? "${op.method} ${op.path}"}" has no 2xx '
-        'response — returning Future<void>.',
+        'or default response — returning Future<void>.',
       );
       return _ReturnType.void$;
     }
