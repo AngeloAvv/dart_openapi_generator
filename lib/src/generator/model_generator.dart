@@ -446,7 +446,7 @@ final class ModelGenerator {
     }
     if (aliasTarget(schema) case final ArraySchema array) {
       _addImportForSchema(selfFile, array.items, imports);
-      if (schema is ArraySchema) return;
+      if (schema is ArraySchema || _hasTypedMapArrayItems(array)) return;
     }
     if (schema case ObjectSchema(
       name: null,
@@ -1153,11 +1153,13 @@ final class ModelGenerator {
     // component typedefs compatible with that representation.
     String responseItemType(SchemaObject item) {
       final String type;
+      if (aliasTarget(item) case ArraySchema(:final items)) {
+        type = 'List<${responseItemType(items)}>';
+        return item.isNullable ? '$type?' : type;
+      }
       switch (item) {
         case ObjectSchema(name: null):
           type = 'Map<String, dynamic>';
-        case ArraySchema(:final items):
-          type = 'List<${responseItemType(items)}>';
         default:
           _addImportForSchema(selfFile, item, imports);
           return _elementType(specName, item);
@@ -1878,9 +1880,26 @@ final class ModelGenerator {
   // Type mapping
   // ---------------------------------------------------------------------------
 
+  bool _hasTypedMapArrayItems(ArraySchema array) => switch (aliasTarget(
+    array.items,
+  )) {
+    ArraySchema nested => _hasTypedMapArrayItems(nested),
+    ObjectSchema(
+      name: null,
+      properties: [],
+      additionalProperties: SchemaObject(),
+    ) =>
+      true,
+    _ => false,
+  };
+
   String _dartType(String schemaName, SchemaObject schema) {
     if (isCyclicRef(schema)) {
       return _registry.dartClassName(cyclicRefTargetName(schema));
+    }
+    if (aliasTarget(schema) case final ArraySchema array
+        when schema is AllOfSchema) {
+      if (_hasTypedMapArrayItems(array)) return _dartType(schemaName, array);
     }
     return switch (schema) {
       PrimitiveSchema() => _primitiveType(schema.primitiveType, schema.format),

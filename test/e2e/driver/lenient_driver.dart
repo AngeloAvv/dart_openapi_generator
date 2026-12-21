@@ -135,7 +135,10 @@ Future<void> main(List<String> args, SendPort port) async {
   const cat = Cat(species: 'cat');
   final catA = Cat.fromJson({'species': 'cat', 'x': 1, 'y': 2});
   final catB = Cat.fromJson({'species': 'cat', 'y': 2, 'x': 1});
+  final constructed = Portfolio(markets: [], rows: [inlineMap]);
+  final List<Map<String, Market>>? typedRows = constructed.rows;
   port.send({
+    'constructedRows': typedRows == null ? null : constructed.toJson()['rows'],
     'sameCatHash': catA == catB && {catA}.contains(catB),
     'constCatExtras': cat.additionalProperties,
     'emptyExtras': Portfolio(markets: []).additionalProperties2,

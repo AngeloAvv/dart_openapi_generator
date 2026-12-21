@@ -51,6 +51,7 @@ void main() {
       expect(found['registry'], decoded);
       expect((found['roundTrip'] as Map)['byName'], wire);
       expect(found['registryJson'], wire);
+      expect(found['constructedRows'], [wire]);
       expect(found['absentInlineMap'], isNull);
     },
   );

@@ -95,6 +95,10 @@ components:
           type: object
           additionalProperties:
             $ref: '#/components/schemas/IntegerRegistry'
+        rows:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/Rows'
         children:
           type: object
           additionalProperties:
@@ -123,6 +127,12 @@ components:
       additionalProperties:
         type: number
         format: decimal
+    Rows:
+      type: array
+      items:
+        type: object
+        additionalProperties:
+          $ref: '#/components/schemas/Market'
     Registry:
       type: object
       additionalProperties:
