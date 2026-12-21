@@ -19,3 +19,21 @@ components:
             additionalProperties:
               type: object
               additionalProperties: {type: string, format: date-time}
+        items:
+          type: object
+          additionalProperties: {$ref: '#/components/schemas/Item'}
+        groups:
+          type: object
+          additionalProperties:
+            type: object
+            additionalProperties: {$ref: '#/components/schemas/Item'}
+        history:
+          type: array
+          items:
+            type: object
+            additionalProperties: {$ref: '#/components/schemas/Item'}
+    Item:
+      type: object
+      required: [id]
+      properties:
+        id: {type: integer}
