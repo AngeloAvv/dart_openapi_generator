@@ -4,7 +4,43 @@
     "title": "Regression",
     "version": "1"
   },
-  "paths": {},
+  "paths": {
+    "/holders": {
+      "get": {
+        "operationId": "getHolder",
+        "parameters": [
+          {
+            "name": "by",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/User"
+            }
+          },
+          {
+            "name": "like",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/User",
+              "description": "Match this user."
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ok",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Holder",
+                  "nullable": true
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
   "components": {
     "schemas": {
       "User": {
@@ -13,7 +49,8 @@
           "id": {
             "type": "integer"
           }
-        }
+        },
+        "description": "A user component."
       },
       "Holder": {
         "type": "object",
@@ -31,6 +68,31 @@
             "default": {
               "id": 42
             }
+          },
+          "deprecated": {
+            "type": "string"
+          },
+          "legacy": {
+            "$ref": "#/components/schemas/User",
+            "deprecated": true
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/User",
+              "nullable": true
+            }
+          },
+          "byRole": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/User",
+              "nullable": true
+            }
+          },
+          "plain": {
+            "type": "string",
+            "summary": "Not a Schema Object keyword."
           }
         }
       }

@@ -606,13 +606,18 @@ final class ModelGenerator {
       }
 
       // Fields
+      // A field named `deprecated` would shadow the constant of that name.
+      final deprecation =
+          props.any((p) => p.fieldName == 'deprecated')
+              ? "Deprecated('Deprecated in the API specification.')"
+              : 'deprecated';
       for (final p in props) {
         c.fields.add(
           Field((f) {
             f.modifier = FieldModifier.final$;
             f.name = p.fieldName;
             if (p.constraints['deprecated'] == true) {
-              f.annotations.add(refer('deprecated'));
+              f.annotations.add(refer(deprecation));
             }
             f.type = refer(p.isNullable ? '${p.dartType}?' : p.dartType);
             final description = p.description;

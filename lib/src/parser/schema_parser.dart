@@ -109,6 +109,10 @@ final class SchemaParser {
     return null;
   }
 
+  static String? _useSiteDescription(Map raw) =>
+      (raw['description'] ?? (raw[r'$ref'] is String ? raw['summary'] : null))
+          as String?;
+
   /// Internal entry point used by [RefResolver] to pass the resolved component name.
   SchemaObject parseWithName(
     Map<String, dynamic> raw,
@@ -123,9 +127,7 @@ final class SchemaParser {
       final target = _refResolver.resolve(ref, jsonPointer, inherit: inherit);
       return _rebuild(
         target,
-        description:
-            (raw['description'] ?? raw['summary']) as String? ??
-            target.description,
+        description: _useSiteDescription(raw) ?? target.description,
         isNullable: target.isNullable || raw['nullable'] == true,
       );
     }
@@ -1000,7 +1002,7 @@ final class SchemaParser {
           SchemaProperty(
             specName: propName,
             schema: propSchema,
-            description: (value['description'] ?? value['summary']) as String?,
+            description: _useSiteDescription(value),
             isRequired: requiredList.contains(propName),
             constraints: {
               ..._constraintsOf(value),

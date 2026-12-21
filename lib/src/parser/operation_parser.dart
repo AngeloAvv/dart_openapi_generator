@@ -468,7 +468,7 @@ final class OperationParser {
         ParameterObject(
           name: name,
           location: location,
-          description: description ?? schema.description,
+          description: description ?? _refSiblingDescription(schemaRaw),
           required: required,
           schema: schema,
           style: style,
@@ -480,6 +480,13 @@ final class OperationParser {
     }
     return params;
   }
+
+  /// The description written next to the `$ref` of a parameter [schema], never
+  /// the one of the component it references.
+  static String? _refSiblingDescription(Object? schema) =>
+      schema is Map && schema[r'$ref'] is String
+          ? (schema['description'] ?? schema['summary']) as String?
+          : null;
 
   /// Follows the Reference Object [raw] (`$ref: '#/components/X/Y'`), if it is
   /// one, to the object it stands for, and returns that object with its
