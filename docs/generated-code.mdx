@@ -711,6 +711,7 @@ class UsersApi {
 - Path parameters become positional required parameters, ordered as they appear in the URL template
 - Required query/header parameters become named required parameters
 - Optional query/header parameters become named optional (`T?`) parameters
+- A required query/header parameter with `nullable: true` next to its `$ref` is `required T?`: a `null` value is left out of the request. A path parameter stays non-null, since a path segment cannot be `null`
 - `cookie` parameters are not emitted — a warning is logged, and the dartdoc recommends Dio interceptors instead
 - Header parameters are merged with the caller-supplied `headers` map at runtime
 - An `array` parameter is typed from its `items` (`List<int>`, `List<Status>`, `List<int?>` for nullable items, ...)

@@ -439,6 +439,7 @@ final class OperationParser {
       // A parameter is described by `schema`, or by `content` with a single
       // media type whose schema types the value.
       String? contentMediaType;
+      Object? usedSchema = paramMap['schema'];
       SchemaObject schema;
       final schemaRaw = paramMap['schema'];
       final contentRaw = paramMap['content'];
@@ -451,6 +452,7 @@ final class OperationParser {
         contentMediaType = selectMediaType(contentRaw.keys.cast<String>());
         final mediaRaw = contentRaw[contentMediaType];
         final contentSchema = mediaRaw is Map ? mediaRaw['schema'] : null;
+        usedSchema = contentSchema;
         schema =
             contentSchema is Map
                 ? _schemaParser.parse(
@@ -475,6 +477,12 @@ final class OperationParser {
           explode: explode,
           contentMediaType: contentMediaType,
           allowReserved: allowReserved,
+          // A path segment has no way to say `null`.
+          isNullable:
+              location != 'path' &&
+              usedSchema is Map &&
+              usedSchema[r'$ref'] is String &&
+              usedSchema['nullable'] == true,
         ),
       );
     }

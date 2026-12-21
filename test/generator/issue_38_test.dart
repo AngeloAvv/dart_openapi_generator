@@ -36,4 +36,16 @@ void main() {
     expect(service, contains('Match this user.'));
     expect(service, isNot(contains('A user component.')));
   });
+
+  test('a nullable parameter is required but takes null', () async {
+    final service =
+        (await generateFixture(
+          'issue_38_parameters.json',
+        )).files['services/default_api.dart']!;
+    expect(service, contains('required Color? color,'));
+    expect(service, contains('required String? xText,'));
+    expect(service, contains('required Color plain,'));
+    // A path segment cannot be null.
+    expect(service, contains('String id, {'));
+  });
 }

@@ -1,0 +1,248 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "t",
+    "version": "1"
+  },
+  "components": {
+    "schemas": {
+      "Color": {
+        "type": "string",
+        "enum": [
+          "red",
+          "green"
+        ]
+      },
+      "Text": {
+        "type": "string"
+      },
+      "When": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "Day": {
+        "type": "string",
+        "format": "date"
+      },
+      "Money": {
+        "type": "string",
+        "format": "decimal"
+      },
+      "Price": {
+        "type": "number",
+        "format": "decimal"
+      },
+      "Ids": {
+        "type": "array",
+        "items": {
+          "type": "integer"
+        }
+      },
+      "Filter": {
+        "type": "object",
+        "properties": {
+          "a": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "paths": {
+    "/items/{id}": {
+      "get": {
+        "operationId": "getItems",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Text",
+              "nullable": true
+            }
+          },
+          {
+            "name": "color",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Color",
+              "nullable": true
+            }
+          },
+          {
+            "name": "when",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/When",
+              "nullable": true
+            }
+          },
+          {
+            "name": "day",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Day",
+              "nullable": true
+            }
+          },
+          {
+            "name": "money",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Money",
+              "nullable": true
+            }
+          },
+          {
+            "name": "ids",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Ids",
+              "nullable": true
+            }
+          },
+          {
+            "name": "filter",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Filter",
+              "nullable": true
+            }
+          },
+          {
+            "name": "deep",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Filter",
+              "nullable": true
+            },
+            "style": "deepObject"
+          },
+          {
+            "name": "colors",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/Color",
+                "nullable": true
+              }
+            }
+          },
+          {
+            "name": "raw",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Text",
+              "nullable": true
+            },
+            "allowReserved": true
+          },
+          {
+            "name": "json",
+            "in": "query",
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Filter",
+                  "nullable": true
+                }
+              }
+            }
+          },
+          {
+            "name": "price",
+            "in": "query",
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Price",
+                  "nullable": true
+                }
+              }
+            }
+          },
+          {
+            "name": "maybe",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Color",
+              "nullable": true
+            }
+          },
+          {
+            "name": "plain",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Color"
+            }
+          },
+          {
+            "name": "X-Color",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Color",
+              "nullable": true
+            }
+          },
+          {
+            "name": "X-Text",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Text",
+              "nullable": true
+            }
+          },
+          {
+            "name": "X-When",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/When",
+              "nullable": true
+            }
+          },
+          {
+            "name": "X-Ids",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Ids",
+              "nullable": true
+            }
+          },
+          {
+            "name": "X-Maybe",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Text",
+              "nullable": true
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ok"
+          }
+        }
+      }
+    }
+  }
+}

@@ -527,7 +527,7 @@ final class ServiceGenerator {
       // Named params: required query params first, then optional query params
       for (final p in queryParams) {
         final dartName = names[p]!;
-        final type = _schemaParamType(p.schema, required: p.required);
+        final type = _schemaParamType(p.schema, required: p.isAlwaysSent);
         m.optionalParameters.add(
           Parameter((param) {
             param.name = dartName;
@@ -544,7 +544,7 @@ final class ServiceGenerator {
           Parameter((param) {
             param.name = dartName;
             param.type = refer(
-              _schemaParamType(p.schema, required: p.required),
+              _schemaParamType(p.schema, required: p.isAlwaysSent),
             );
             param.named = true;
             param.required = p.required;
@@ -726,8 +726,8 @@ final class ServiceGenerator {
     _ParameterNames names,
   ) {
     if (headerParams.isEmpty) return const [];
-    final requiredH = headerParams.where((p) => p.required).toList();
-    final optionalH = headerParams.where((p) => !p.required).toList();
+    final requiredH = headerParams.where((p) => p.isAlwaysSent).toList();
+    final optionalH = headerParams.where((p) => !p.isAlwaysSent).toList();
     return [
       declareFinal('specHeaders')
           .assign(
@@ -771,7 +771,8 @@ final class ServiceGenerator {
             literalMap(
               {
                 for (final (p, entry) in entries)
-                  if (p.required && entry.value != null) p.name: entry.value!,
+                  if (p.isAlwaysSent && entry.value != null)
+                    p.name: entry.value!,
               },
               refer('String'),
               refer('dynamic'),
@@ -779,8 +780,8 @@ final class ServiceGenerator {
           )
           .statement,
       for (final (p, entry) in entries)
-        if (!p.required || entry.value == null)
-          if (p.required)
+        if (!p.isAlwaysSent || entry.value == null)
+          if (p.isAlwaysSent)
             ..._queryStatement(p, entry)
           else
             ifStatement(
@@ -1000,7 +1001,7 @@ final class ServiceGenerator {
     return [
       const Code('final reservedQuery = <String>[];'),
       for (final p in reserved)
-        if (p.required)
+        if (p.isAlwaysSent)
           Code(_reservedStatement(p, names))
         else
           Code(
@@ -1600,6 +1601,7 @@ final class ServiceGenerator {
       location: p.location,
       description: p.description,
       required: p.required,
+      isNullable: p.isNullable,
       schema: const PrimitiveSchema(primitiveType: 'string'),
       contentMediaType: p.contentMediaType,
       allowReserved: p.allowReserved,
@@ -1616,7 +1618,7 @@ final class ServiceGenerator {
       // it, so the text is built around the digits of its `toString()`.
       final isArray = _effectiveSchema(p.schema) is ArraySchema;
       return CodeExpression(
-        Code(_jsonText(p.schema, names[p]!, !p.required && !isArray, 1)),
+        Code(_jsonText(p.schema, names[p]!, !p.isAlwaysSent && !isArray, 1)),
       );
     }
     final value =
@@ -1689,18 +1691,22 @@ final class ServiceGenerator {
       // `dart?` makes the whole chain null-aware for an optional parameter.
       return CodeExpression(
         Code(
-          _scalars.text(primitiveType, format, p.required ? dart : '$dart?')!,
+          _scalars.text(
+            primitiveType,
+            format,
+            p.isAlwaysSent ? dart : '$dart?',
+          )!,
         ),
       );
     }
     if (_paramIsDateTime(p.schema)) {
-      return p.required
+      return p.isAlwaysSent
           ? refer(dart).property('toIso8601String').call([])
           : refer(dart).nullSafeProperty('toIso8601String').call([]);
     }
     final needsJson = _paramNeedsToJson(p.schema);
     if (!needsJson) return refer(dart);
-    return p.required
+    return p.isAlwaysSent
         ? refer(dart).property('toJson').call([])
         : refer(dart).nullSafeProperty('toJson').call([]);
   }

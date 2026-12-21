@@ -27,4 +27,52 @@ void main() {
     expect(results['default backup'], {'id': 42});
     expect(results['null backup'], isNull);
   });
+
+  group('nullable next to the \$ref of a parameter', () {
+    late Map<String, Object?> requests;
+
+    setUpAll(() async {
+      final generated = await generateFixture('issue_38_parameters.json');
+      final message = await runGeneratedDriver(
+        generated.files,
+        'ref_parameters_driver.dart',
+      );
+      requests = Map<String, Object?>.from(message as Map);
+    });
+
+    Map<Object?, Object?> request(String name) => requests[name] as Map;
+
+    test('a null value is left out of the query and the headers', () {
+      final url = Uri.parse(request('empty')['url'] as String);
+      expect(url.path, '/items/1');
+      expect(url.queryParameters, {'colors': 'red', 'plain': 'red'});
+      expect(request('empty')['headers'], isEmpty);
+    });
+
+    test('a value is sent as it is without nullable', () {
+      final url = Uri.parse(request('full')['url'] as String);
+      expect(url.queryParameters, {
+        'color': 'green',
+        'when': '2020-01-01T00:00:00.000Z',
+        'day': '2020-03-09',
+        'money': '1.5',
+        'ids': '2',
+        'a': 'f',
+        'deep[a]': 'd',
+        'colors': 'red',
+        'raw': 'a/b',
+        'json': '{"a":"j"}',
+        'price': '2.5',
+        'maybe': 'red',
+        'plain': 'red',
+      });
+      expect(request('full')['headers'], {
+        'X-Color': 'green',
+        'X-Text': 't',
+        'X-When': '2020-01-01T00:00:00.000Z',
+        'X-Ids': '3,4',
+        'X-Maybe': 'm',
+      });
+    });
+  });
 }
