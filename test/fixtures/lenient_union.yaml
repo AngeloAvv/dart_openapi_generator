@@ -99,6 +99,8 @@ components:
           type: object
           additionalProperties:
             $ref: '#/components/schemas/IntegerRegistry'
+        recursiveRows:
+          $ref: '#/components/schemas/RecursiveRows'
         rows:
           nullable: true
           allOf:
@@ -134,6 +136,12 @@ components:
       additionalProperties:
         type: number
         format: decimal
+    RecursiveRows:
+      type: array
+      items:
+        type: object
+        additionalProperties:
+          $ref: '#/components/schemas/RecursiveRows'
     Rows:
       type: array
       items:

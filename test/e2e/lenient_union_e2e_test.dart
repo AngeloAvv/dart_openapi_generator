@@ -52,6 +52,9 @@ void main() {
       expect((found['roundTrip'] as Map)['byName'], wire);
       expect(found['registryJson'], wire);
       expect(found['constructedRows'], [wire]);
+      expect((found['roundTrip'] as Map)['recursiveRows'], [
+        {'child': []},
+      ]);
       expect(found['absentInlineMap'], isNull);
     },
   );

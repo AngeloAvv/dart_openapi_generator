@@ -70,6 +70,9 @@ Future<void> main(List<String> args, SendPort port) async {
   };
   final portfolio = await _portfolio({
     'byName': byName,
+    'recursiveRows': [
+      {'child': <Object>[]},
+    ],
     'cats': {
       'tabby': [
         {'species': 'cat', 'extension': 7},

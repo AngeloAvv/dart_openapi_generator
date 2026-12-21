@@ -34,6 +34,7 @@ final class ModelGenerator {
   final ModelClassModifier _modelClassModifier;
   final StrongScalars _scalars;
   Set<String> _inlineMapValueModels = {};
+  Set<String> _arrayComponents = {};
 
   /// Optional warning sink for enum value sanitization and other advisory
   /// messages. Callers should route this to `log.warning` in the builder context.
@@ -69,6 +70,10 @@ final class ModelGenerator {
   /// Returns `Map<String, String>` where keys are `'models/<name>.dart'`
   /// and values are formatted Dart source strings.
   Map<String, String> generate(SpecDocument document) {
+    _arrayComponents = {
+      for (final entry in document.schemas.entries)
+        if (entry.value is ArraySchema) entry.key,
+    };
     _inlineMapValueModels = _collectInlineMapValueModels(document.schemas);
     final multipartBodies = multipartBodySchemaNames(document);
     _warnSharedMultipartModels(document, multipartBodies);
@@ -453,7 +458,9 @@ final class ModelGenerator {
       properties: [],
       additionalProperties: final SchemaObject value,
     )) {
-      _addImportForSchema(selfFile, value, imports);
+      if (!_isCyclicArrayRef(value)) {
+        _addImportForSchema(selfFile, value, imports);
+      }
       return;
     }
     // An untyped alias is a typedef of `Object?`: nothing to import.
@@ -1889,9 +1896,9 @@ final class ModelGenerator {
     ObjectSchema(
       name: null,
       properties: [],
-      additionalProperties: SchemaObject(),
+      additionalProperties: final SchemaObject value,
     ) =>
-      true,
+      !_isCyclicArrayRef(value),
     _ => false,
   };
 
@@ -2150,9 +2157,17 @@ final class ModelGenerator {
     };
   }
 
+  bool _isCyclicArrayRef(SchemaObject schema) =>
+      isCyclicRef(schema) &&
+      _arrayComponents.contains(cyclicRefTargetName(schema));
+
   Object? _inlineMapValue(ObjectSchema schema) {
     final value = schema.additionalProperties;
-    return value is SchemaObject ? _normalizeInlineMapValue(value) : value;
+    if (value is! SchemaObject) return value;
+    // A recursive List typedef cannot supply a model codec. Preserve the
+    // wire entries at the point where the array refers back to itself.
+    if (_isCyclicArrayRef(value)) return true;
+    return _normalizeInlineMapValue(value);
   }
 
   SchemaObject _normalizeInlineMapValue(SchemaObject value) {
@@ -2392,6 +2407,7 @@ final class ModelGenerator {
       properties: [],
       additionalProperties: final SchemaObject value,
     )) {
+      if (_isCyclicArrayRef(value)) return null;
       final name = 'v$depth';
       final access = value.isNullable ? '$name?' : name;
       final inner =
