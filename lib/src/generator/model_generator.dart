@@ -458,7 +458,7 @@ final class ModelGenerator {
       properties: [],
       additionalProperties: final SchemaObject value,
     )) {
-      if (!_isCyclicArrayRef(value)) {
+      if (!_containsCyclicArrayRef(value)) {
         _addImportForSchema(selfFile, value, imports);
       }
       return;
@@ -1898,7 +1898,7 @@ final class ModelGenerator {
       properties: [],
       additionalProperties: final SchemaObject value,
     ) =>
-      !_isCyclicArrayRef(value),
+      !_containsCyclicArrayRef(value),
     _ => false,
   };
 
@@ -2157,16 +2157,22 @@ final class ModelGenerator {
     };
   }
 
-  bool _isCyclicArrayRef(SchemaObject schema) =>
-      isCyclicRef(schema) &&
-      _arrayComponents.contains(cyclicRefTargetName(schema));
+  bool _containsCyclicArrayRef(SchemaObject schema) {
+    if (isCyclicRef(schema)) {
+      return _arrayComponents.contains(cyclicRefTargetName(schema));
+    }
+    return switch (aliasTarget(schema)) {
+      ArraySchema(:final items) => _containsCyclicArrayRef(items),
+      _ => false,
+    };
+  }
 
   Object? _inlineMapValue(ObjectSchema schema) {
     final value = schema.additionalProperties;
     if (value is! SchemaObject) return value;
     // A recursive List typedef cannot supply a model codec. Preserve the
     // wire entries at the point where the array refers back to itself.
-    if (_isCyclicArrayRef(value)) return true;
+    if (_containsCyclicArrayRef(value)) return true;
     return _normalizeInlineMapValue(value);
   }
 
@@ -2407,7 +2413,7 @@ final class ModelGenerator {
       properties: [],
       additionalProperties: final SchemaObject value,
     )) {
-      if (_isCyclicArrayRef(value)) return null;
+      if (_containsCyclicArrayRef(value)) return null;
       final name = 'v$depth';
       final access = value.isNullable ? '$name?' : name;
       final inner =

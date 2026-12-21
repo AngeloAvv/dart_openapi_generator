@@ -141,7 +141,9 @@ components:
       items:
         type: object
         additionalProperties:
-          $ref: '#/components/schemas/RecursiveRows'
+          type: array
+          items:
+            $ref: '#/components/schemas/RecursiveRows'
     Rows:
       type: array
       items:
