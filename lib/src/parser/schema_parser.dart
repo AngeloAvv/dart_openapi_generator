@@ -1044,21 +1044,27 @@ final class SchemaParser {
     }
   }
 
+  /// Names the inline items of the inline array response [schema] after
+  /// [owner], so that they get a model. A component array is left as it is:
+  /// it is shared, and its typedef already declares the item type.
   SchemaObject nameResponseItems(SchemaObject schema, String owner) {
-    if (schema is! ArraySchema) return schema;
+    if (schema is! ArraySchema || schema.name != null) return schema;
     final item = schema.items;
     final named = switch (item) {
       ObjectSchema(name: null, properties: [_, ...]) ||
       EnumSchema(name: null) ||
-      AllOfSchema(name: null) ||
       OneOfSchema(name: null) => _registerHoisted(item, '${owner}Item'),
-      ArraySchema(name: null) => nameResponseItems(item, '${owner}Item'),
+      // An `allOf` around a lone primitive or array is that value, not a model.
+      AllOfSchema(name: null)
+          when aliasTarget(item) is! PrimitiveSchema &&
+              aliasTarget(item) is! ArraySchema =>
+        _registerHoisted(item, '${owner}Item'),
+      ArraySchema() => nameResponseItems(item, '${owner}Item'),
       _ => item,
     };
     return identical(item, named)
         ? schema
         : ArraySchema(
-          name: schema.name,
           description: schema.description,
           isNullable: schema.isNullable,
           items: named,

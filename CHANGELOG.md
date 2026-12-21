@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Equal models with maps have equal hash codes.** `hashCode` depended on the order of the map entries, which `==` ignores.
 - **A nullable `$ref` that is part of a cycle stays nullable.** A `null` array item or map value of such a type threw.
+- **JSON responses are typed from their schema like model properties.** Only a named model and an array of named models were decoded correctly. A primitive response was a `Map<String, dynamic>` and failed at runtime on `42`; arrays of primitives, nested arrays and enums generated code that does not compile; and an inline object on a status other than `200`/`201` got an unused model. Primitives, enums, arrays (nested, of inline objects, of `additionalProperties` maps) and inline objects on any `2XX` status are now typed and decoded. An inline array item of an object, enum or union schema gets an `<Operation>ResponseItem` model, while a component array keeps the item type of its `typedef`. ([#36](https://github.com/AngeloAvv/dart_openapi_generator/issues/36))
+  - **Breaking:** an inline `additionalProperties` response is a `Map<String, T>` instead of the `<Operation>Response` class holding the map.
 
 ## [0.8.0] - 2026-12-19
 

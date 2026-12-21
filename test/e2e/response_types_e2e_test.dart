@@ -1,0 +1,38 @@
+import 'package:test/test.dart';
+
+import '../support/e2e.dart';
+
+/// Runs the code generated from `issue_36.json` against canned response bodies
+/// (see `driver/response_types_driver.dart`) and checks what each decodes to.
+void main() {
+  late Map<String, String> decoded;
+
+  setUpAll(() async {
+    final message = await runDriver('response_types_driver.dart', const [
+      DriverFixture('issue_36.json', ''),
+    ]);
+    decoded = Map<String, String>.from(message as Map);
+  });
+
+  test('enums decode from their wire value, alone and in collections', () {
+    expect(decoded['listEnums'], '[a, b]');
+    expect(decoded['listColors'], '[red]');
+    expect(decoded['readColor'], 'green');
+    expect(decoded['readState'], 'b');
+    expect(decoded['readRatio'], '1.0');
+    expect(decoded['nestedEnums'], '[{k: [a]}]');
+    expect(decoded['colorMap'], '{k: red}');
+  });
+
+  test('component arrays keep the item type of their typedef', () {
+    expect(decoded['componentColors'], '[green]');
+    expect(decoded['componentRows'], '[{n: x}]');
+    expect(decoded['moreRows'], '[{n: y}]');
+  });
+
+  test('binary strings, unions without a class and allOf primitives', () {
+    expect(decoded['readBlobs'], '{k: xx}');
+    expect(decoded['readLoose'], '{a: 1, b: c}');
+    expect(decoded['listNames'], '[n]');
+  });
+}

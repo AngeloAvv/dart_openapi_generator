@@ -247,7 +247,12 @@ final class ServiceGenerator {
           primary.schema is! NullSchema) {
         final schema = primary.schema!;
         _addStrongImport(schema, importSet);
-        _addSchemaImports(schema, op, importSet);
+        _addSingleSchemaImport(
+          schema,
+          op,
+          isRequest: false,
+          importSet: importSet,
+        );
       }
 
       // Request body imports: only for a body typed with its schema.
@@ -323,33 +328,12 @@ final class ServiceGenerator {
     return '../models/$file';
   }
 
-  void _addSchemaImports(
-    SchemaObject schema,
-    OperationItem op,
-    Set<String> importSet,
-  ) {
-    if (schema is ArraySchema) {
-      _addSingleSchemaImport(
-        schema.items,
-        op,
-        isRequest: false,
-        importSet: importSet,
-      );
-    } else {
-      _addSingleSchemaImport(
-        schema,
-        op,
-        isRequest: false,
-        importSet: importSet,
-      );
-    }
-  }
-
   void _addSingleSchemaImport(
     SchemaObject schema,
     OperationItem op, {
     required bool isRequest,
     required Set<String> importSet,
+    bool isNested = false,
   }) {
     if (aliasTarget(schema) case final ArraySchema array) {
       // Recurse into array items
@@ -358,12 +342,19 @@ final class ServiceGenerator {
         op,
         isRequest: isRequest,
         importSet: importSet,
+        isNested: true,
       );
       return;
     }
     if (_responseMap(schema) case final SchemaObject value when !isRequest) {
       _addStrongImport(value, importSet);
-      _addSingleSchemaImport(value, op, isRequest: false, importSet: importSet);
+      _addSingleSchemaImport(
+        value,
+        op,
+        isRequest: false,
+        importSet: importSet,
+        isNested: true,
+      );
       return;
     }
     // A scalar is typed with its Dart type (`num`, not the `Score` typedef),
@@ -377,6 +368,9 @@ final class ServiceGenerator {
     final String specName;
     if (schema.name != null) {
       specName = schema.name!;
+    } else if (isNested) {
+      // An unnamed item or map value has no model of its own.
+      return;
     } else {
       // Inline schema: look up computed name
       final base = _methodBaseName(op);
@@ -796,7 +790,10 @@ final class ServiceGenerator {
         isVoid: isVoid,
         isList: isList,
         // A scalar body (a number, a string...) is no JSON map either.
-        isPolymorphic: isPolymorphic || (returnType.scalar != null && !isList),
+        isPolymorphic:
+            isPolymorphic ||
+            returnType.isJsonValue ||
+            (returnType.scalar != null && !isList),
         isAny: isAny,
         responseKind: responseKind,
         body: body,
@@ -1840,9 +1837,22 @@ final class ServiceGenerator {
         decoder: map.decoder,
       );
     }
+    // An enum arrives as its wire value, not as an object.
+    if (aliasTarget(schema) case final EnumSchema target) {
+      final wire = _enumFromWire(target, 'data');
+      final cls =
+          _classOf(schema, '${_methodBaseName(op)}${responseSuffix(status)}') ??
+          _classOf(target);
+      return _ReturnType.single(
+        cls ?? wire.type,
+        isNullable: _isNullableThroughAliases(schema),
+        decoder: cls == null ? wire.decoder : '$cls.fromJson(${wire.decoder})',
+        isJsonValue: true,
+      );
+    }
     // A primitive (inline, a typedef component, or a nullable `$ref` to one)
     // has no class: it is decoded as its Dart type.
-    final scalar = _scalarOf(schema);
+    final scalar = _jsonScalarOf(schema);
     if (scalar != null) {
       return _ReturnType.single(
         _paramBaseType(scalar),
@@ -1889,9 +1899,19 @@ final class ServiceGenerator {
       decoder =
           'Map<String, dynamic>.from($value as Map)'
           '.map<String, ${child.type}>((k, $variable) => MapEntry(k, ${child.decoder}))';
-    } else if (_scalarOf(schema) case final scalar?) {
+    } else if (_jsonScalarOf(schema) case final scalar?) {
       type = _paramBaseType(scalar);
       decoder = _scalarFromJson(scalar, value);
+    } else if (target is EnumSchema) {
+      // An enum decodes from its wire value; one with no class is that value.
+      final wire = _enumFromWire(target, value);
+      final cls = _classOf(schema) ?? _classOf(target);
+      type = cls ?? wire.type;
+      decoder = cls == null ? wire.decoder : '$cls.fromJson(${wire.decoder})';
+    } else if (target is OneOfSchema && _classOf(schema) == null) {
+      // A union with no class (inside a component array or a map) may hold
+      // any JSON value.
+      return (type: 'Object?', decoder: value);
     } else {
       type = _classOf(schema) ?? 'Map<String, dynamic>';
       decoder =
@@ -1925,6 +1945,26 @@ final class ServiceGenerator {
     final target = aliasTarget(schema);
     return target is PrimitiveSchema && !target.isBinary ? target : null;
   }
+
+  /// [_scalarOf], plus binary content, which inside a JSON body is a string.
+  PrimitiveSchema? _jsonScalarOf(SchemaObject schema) => switch (aliasTarget(
+    schema,
+  )) {
+    final PrimitiveSchema primitive => primitive,
+    _ => null,
+  };
+
+  /// The Dart type of the wire value of [schema], and the cast of [value] to
+  /// it (mirrors ModelGenerator's enum decoding).
+  ({String type, String decoder}) _enumFromWire(
+    EnumSchema schema,
+    String value,
+  ) => switch (schema.enumType) {
+    'integer' => (type: 'int', decoder: '$value as int'),
+    'number' => (type: 'double', decoder: '($value as num).toDouble()'),
+    'boolean' => (type: 'bool', decoder: '$value as bool'),
+    _ => (type: 'String', decoder: '$value as String'),
+  };
 
   /// Decodes the JSON value [value] of the primitive [schema] (mirrors
   /// ModelGenerator's primitive decoding).
@@ -2904,13 +2944,19 @@ final class _ReturnType {
 
   /// The primitive decoded for a single scalar response.
   final PrimitiveSchema? scalar;
+
+  /// The expression decoding `data`, when [decodedClass] does not determine it.
   final String? decoder;
+
+  /// Whether the body is a bare JSON value (an enum) rather than an object.
+  final bool isJsonValue;
 
   const _ReturnType.single(
     this.decodedClass, {
     this.isNullable = false,
     this.scalar,
     this.decoder,
+    this.isJsonValue = false,
   }) : isList = false,
        itemDecoder = null;
 
@@ -2920,7 +2966,8 @@ final class _ReturnType {
     required this.itemDecoder,
   }) : isList = true,
        scalar = null,
-       decoder = null;
+       decoder = null,
+       isJsonValue = false;
 
   static const void$ = _ReturnType.single('void');
 
