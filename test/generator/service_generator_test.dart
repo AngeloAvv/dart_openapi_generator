@@ -91,7 +91,6 @@ void main() {
             parameters: [],
             responses: {'200': _ok200},
             security: [],
-            additionalMethods: [],
           ),
         ],
       );
@@ -110,7 +109,6 @@ void main() {
             parameters: [],
             responses: {'200': _ok200},
             security: [],
-            additionalMethods: [],
           ),
         ],
       );
@@ -129,7 +127,6 @@ void main() {
             parameters: [],
             responses: {'200': _ok200},
             security: [],
-            additionalMethods: [],
           ),
         ],
       );
@@ -148,7 +145,6 @@ void main() {
             parameters: [],
             responses: {'200': _ok200},
             security: [],
-            additionalMethods: [],
           ),
         ],
       );
@@ -169,7 +165,6 @@ void main() {
               parameters: [],
               responses: {'200': _ok200},
               security: [],
-              additionalMethods: [],
             ),
           ],
         );
@@ -191,7 +186,6 @@ void main() {
             parameters: [],
             responses: {'200': _ok200},
             security: [],
-            additionalMethods: [],
           ),
         ],
       );
@@ -222,7 +216,6 @@ void main() {
             ],
             responses: {'200': _ok200},
             security: [],
-            additionalMethods: [],
           ),
         ],
       );
@@ -240,7 +233,6 @@ void main() {
             parameters: [],
             responses: {'200': _ok200},
             security: [],
-            additionalMethods: [],
           ),
         ],
       );
@@ -266,7 +258,6 @@ void main() {
             ],
             responses: {'200': _ok200},
             security: [],
-            additionalMethods: [],
           ),
         ],
       );
@@ -276,16 +267,13 @@ void main() {
   });
 
   // -------------------------------------------------------------------------
-  // HTTP verbs and 3.2 additionalMethods
+  // HTTP verbs, including those of 3.2
   // -------------------------------------------------------------------------
-  group('ServiceGenerator — HTTP verbs and additionalMethods', () {
+  group('ServiceGenerator — HTTP verbs', () {
     OperationItem makeOp(
       String method, {
-      List<String> additionalMethods = const [],
-      Map<String, List<SecurityRequirement>> additionalMethodSecurity =
-          const {},
+      List<SecurityRequirement> security = const [],
       List<ServerObject> servers = const [],
-      Map<String, List<ServerObject>> additionalMethodServers = const {},
     }) => OperationItem(
       path: '/resource',
       method: method,
@@ -293,72 +281,44 @@ void main() {
       tags: ['resource'],
       parameters: const [],
       responses: const {'200': _ok200},
-      security: const [],
-      additionalMethods: additionalMethods,
-      additionalMethodSecurity: additionalMethodSecurity,
+      security: security,
       servers: servers,
-      additionalMethodServers: additionalMethodServers,
     );
 
-    test('an additional method does not take the servers of the host verb', () {
-      final doc = _makeDoc(
-        operations: [
-          makeOp(
-            'get',
-            additionalMethods: ['QUERY'],
-            servers: const [ServerObject(url: 'https://get.example.com')],
-          ),
-        ],
-      );
-      final src = _source(doc, 'services/resource_api.dart');
-      expect(src, contains("'https://get.example.com/resource'"));
-      expect(src.split('get.example.com'), hasLength(2));
-    });
-
-    test('an additional method is sent to its resolved servers', () {
-      final doc = _makeDoc(
-        operations: [
-          makeOp(
-            'get',
-            additionalMethods: ['QUERY'],
-            servers: const [ServerObject(url: 'https://get.example.com')],
-            additionalMethodServers: const {
-              'QUERY': [ServerObject(url: 'https://query.example.com/')],
-            },
-          ),
-        ],
-      );
-      final src = _source(doc, 'services/resource_api.dart');
-      expect(src, contains("'https://query.example.com/resource'"));
-    });
-
-    test('an additional method carries its own security requirements', () {
-      final doc = _makeDoc(
-        operations: [
-          makeOp(
-            'get',
-            additionalMethods: ['QUERY'],
-            additionalMethodSecurity: const {
-              'QUERY': [
+    for (final method in ['query', 'copy']) {
+      test('method=$method is sent with its method, servers and security', () {
+        final doc = _makeDoc(
+          operations: [
+            makeOp(
+              'get',
+              servers: const [ServerObject(url: 'https://get.example.com')],
+            ),
+            makeOp(
+              method,
+              servers: const [ServerObject(url: 'https://own.example.com/')],
+              security: const [
                 SecurityRequirement({'bearer': []}),
               ],
-            },
+            ),
+          ],
+        );
+        final src = _source(
+          doc,
+          'services/resource_api.dart',
+        ).replaceAll(RegExp(r'\s+'), '');
+        expect(src, contains('_dio.request<'));
+        expect(src, contains("method:'${method.toUpperCase()}'"));
+        expect(src, contains("'https://own.example.com/resource'"));
+        expect(src.split('get.example.com'), hasLength(2));
+        expect(
+          src,
+          contains(
+            "extra:{'security':const<Map<String,List<String>>>["
+            "{'bearer':<String>[]}],...?extra}",
           ),
-        ],
-      );
-      final src = _source(
-        doc,
-        'services/resource_api.dart',
-      ).replaceAll(RegExp(r'\s+'), '');
-      expect(src, contains("method:'QUERY'"));
-      expect(
-        src,
-        contains(
-          "extra:{'security':const<Map<String,List<String>>>["
-          "{'bearer':<String>[]}],...?extra}",
-        ),
-      );
-    });
+        );
+      });
+    }
 
     test('method=get → source contains _dio.get<', () {
       final doc = _makeDoc(operations: [makeOp('get')]);
@@ -415,68 +375,6 @@ void main() {
       expect(src, contains('_dio.request<'));
       expect(src, contains("method: 'TRACE'"));
     });
-
-    test(
-      'additionalMethods: [QUERY] on GET op → source contains _dio.request< and method: QUERY',
-      () {
-        final warnings = <String>[];
-        final doc = _makeDoc(
-          operations: [
-            makeOp('get', additionalMethods: ['QUERY']),
-          ],
-        );
-        final src = _source(
-          doc,
-          'services/resource_api.dart',
-          warnings: warnings,
-        );
-        expect(src, contains('_dio.request<'));
-        expect(src, contains("method: 'QUERY'"));
-      },
-    );
-
-    test(
-      'two ops with same path both carrying additionalMethods: [QUERY] → stub appears exactly once',
-      () {
-        final warnings = <String>[];
-        final doc = _makeDoc(
-          operations: [
-            const OperationItem(
-              path: '/resource',
-              method: 'get',
-              operationId: 'getResource',
-              tags: ['resource'],
-              parameters: [],
-              responses: {'200': _ok200},
-              security: [],
-              additionalMethods: ['QUERY'],
-            ),
-            const OperationItem(
-              path: '/resource',
-              method: 'post',
-              operationId: 'postResource',
-              tags: ['resource'],
-              parameters: [],
-              responses: {'200': _ok200},
-              security: [],
-              additionalMethods: ['QUERY'],
-            ),
-          ],
-        );
-        final src = _source(
-          doc,
-          'services/resource_api.dart',
-          warnings: warnings,
-        );
-        // Count occurrences of "method: 'QUERY'" — should be exactly 1
-        final count = "method: 'QUERY'".allMatches(src).length;
-        expect(
-          count,
-          equals(1),
-          reason: 'QUERY stub should be deduplicated to exactly one occurrence',
-        );
-      },
-    );
   });
 
   // -------------------------------------------------------------------------
@@ -503,7 +401,6 @@ void main() {
               ],
               responses: {'200': _ok200},
               security: [],
-              additionalMethods: [],
             ),
           ],
         );
@@ -538,7 +435,6 @@ void main() {
               ],
               responses: {'200': _ok200},
               security: [],
-              additionalMethods: [],
             ),
           ],
         );
@@ -574,7 +470,6 @@ void main() {
               ],
               responses: {'200': _ok200},
               security: [],
-              additionalMethods: [],
             ),
           ],
         );
@@ -604,7 +499,6 @@ void main() {
             ],
             responses: {'200': _ok200},
             security: [],
-            additionalMethods: [],
           ),
         ],
       );
@@ -638,7 +532,6 @@ void main() {
             ],
             responses: {'200': _ok200},
             security: [],
-            additionalMethods: [],
           ),
         ],
       );
@@ -666,7 +559,6 @@ void main() {
             ],
             responses: {'200': _ok200},
             security: [],
-            additionalMethods: [],
           ),
         ],
       );
@@ -697,7 +589,6 @@ void main() {
             ],
             responses: {'200': _ok200},
             security: [],
-            additionalMethods: [],
           ),
         ],
       );
@@ -736,7 +627,6 @@ void main() {
               ],
               responses: {'200': _ok200},
               security: [],
-              additionalMethods: [],
             ),
           ],
         );
@@ -764,7 +654,6 @@ void main() {
             ],
             responses: {'200': _ok200},
             security: [],
-            additionalMethods: [],
           ),
         ],
       );
@@ -793,7 +682,6 @@ void main() {
             ],
             responses: {'200': _ok200},
             security: [],
-            additionalMethods: [],
           ),
         ],
       );
@@ -827,7 +715,6 @@ void main() {
               ],
               responses: {'200': _ok200},
               security: [],
-              additionalMethods: [],
             ),
           ],
         );
@@ -856,7 +743,6 @@ void main() {
               ],
               responses: {'200': _ok200},
               security: [],
-              additionalMethods: [],
             ),
           ],
         );
@@ -878,7 +764,6 @@ void main() {
               parameters: [],
               responses: {'200': _ok200},
               security: [],
-              additionalMethods: [],
             ),
           ],
         );
@@ -920,7 +805,6 @@ void main() {
               ),
               responses: {'200': _ok200},
               security: [],
-              additionalMethods: [],
             ),
           ],
         );
@@ -957,7 +841,6 @@ void main() {
               ),
               responses: {'200': _ok200},
               security: [],
-              additionalMethods: [],
             ),
           ],
         );
@@ -989,7 +872,6 @@ void main() {
             ],
             responses: {'204': ResponseObject(statusCode: '204', schema: null)},
             security: [],
-            additionalMethods: [],
           ),
         ],
       );
@@ -1015,7 +897,6 @@ void main() {
             ],
             responses: {'204': ResponseObject(statusCode: '204', schema: null)},
             security: [],
-            additionalMethods: [],
           ),
         ],
       );
@@ -1058,7 +939,6 @@ void main() {
                 ),
               },
               security: [],
-              additionalMethods: [],
             ),
           ],
         );
@@ -1097,7 +977,6 @@ void main() {
                 ),
               },
               security: [],
-              additionalMethods: [],
             ),
           ],
         );
@@ -1131,7 +1010,6 @@ void main() {
             parameters: [],
             responses: {'200': _ok200},
             security: [],
-            additionalMethods: [],
           ),
         ],
       );
@@ -1175,7 +1053,6 @@ void main() {
       parameters: const [],
       responses: const {'200': _ok200},
       security: const [],
-      additionalMethods: const [],
     );
 
     test(
@@ -1234,7 +1111,6 @@ void main() {
               ],
               responses: {'200': _ok200},
               security: [],
-              additionalMethods: [],
             ),
           ],
         );
@@ -1264,7 +1140,6 @@ void main() {
               ],
               responses: {'200': _ok200},
               security: [],
-              additionalMethods: [],
             ),
           ],
         );
@@ -1294,7 +1169,6 @@ void main() {
             ],
             responses: {'200': _ok200},
             security: [],
-            additionalMethods: [],
           ),
         ],
       );
@@ -1324,7 +1198,6 @@ void main() {
               parameters: [],
               responses: {'200': _ok200},
               security: [],
-              additionalMethods: [],
             ),
           ],
         );
@@ -1354,7 +1227,6 @@ void main() {
             parameters: [],
             responses: {'200': _ok200},
             security: [],
-            additionalMethods: [],
           ),
         ],
       );
@@ -1386,7 +1258,6 @@ void main() {
                 '400': ResponseObject(statusCode: '400'),
               },
               security: [],
-              additionalMethods: [],
             ),
           ],
         );
@@ -1410,7 +1281,6 @@ void main() {
               parameters: [],
               responses: {'200': _ok200},
               security: [],
-              additionalMethods: [],
             ),
           ],
         );
@@ -1435,7 +1305,6 @@ void main() {
             parameters: [],
             responses: {'200': _ok200},
             security: [],
-            additionalMethods: [],
           ),
         ],
       );
@@ -1458,7 +1327,6 @@ void main() {
             parameters: [],
             responses: {'200': _ok200},
             security: [],
-            additionalMethods: [],
           ),
         ],
       );
@@ -1485,7 +1353,6 @@ void main() {
               parameters: [],
               responses: {'400': ResponseObject(statusCode: '400')},
               security: [],
-              additionalMethods: [],
             ),
           ],
         );
@@ -1513,7 +1380,6 @@ void main() {
               parameters: [],
               responses: {'201': created},
               security: [],
-              additionalMethods: [],
             ),
             const OperationItem(
               path: '/widgets',
@@ -1523,7 +1389,6 @@ void main() {
               parameters: [],
               responses: {'201': created},
               security: [],
-              additionalMethods: [],
             ),
           ],
         );
@@ -1548,7 +1413,6 @@ void main() {
             parameters: [],
             responses: {'200': _ok200},
             security: [],
-            additionalMethods: [],
           ),
         ],
       );
@@ -1581,7 +1445,6 @@ void main() {
               ],
               responses: {'200': _ok200},
               security: [],
-              additionalMethods: [],
             ),
           ],
         );
@@ -1611,7 +1474,6 @@ void main() {
             ],
             responses: {'200': _ok200},
             security: [],
-            additionalMethods: [],
           ),
         ],
       );
@@ -1619,35 +1481,6 @@ void main() {
       expect(warnings, isNotEmpty);
       expect(warnings.any((w) => w.contains('cookie')), isTrue);
     });
-  });
-
-  // -------------------------------------------------------------------------
-  // additionalMethod warnings (OpenAPI 3.2 non-standard verbs)
-  // -------------------------------------------------------------------------
-  group('ServiceGenerator — additionalMethod warnings', () {
-    test(
-      'op with additionalMethods: [QUERY] → onWarning called containing QUERY',
-      () {
-        final warnings = <String>[];
-        final doc = _makeDoc(
-          operations: [
-            const OperationItem(
-              path: '/items',
-              method: 'get',
-              operationId: 'listItems',
-              tags: ['item'],
-              parameters: [],
-              responses: {'200': _ok200},
-              security: [],
-              additionalMethods: ['QUERY'],
-            ),
-          ],
-        );
-        _source(doc, 'services/item_api.dart', warnings: warnings);
-        expect(warnings, isNotEmpty);
-        expect(warnings.any((w) => w.contains('QUERY')), isTrue);
-      },
-    );
   });
 
   // -------------------------------------------------------------------------
@@ -1670,7 +1503,6 @@ void main() {
               '200': ResponseObject(statusCode: '200', schema: response),
             },
             security: const [],
-            additionalMethods: const [],
           ),
         ],
       ),
@@ -1844,7 +1676,6 @@ void main() {
             ),
             responses: const {'204': ResponseObject(statusCode: '204')},
             security: const [],
-            additionalMethods: const [],
           ),
         ],
       ),
@@ -1984,7 +1815,6 @@ void main() {
                 '200': ResponseObject(statusCode: '200', schema: inlineSchema),
               },
               security: const [],
-              additionalMethods: const [],
             ),
           ],
         );
@@ -2024,7 +1854,6 @@ void main() {
                 '200': ResponseObject(statusCode: '200', schema: inlineSchema),
               },
               security: const [],
-              additionalMethods: const [],
             ),
           ],
         );
@@ -2064,7 +1893,6 @@ void main() {
               parameters: [],
               responses: {'200': _ok200},
               security: [],
-              additionalMethods: [],
             ),
             const OperationItem(
               path: '/resources',
@@ -2074,7 +1902,6 @@ void main() {
               parameters: [],
               responses: {'200': _ok200},
               security: [],
-              additionalMethods: [],
             ),
           ],
         );
@@ -2127,7 +1954,6 @@ void main() {
                 ),
               },
               security: [],
-              additionalMethods: [],
             ),
             const OperationItem(
               path: '/alpha',
@@ -2146,7 +1972,6 @@ void main() {
                 ),
               },
               security: [],
-              additionalMethods: [],
             ),
           ],
         );
@@ -2194,7 +2019,6 @@ void main() {
                 '201': ResponseObject(statusCode: '201', schema: null),
               },
               security: [],
-              additionalMethods: [],
             ),
           ],
         );
@@ -2232,7 +2056,6 @@ void main() {
             ],
             responses: {'200': _ok200},
             security: [],
-            additionalMethods: [],
           ),
         ],
       );
@@ -2261,7 +2084,6 @@ void main() {
               ],
               responses: {'200': _ok200},
               security: [],
-              additionalMethods: [],
             ),
           ],
         );
@@ -2290,7 +2112,6 @@ void main() {
             ],
             responses: {'200': _ok200},
             security: [],
-            additionalMethods: [],
           ),
         ],
       );
@@ -2322,7 +2143,6 @@ void main() {
             ],
             responses: {'200': _ok200},
             security: [],
-            additionalMethods: [],
           ),
         ],
       );
@@ -2368,7 +2188,6 @@ void main() {
               ],
               responses: {'200': _ok200},
               security: [],
-              additionalMethods: [],
             ),
           ],
         );
@@ -2412,7 +2231,6 @@ void main() {
             ],
             responses: {'200': _ok200},
             security: [],
-            additionalMethods: [],
           ),
         ],
       );
@@ -2459,7 +2277,6 @@ void main() {
             ),
           },
           security: [],
-          additionalMethods: [],
         ),
       ],
     );
@@ -2499,7 +2316,6 @@ void main() {
             '200': ResponseObject(statusCode: '200', schema: payload),
           },
           security: [],
-          additionalMethods: [],
         ),
       ],
     );
@@ -2531,7 +2347,6 @@ void main() {
               parameters: [parameter],
               responses: const {'200': _ok200},
               security: const [],
-              additionalMethods: const [],
             ),
           ],
         ),

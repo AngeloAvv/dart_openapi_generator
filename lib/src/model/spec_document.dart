@@ -80,8 +80,8 @@ final class ServerVariable {
 ///
 /// [path] is the raw path template (e.g., `/users/{id}`).
 /// [method] is the lowercase HTTP method (`get`, `post`, `put`, `patch`,
-///   `delete`, `head`, `options`, `trace`) or any string from
-///   `additionalOperations` (OpenAPI 3.2,).
+///   `delete`, `head`, `options`, `trace`), or, in OpenAPI 3.2, `query` or a
+///   lowercased key of `additionalOperations`.
 /// [operationId] is the value of `operationId`; null when not specified.
 /// [tags] is the list of tag strings on this operation.
 /// [parameters] is the resolved parameter list (path + query + header + cookie).
@@ -93,14 +93,6 @@ final class ServerVariable {
 ///   with no schemes (`{}`) makes the security optional.
 /// [servers] is the `servers` that apply to this operation alone: its own,
 ///   else its path item's; empty when the top-level servers apply.
-/// [additionalMethods] captures 3.2 `additionalOperations` extra verb strings for
-///   this path item (stored as-is; empty for 3.0/3.1 specs).
-/// [additionalMethodSecurity] maps each of [additionalMethods] to the effective
-///   security of that operation (its own `security`, else the document's).
-/// [additionalMethodServers] maps each of [additionalMethods] to the `servers`
-///   that apply to that operation alone: its own, else its path item's; empty
-///   when the top-level servers apply. Independent of [servers], which belong
-///   to the standard verb.
 @immutable
 final class OperationItem {
   final String path;
@@ -113,10 +105,7 @@ final class OperationItem {
   final RequestBodyObject? requestBody;
   final Map<String, ResponseObject> responses;
   final List<SecurityRequirement> security;
-  final List<String> additionalMethods;
-  final Map<String, List<SecurityRequirement>> additionalMethodSecurity;
   final List<ServerObject> servers;
-  final Map<String, List<ServerObject>> additionalMethodServers;
 
   /// The unique base name of the operation's methods and inline schemas
   /// (`<base>Request`, `<base>Response`); null until the parser allocates it.
@@ -141,10 +130,7 @@ final class OperationItem {
     this.requestBody,
     required this.responses,
     required this.security,
-    required this.additionalMethods,
-    this.additionalMethodSecurity = const {},
     this.servers = const [],
-    this.additionalMethodServers = const {},
     String? baseName,
   }) : _baseName = baseName;
 
@@ -161,10 +147,7 @@ final class OperationItem {
         requestBody: requestBody,
         responses: responses,
         security: security,
-        additionalMethods: additionalMethods,
-        additionalMethodSecurity: additionalMethodSecurity,
         servers: servers,
-        additionalMethodServers: additionalMethodServers,
         baseName: _baseName,
       );
 

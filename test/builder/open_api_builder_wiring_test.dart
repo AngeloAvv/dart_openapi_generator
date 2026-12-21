@@ -44,7 +44,6 @@ SpecDocument _makeDocWithOp(String tag) => SpecDocument(
       parameters: const [],
       responses: const {},
       security: const [],
-      additionalMethods: const [],
     ),
   ],
   securitySchemes: const {},

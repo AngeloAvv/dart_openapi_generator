@@ -32,7 +32,7 @@ final class ServiceGenerator {
 
   /// Optional warning sink for cookie-param skips, no-2xx operations,
   /// non-200 2xx fallbacks, untyped request bodies and responses, form
-  /// encodings that cannot be honoured, and 3.2 additionalMethod stubs.
+  /// encodings that cannot be honoured.
   /// Callers should route this to `log.warning` in the builder context.
   final void Function(String)? onWarning;
 
@@ -156,10 +156,8 @@ final class ServiceGenerator {
     // Sort ops alphabetically by derived method name
     final methodNames = _allocateMethodNames(methodOps);
     final sortedOps =
-        methodOps.toList()..sort(
-          (a, b) =>
-              methodNames.operations[a]!.compareTo(methodNames.operations[b]!),
-        );
+        methodOps.toList()
+          ..sort((a, b) => methodNames[a]!.compareTo(methodNames[b]!));
 
     final library = Library((lib) {
       for (final imp in dartImports.toList()..sort()) {
@@ -208,23 +206,13 @@ final class ServiceGenerator {
             c.methods.add(
               _buildMethod(
                 op,
-                methodNames.operations[op]!,
+                methodNames[op]!,
                 bodyPlans[op]!,
                 non200Primary,
                 untypedPrimary,
               ),
             );
           }
-
-          // Emit additionalMethod stubs after all standard methods
-          c.methods.addAll(
-            _buildAdditionalMethods(
-              sortedOps
-                  .where((op) => op.requestBody?.suffix.isEmpty ?? true)
-                  .toList(),
-              methodNames.additional,
-            ),
-          );
         }),
       );
     });
@@ -644,108 +632,6 @@ final class ServiceGenerator {
         body: body,
       );
     });
-  }
-
-  // ---------------------------------------------------------------------------
-  // Additional method stubs (3.2)
-  // ---------------------------------------------------------------------------
-
-  List<Method> _buildAdditionalMethods(
-    List<OperationItem> ops,
-    Map<String, String> methodNames,
-  ) {
-    final methods = <Method>[];
-    final emitted = <String>{};
-
-    for (final op in ops) {
-      for (final verb in op.additionalMethods) {
-        final key = '${op.path}::$verb';
-        if (!emitted.add(key)) continue;
-
-        onWarning?.call(
-          'Generated 3.2 non-standard verb stub: "$verb ${op.path}"',
-        );
-
-        final methodName = methodNames[key]!;
-        final pathExpr = _requestPath(
-          op,
-          op.parameters.where((p) => p.location == 'path').toList(),
-          _parameterNames(op),
-          servers: op.additionalMethodServers[verb] ?? const [],
-        );
-
-        methods.add(
-          Method((m) {
-            m.docs.add(
-              '/// ${verb.toUpperCase()} ${op.path} (OpenAPI 3.2 additional operation)',
-            );
-            m.docs.add('///');
-            m.docs.add(
-              '/// Throws [${dioRef('DioException')}] on non-2xx response.',
-            );
-            m.name = methodName;
-            m.returns = refer('Future<void>');
-            m.modifier = MethodModifier.async;
-            m.optionalParameters.addAll([
-              Parameter((p) {
-                p.name = 'cancelToken';
-                p.type = refer('${dioRef('CancelToken')}?');
-                p.named = true;
-              }),
-              Parameter((p) {
-                p.name = 'headers';
-                p.type = refer('Map<String, dynamic>?');
-                p.named = true;
-              }),
-              Parameter((p) {
-                p.name = 'extra';
-                p.type = refer('Map<String, dynamic>?');
-                p.named = true;
-              }),
-              Parameter((p) {
-                p.name = 'validateStatus';
-                p.type = refer('${dioRef('ValidateStatus')}?');
-                p.named = true;
-              }),
-              Parameter((p) {
-                p.name = 'onSendProgress';
-                p.type = refer('${dioRef('ProgressCallback')}?');
-                p.named = true;
-              }),
-              Parameter((p) {
-                p.name = 'onReceiveProgress';
-                p.type = refer('${dioRef('ProgressCallback')}?');
-                p.named = true;
-              }),
-            ]);
-            m.body = Block.of([
-              refer('_dio')
-                  .property('request')
-                  .call(
-                    [CodeExpression(Code(pathExpr))],
-                    {
-                      'options': refer(dioRef('Options')).call([], {
-                        'method': literalString(verb.toUpperCase()),
-                        'headers': refer('headers'),
-                        'extra': _buildExtraExpr(
-                          op.additionalMethodSecurity[verb] ?? const [],
-                        ),
-                        'validateStatus': refer('validateStatus'),
-                      }),
-                      'cancelToken': refer('cancelToken'),
-                      'onReceiveProgress': refer('onReceiveProgress'),
-                    },
-                    [refer('void')],
-                  )
-                  .awaited
-                  .statement,
-            ]);
-          }),
-        );
-      }
-    }
-
-    return methods;
   }
 
   // ---------------------------------------------------------------------------
@@ -2830,16 +2716,6 @@ final class ServiceGenerator {
   /// default converter) even when models use the `timestamp` converter.
   String _dateTimeToWire(String dartName) => '$dartName.toIso8601String()';
 
-  String _pathToMethodSuffix(String path) {
-    return path
-        .split('/')
-        .where((s) => s.isNotEmpty)
-        .map((s) => s.replaceAll(RegExp(r'[{}]'), ''))
-        .where((s) => s.isNotEmpty)
-        .map(toPascalCase)
-        .join();
-  }
-
   List<ParameterObject> _extractPathParamOrder(
     String path,
     List<ParameterObject> pathParams,
@@ -2938,50 +2814,26 @@ final class ServiceGenerator {
       ..addAll({for (var i = 0; i < params.length; i++) params[i]: names[i]});
   }
 
-  /// The Dart method name of each operation of one service, and of each
-  /// additional-method stub (keyed `path::verb`): unique within the service.
+  /// The Dart method name of each operation of one service: unique within the
+  /// service.
   ///
   /// Two operations whose ids convert to the same name keep both: the later
   /// one gets a numeric suffix.
-  ({Map<OperationItem, String> operations, Map<String, String> additional})
-  _allocateMethodNames(List<OperationItem> ops) {
-    final bases = <String>[];
-    final keys = <Object>[];
-    // The operations come first, then the additional-method stubs, and the
-    // methods of the further media types last: those are numbered around the
-    // names the spec's own operations have.
-    for (final variants in [false, true]) {
-      for (final op in ops) {
-        if ((op.requestBody?.suffix.isNotEmpty ?? false) != variants) continue;
-        bases.add(
-          toMemberIdentifier(
-            '${_methodBaseName(op)}${op.requestBody?.suffix ?? ''}',
-          ),
-        );
-        keys.add(op);
-      }
-      if (variants) break;
-      final seen = <String>{};
-      for (final op in ops) {
-        for (final verb in op.additionalMethods) {
-          final key = '${op.path}::$verb';
-          if (!seen.add(key)) continue;
-          bases.add(toMemberIdentifier('$verb${_pathToMethodSuffix(op.path)}'));
-          keys.add(key);
-        }
-      }
-    }
-    final names = allocateUniqueNames(bases, reserved: _reservedFunctionNames);
-    return (
-      operations: {
-        for (var i = 0; i < keys.length; i++)
-          if (keys[i] is OperationItem) keys[i] as OperationItem: names[i],
-      },
-      additional: {
-        for (var i = 0; i < keys.length; i++)
-          if (keys[i] is String) keys[i] as String: names[i],
-      },
-    );
+  Map<OperationItem, String> _allocateMethodNames(List<OperationItem> ops) {
+    // The methods of the further media types come last: they are numbered
+    // around the names the spec's own operations have.
+    final ordered = [
+      for (final variants in [false, true])
+        for (final op in ops)
+          if ((op.requestBody?.suffix.isNotEmpty ?? false) == variants) op,
+    ];
+    final names = allocateUniqueNames([
+      for (final op in ordered)
+        toMemberIdentifier(
+          '${_methodBaseName(op)}${op.requestBody?.suffix ?? ''}',
+        ),
+    ], reserved: _reservedFunctionNames);
+    return {for (var i = 0; i < ordered.length; i++) ordered[i]: names[i]};
   }
 
   /// Reports every `operationId` used by more than one operation, once per id.

@@ -66,7 +66,6 @@ SpecDocument _uploadDoc(
       requestBody: requestBody,
       responses: {if (response != null) response.statusCode: response},
       security: const [],
-      additionalMethods: const [],
     ),
   ],
   securitySchemes: const {},

@@ -360,7 +360,6 @@ final class OperationParser {
       requestBody: requestBody,
       responses: responses,
       security: security,
-      additionalMethods: const [],
       servers: opServers.isNotEmpty ? opServers : pathServers,
       baseName: baseName,
     );
