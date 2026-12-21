@@ -2,6 +2,7 @@
 // generated code and run in its own isolate: it calls the generated client
 // through a Dio whose adapter records every request.
 import 'dart:convert';
+import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
 
@@ -53,6 +54,21 @@ Future<void> main(List<String> args, SendPort port) async {
   await api.searchJson(qs: Filter(a: 'x y'));
   await api.searchText(qs: 'a b&c');
   await api.search();
+
+  // Through the default adapter and a raw socket, to read the method as it
+  // arrives.
+  final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+  server.listen((socket) async {
+    final request =
+        await socket.cast<List<int>>().transform(latin1.decoder).first;
+    adapter.requests.add(request.split('\r\n').first);
+    socket.write('HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n');
+    await socket.close();
+  });
+  final wire = Dio(BaseOptions(baseUrl: 'http://127.0.0.1:${server.port}'));
+  await ApiClient(dio: wire).default_.propfindDocs();
+  wire.close();
+  await server.close();
 
   port.send(adapter.requests);
 }

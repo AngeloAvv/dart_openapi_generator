@@ -441,7 +441,7 @@ Every generated multipart method states this in its dartdoc.
 | Inline response schemas | Supported — named `<OperationId>Response` |
 | Primary response selection | `200` → `201` → lowest 2xx code (`2XX` included) → `default` (not on `HEAD`) |
 | Operations with no 2xx or `default` response | Return type is `Future<void>`; a warning is logged |
-| OpenAPI 3.2 `query` and `additionalOperations` | Supported — full methods with parameters, request body and typed response; Dio upper-cases the method |
+| OpenAPI 3.2 `query` and `additionalOperations` | Supported — full methods with parameters, request body and typed response; a mixed-case method is sent in upper case (Dio and `dart:io` upper-case it) |
 
 ### Security Schemes
 

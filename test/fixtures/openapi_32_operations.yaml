@@ -11,6 +11,8 @@ paths:
       COPY:
         operationId: copyDoc
         responses: {'204': {description: ok}}
+      PropFind:
+        responses: {'204': {description: ok}}
   /search:
     get:
       operationId: search

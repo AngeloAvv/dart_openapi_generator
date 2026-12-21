@@ -29,6 +29,11 @@ void main() {
     expect(requests[3], 'COPY /docs ');
   });
 
+  // A known limitation: `dart:io` upper-cases the method of every request.
+  test('a mixed-case method reaches the server in upper case', () {
+    expect(requests.last, 'PROPFIND /docs HTTP/1.1');
+  });
+
   test('a form querystring repeats arrays and sends objects as JSON', () {
     expect(
       requests[4],
