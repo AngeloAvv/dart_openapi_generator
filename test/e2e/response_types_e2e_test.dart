@@ -38,6 +38,7 @@ void main() {
   test('recursive array refs inside maps stay raw lists', () {
     expect(decoded['readTree'], '[{a: [{b: []}]}]');
     expect(decoded['readTreeMap'], '{k: [{a: [{}]}]}');
+    expect(decoded['readNullableTree'], '[{a: null}]');
   });
 
   test('a nullable intermediate allOf keeps the response nullable', () {

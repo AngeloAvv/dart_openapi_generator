@@ -1067,20 +1067,11 @@ final class SchemaParser {
       final target = aliasTarget(schema);
       if (target is! ArraySchema || target.name != null) return schema;
       final named = nameResponseItems(target, owner);
-      // Every wrapper dropped here may be the one that accepts `null`.
-      var nullable = named.isNullable;
-      for (
-        SchemaObject wrapper = schema;
-        wrapper is AllOfSchema;
-        wrapper = wrapper.schemas.single
-      ) {
-        nullable = nullable || wrapper.isNullable;
-      }
       return identical(named, target)
           ? schema
           : ArraySchema(
             description: schema.description,
-            isNullable: nullable,
+            isNullable: isNullableThroughAliases(schema) || named.isNullable,
             items: (named as ArraySchema).items,
           );
     }

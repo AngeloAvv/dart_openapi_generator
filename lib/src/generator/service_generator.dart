@@ -1828,7 +1828,7 @@ final class ServiceGenerator {
       final item = _responseItem(array.items, 'e', 0);
       return _ReturnType.list(
         item.type,
-        isNullable: _isNullableThroughAliases(schema),
+        isNullable: isNullableThroughAliases(schema),
         itemDecoder: item.decoder,
       );
     }
@@ -1836,7 +1836,7 @@ final class ServiceGenerator {
       final map = _responseItem(schema, 'data', 0, guardNull: false);
       return _ReturnType.single(
         map.type,
-        isNullable: _isNullableThroughAliases(schema),
+        isNullable: isNullableThroughAliases(schema),
         decoder: map.decoder,
       );
     }
@@ -1850,7 +1850,7 @@ final class ServiceGenerator {
       );
       return _ReturnType.single(
         cls ?? wire.type,
-        isNullable: _isNullableThroughAliases(schema),
+        isNullable: isNullableThroughAliases(schema),
         decoder: cls == null ? wire.decoder : '$cls.fromJson(${wire.decoder})',
         isJsonValue: true,
       );
@@ -1861,7 +1861,7 @@ final class ServiceGenerator {
     if (scalar != null) {
       return _ReturnType.single(
         _paramBaseType(scalar),
-        isNullable: _isNullableThroughAliases(schema),
+        isNullable: isNullableThroughAliases(schema),
         scalar: scalar,
       );
     }
@@ -2094,7 +2094,7 @@ final class ServiceGenerator {
     final target = declared == null ? null : aliasTarget(declared);
     final schema =
         kind == MediaTypeKind.json && target is ArraySchema ? target : declared;
-    final nullable = declared != null && _isNullableThroughAliases(declared);
+    final nullable = declared != null && isNullableThroughAliases(declared);
 
     // A null-only schema (`enum: [null]`, `type: 'null'`) has no model, so
     // the method takes no body. A JSON body is sent as the literal `null`; a
@@ -2608,19 +2608,11 @@ final class ServiceGenerator {
     };
   }
 
-  bool _isNullableThroughAliases(SchemaObject schema) {
-    if (schema.isNullable) return true;
-    return switch (schema) {
-      AllOfSchema(schemas: [final member]) => _isNullableThroughAliases(member),
-      _ => false,
-    };
-  }
-
   /// Whether an array item admits `null`, directly or through the anonymous
   /// `allOf` wrapper of OpenAPI 3.0.
   bool _isNullableItem(SchemaObject items) =>
       isUntypedSchema(items) ||
-      _isNullableThroughAliases(items) ||
+      isNullableThroughAliases(items) ||
       _effectiveSchema(items).isNullable;
 
   /// Returns true when a query/header param needs `.toJson()` to serialize correctly.

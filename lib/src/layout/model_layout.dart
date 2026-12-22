@@ -185,7 +185,7 @@ final class ModelLayout {
       {
         for (final entry in document.schemas.entries)
           if (isArrayComponent(entry.value, document.schemas))
-            entry.key: entry.value.isNullable,
+            entry.key: isNullableThroughAliases(entry.value),
       },
     );
   }

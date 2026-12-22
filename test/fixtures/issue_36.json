@@ -717,6 +717,26 @@
           }
         }
       }
+    },
+    "/nullable-tree": {
+      "get": {
+        "operationId": "readNullableTree",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NullableTree"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -787,6 +807,20 @@
             "$ref": "#/components/schemas/Tree"
           }
         }
+      },
+      "NullableTree": {
+        "allOf": [
+          {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "type": "object",
+              "additionalProperties": {
+                "$ref": "#/components/schemas/NullableTree"
+              }
+            }
+          }
+        ]
       }
     }
   }

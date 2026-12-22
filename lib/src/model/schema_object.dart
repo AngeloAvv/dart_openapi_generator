@@ -359,3 +359,12 @@ bool isArrayComponent(SchemaObject schema, Map<String, SchemaObject> schemas) {
   }
   return target is ArraySchema;
 }
+
+/// Whether [schema] accepts `null`, itself or through the one-member `allOf`
+/// wrappers it is an alias with.
+bool isNullableThroughAliases(SchemaObject schema) =>
+    schema.isNullable ||
+    switch (schema) {
+      AllOfSchema(schemas: [final member]) => isNullableThroughAliases(member),
+      _ => false,
+    };

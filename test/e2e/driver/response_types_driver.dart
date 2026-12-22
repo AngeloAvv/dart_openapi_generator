@@ -102,6 +102,7 @@ Future<void> main(List<String> args, SendPort port) async {
 
   await call('readTree', '[{"a":[{"b":[]}]}]', api.readTree);
   await call('readTreeMap', '{"k":[{"a":[{}]}]}', api.readTreeMap);
+  await call('readNullableTree', '[{"a":null}]', api.readNullableTree);
   await call('listNullableRows', 'null', api.listNullableRows);
   adapter.status = 202;
   adapter.body = '[{"name":"x"}]';

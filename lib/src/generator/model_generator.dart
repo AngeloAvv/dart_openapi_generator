@@ -92,7 +92,7 @@ final class ModelGenerator {
     };
     _nullableComponents = {
       for (final entry in document.schemas.entries)
-        if (entry.value.isNullable) entry.key,
+        if (isNullableThroughAliases(entry.value)) entry.key,
     };
     _inlineMapValueModels = _collectInlineMapValueModels(document.schemas);
     final multipartBodies = multipartBodySchemaNames(document);
