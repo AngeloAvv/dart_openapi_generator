@@ -260,7 +260,7 @@ final class SchemaParser {
   bool _hasStructure(Map<String, dynamic> raw) =>
       raw.keys.any(_structuralKeywords.contains);
 
-  AllOfSchema _parseAllOf(
+  SchemaObject _parseAllOf(
     Map<String, dynamic> raw,
     String pointer,
     String? name,
@@ -364,6 +364,20 @@ final class SchemaParser {
         final hoisted = _hoistedByKey.remove(key)!;
         _hoisted.remove(hoisted.name);
         _takenClassNames.remove(toPascalCase(hoisted.name!));
+      }
+    }
+    // A component that only wraps an inline enum is that enum: an object class
+    // would have no fields to hold the wire value.
+    if (name != null && schemas.length == 1) {
+      if (schemas.single case final EnumSchema member
+          when member.name == null) {
+        return EnumSchema(
+          name: name,
+          description: _descriptionOf(raw, name),
+          isNullable: allOfNullable || member.isNullable,
+          enumType: member.enumType,
+          values: member.values,
+        );
       }
     }
     // OpenAPI 3.0 nullable $ref wrapper: { type: object, allOf: [{$ref}], nullable: true }

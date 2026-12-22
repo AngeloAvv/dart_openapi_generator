@@ -438,6 +438,138 @@
           }
         }
       }
+    },
+    "/alias": {
+      "get": {
+        "operationId": "readAlias",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Alias"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/alias-list": {
+      "get": {
+        "operationId": "listAlias",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Alias"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/values": {
+      "get": {
+        "operationId": "listValues",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Values"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/aliases": {
+      "get": {
+        "operationId": "listAliases",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Aliases"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/counts": {
+      "get": {
+        "operationId": "readCounts",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/amounts": {
+      "get": {
+        "operationId": "readAmounts",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "number"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -480,6 +612,25 @@
             ]
           }
         ]
+      },
+      "Alias": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Color"
+          }
+        ]
+      },
+      "Values": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/Wrapped"
+        }
+      },
+      "Aliases": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/Alias"
+        }
       }
     }
   }

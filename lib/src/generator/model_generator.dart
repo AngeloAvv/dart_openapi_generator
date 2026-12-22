@@ -168,7 +168,7 @@ final class ModelGenerator {
             lib.body.add(_deepHashMethod());
           }
           if (_needsMapFromJson) lib.body.add(_mapFromJsonMethod());
-          if (_needsIntFromJson) lib.body.add(_intFromJsonMethod());
+          if (_needsIntFromJson) lib.body.add(intFromJsonMethod());
           if (_needsDecimalToJson) lib.body.add(_decimalToJsonMethod());
           lib.body.addAll(body);
         }),
@@ -2898,25 +2898,6 @@ Method _mapFromJsonMethod() => Method((m) {
   m.lambda = true;
   m.body = const Code(
     '(json as Map).map((k, v) => MapEntry(k as String, decode(v)))',
-  );
-});
-
-/// Decodes a JSON integer, also when written with a zero fraction (`1.0`), as
-/// JSON Schema allows. 2^63 is the first double an `int` cannot hold.
-Method _intFromJsonMethod() => Method((m) {
-  m.name = '_intFromJson';
-  m.returns = refer('int');
-  m.requiredParameters.add(
-    Parameter((p) {
-      p.name = 'json';
-      p.type = refer('Object?');
-    }),
-  );
-  m.lambda = true;
-  m.body = const Code(
-    'json is double && json == json.truncateToDouble() && '
-    'json >= -9223372036854775808.0 && json < 9223372036854775808.0 '
-    '? json.toInt() : json as int',
   );
 });
 

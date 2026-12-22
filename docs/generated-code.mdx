@@ -299,6 +299,8 @@ The values keep what the JSON carries:
 - the models reached from a map value get an `additionalProperties` field with the undeclared
   keys, written back by `toJson`, unless the schema sets `additionalProperties: false`
 
+The first two rules also apply to the values of a map that is a response body.
+
 This is about map values and undeclared keys. The declared properties of those models, and the
 branches of a union, have the types they have everywhere else.
 

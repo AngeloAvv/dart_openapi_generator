@@ -70,5 +70,22 @@ Future<void> main(List<String> args, SendPort port) async {
   await call('readWrapped', '"a"', api.readWrapped);
   await call('listWrapped', '["b"]', api.listWrapped);
 
+  await call('readAlias', '"red"', api.readAlias);
+  await call('listAlias', '["green"]', api.listAlias);
+  Future<Object?> values() async {
+    final Values result = await api.listValues();
+    return result;
+  }
+
+  Future<Object?> aliases() async {
+    final Aliases result = await api.listAliases();
+    return result;
+  }
+
+  await call('listValues', '["a"]', values);
+  await call('listAliases', '["red"]', aliases);
+  await call('readCounts', '{"a":{"b":1.0}}', api.readCounts);
+  await call('readAmounts', '{"a":9007199254740993}', api.readAmounts);
+
   port.send(decoded);
 }

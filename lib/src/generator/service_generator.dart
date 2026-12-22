@@ -157,74 +157,77 @@ final class ServiceGenerator {
               methodNames.operations[a]!.compareTo(methodNames.operations[b]!),
         );
 
-    return emitLibrary(
-      Library((lib) {
-        for (final imp in dartImports.toList()..sort()) {
-          lib.directives.add(Directive.import(imp));
+    final library = Library((lib) {
+      for (final imp in dartImports.toList()..sort()) {
+        lib.directives.add(Directive.import(imp));
+      }
+      final packageImports =
+          {
+              kDioImport,
+              ...imports.where((i) => i.startsWith('package:')),
+            }.toList()
+            ..sort();
+      for (final imp in [
+        ...packageImports,
+        ...imports.where((i) => !i.startsWith('package:')),
+      ]) {
+        if (imp == kDioImport) {
+          lib.directives.add(dioImportDirective());
+          continue;
         }
-        final packageImports =
-            {
-                kDioImport,
-                ...imports.where((i) => i.startsWith('package:')),
-              }.toList()
-              ..sort();
-        for (final imp in [
-          ...packageImports,
-          ...imports.where((i) => !i.startsWith('package:')),
-        ]) {
-          if (imp == kDioImport) {
-            lib.directives.add(dioImportDirective());
-            continue;
-          }
-          lib.directives.add(Directive.import(imp));
-        }
+        lib.directives.add(Directive.import(imp));
+      }
 
-        lib.body.add(
-          Class((c) {
-            c.name = className;
-            c.fields.add(
-              Field((f) {
-                f.name = '_dio';
-                f.type = refer(dioRef('Dio'));
-                f.modifier = FieldModifier.final$;
-              }),
-            );
-            c.constructors.add(
-              Constructor((ctor) {
-                ctor.constant = true;
-                ctor.requiredParameters.add(
-                  Parameter((p) {
-                    p.name = '_dio';
-                    p.toThis = true;
-                  }),
-                );
-              }),
-            );
-
-            for (final op in sortedOps) {
-              c.methods.add(
-                _buildMethod(
-                  op,
-                  methodNames.operations[op]!,
-                  bodyPlans[op]!,
-                  non200Primary,
-                  untypedPrimary,
-                ),
+      lib.body.add(
+        Class((c) {
+          c.name = className;
+          c.fields.add(
+            Field((f) {
+              f.name = '_dio';
+              f.type = refer(dioRef('Dio'));
+              f.modifier = FieldModifier.final$;
+            }),
+          );
+          c.constructors.add(
+            Constructor((ctor) {
+              ctor.constant = true;
+              ctor.requiredParameters.add(
+                Parameter((p) {
+                  p.name = '_dio';
+                  p.toThis = true;
+                }),
               );
-            }
+            }),
+          );
 
-            // Emit additionalMethod stubs after all standard methods
-            c.methods.addAll(
-              _buildAdditionalMethods(
-                sortedOps
-                    .where((op) => op.requestBody?.suffix.isEmpty ?? true)
-                    .toList(),
-                methodNames.additional,
+          for (final op in sortedOps) {
+            c.methods.add(
+              _buildMethod(
+                op,
+                methodNames.operations[op]!,
+                bodyPlans[op]!,
+                non200Primary,
+                untypedPrimary,
               ),
             );
-          }),
-        );
-      }),
+          }
+
+          // Emit additionalMethod stubs after all standard methods
+          c.methods.addAll(
+            _buildAdditionalMethods(
+              sortedOps
+                  .where((op) => op.requestBody?.suffix.isEmpty ?? true)
+                  .toList(),
+              methodNames.additional,
+            ),
+          );
+        }),
+      );
+    });
+    final source = emitLibrary(library);
+    if (!source.contains('_intFromJson(')) return source;
+    return emitLibrary(
+      library.rebuild((lib) => lib.body.add(intFromJsonMethod())),
     );
   }
 
@@ -1882,6 +1885,7 @@ final class ServiceGenerator {
     String value,
     int depth, {
     bool guardNull = true,
+    bool inMap = false,
   }) {
     final target = aliasTarget(schema);
     if (isUntypedSchema(schema)) return (type: 'Object?', decoder: value);
@@ -1890,24 +1894,50 @@ final class ServiceGenerator {
     final String decoder;
     if (target is ArraySchema) {
       final variable = 'e$depth';
-      final child = _responseItem(target.items, variable, depth + 1);
+      final child = _responseItem(
+        target.items,
+        variable,
+        depth + 1,
+        inMap: inMap,
+      );
       type = 'List<${child.type}>';
       decoder =
           '($value as List<dynamic>).map(($variable) => ${child.decoder}).toList()';
     } else if (_responseMap(schema) case final valueSchema?) {
       final variable = 'v$depth';
-      final child = _responseItem(valueSchema, variable, depth + 1);
+      final child = _responseItem(
+        valueSchema,
+        variable,
+        depth + 1,
+        inMap: true,
+      );
       type = 'Map<String, ${child.type}>';
       decoder =
           'Map<String, dynamic>.from($value as Map)'
           '.map<String, ${child.type}>((k, $variable) => MapEntry(k, ${child.decoder}))';
     } else if (_jsonScalarOf(schema) case final scalar?) {
-      type = _paramBaseType(scalar);
-      decoder = _scalarFromJson(scalar, value);
+      // Map values follow the rules of the models' inline maps.
+      final strong =
+          _scalars.fromJson(scalar.primitiveType, scalar.format, value) != null;
+      if (inMap && !strong && scalar.primitiveType == 'integer') {
+        type = 'int';
+        decoder = '_intFromJson($value)';
+      } else if (inMap && !strong && _isUnformattedNumber(scalar)) {
+        type = 'num';
+        decoder = '$value as num';
+      } else {
+        type = _paramBaseType(scalar);
+        decoder = _scalarFromJson(scalar, value);
+      }
     } else if (target is EnumSchema) {
       // An enum decodes from its wire value; one with no class is that value.
-      final wire = _enumFromWire(target, value);
+      var wire = _enumFromWire(target, value);
       final cls = _enumClassOf(schema, target);
+      if (inMap && target.enumType == 'integer') {
+        wire = (type: 'int', decoder: '_intFromJson($value)');
+      } else if (inMap && cls == null && target.enumType == 'number') {
+        wire = (type: 'num', decoder: '$value as num');
+      }
       type = cls ?? wire.type;
       decoder = cls == null ? wire.decoder : '$cls.fromJson(${wire.decoder})';
     } else if (target is OneOfSchema && _classOf(schema) == null) {
@@ -1927,6 +1957,11 @@ final class ServiceGenerator {
         ? (type: '$type?', decoder: '$value == null ? null : $decoder')
         : (type: type, decoder: decoder);
   }
+
+  bool _isUnformattedNumber(PrimitiveSchema schema) =>
+      schema.primitiveType == 'number' &&
+      schema.format != 'float' &&
+      schema.format != 'double';
 
   SchemaObject? _responseMap(SchemaObject schema) => switch (aliasTarget(
     schema,

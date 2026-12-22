@@ -41,6 +41,12 @@ void main() {
     () {
       expect(decoded['readWrapped'], 'a');
       expect(decoded['listWrapped'], '[b]');
+      expect(decoded['listValues'], '[a]');
+      expect(decoded['readAlias'], 'red');
+      expect(decoded['listAlias'], '[green]');
+      expect(decoded['listAliases'], '[red]');
+      expect(decoded['readCounts'], '{a: {b: 1}}');
+      expect(decoded['readAmounts'], '{a: 9007199254740993}');
     },
   );
 }
