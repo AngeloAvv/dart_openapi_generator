@@ -1,6 +1,7 @@
 # Feature: array components that refer back to themselves from the values of an
 # inline map, directly or through arrays, maps and aliases. A `List` typedef has
 # no codec, so the list stays as received from the recursion on.
+# Tree: a cyclic union with a non-object branch is not cast to a map.
 # NullableNode: a cyclic reference to a nullable component accepts null too.
 openapi: "3.0.3"
 info:
@@ -20,6 +21,8 @@ components:
           $ref: '#/components/schemas/ThroughMap'
         throughAlias:
           $ref: '#/components/schemas/ThroughAlias'
+        tree:
+          $ref: '#/components/schemas/Tree'
         nullableNodes:
           $ref: '#/components/schemas/NullableNode'
         inMap:
@@ -65,6 +68,16 @@ components:
     RowsAlias:
       allOf:
         - $ref: '#/components/schemas/ThroughAlias'
+    Tree:
+      oneOf:
+        - type: string
+        - type: object
+          required: [children]
+          properties:
+            children:
+              type: object
+              additionalProperties:
+                $ref: '#/components/schemas/Tree'
     NullableNode:
       type: object
       nullable: true

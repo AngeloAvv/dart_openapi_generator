@@ -2915,7 +2915,8 @@ Method _intFromJsonMethod() => Method((m) {
   m.lambda = true;
   m.body = const Code(
     'json is double && json == json.truncateToDouble() && '
-    'json.abs() < 9223372036854775808.0 ? json.toInt() : json as int',
+    'json >= -9223372036854775808.0 && json < 9223372036854775808.0 '
+    '? json.toInt() : json as int',
   );
 });
 

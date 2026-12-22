@@ -16,5 +16,6 @@ void main() {
             as Map;
     expect(jsonDecode(found['json'] as String), found['wire']);
     expect(found['limit'], 1);
+    expect(found['smallest'], '-9223372036854775808');
   });
 }
