@@ -100,6 +100,9 @@ Future<void> main(List<String> args, SendPort port) async {
         return rows.map((r) => r.map((row) => row.n).toList()).toList();
       }()}';
 
+  await call('readRatios', '{"a":9007199254740993}', api.readRatios);
+  await call('readLoop', '[{"k":null}]', api.readLoop);
+  await call('sendLoop', '"ok"', () => api.sendLoop(null));
   await call('readTree', '[{"a":[{"b":[]}]}]', api.readTree);
   await call('readTreeMap', '{"k":[{"a":[{}]}]}', api.readTreeMap);
   await call('readNullableTree', '[{"a":null}]', api.readNullableTree);

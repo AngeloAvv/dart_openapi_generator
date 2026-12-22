@@ -737,6 +737,79 @@
           }
         }
       }
+    },
+    "/ratios": {
+      "get": {
+        "operationId": "readRatios",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "$ref": "#/components/schemas/Ratio"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/loop": {
+      "get": {
+        "operationId": "readLoop",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Loop"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/loop-send": {
+      "post": {
+        "operationId": "sendLoop",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoopAlias"
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -819,6 +892,30 @@
                 "$ref": "#/components/schemas/NullableTree"
               }
             }
+          }
+        ]
+      },
+      "Ratio": {
+        "type": "number",
+        "enum": [
+          1,
+          9007199254740993
+        ]
+      },
+      "Loop": {
+        "type": "array",
+        "nullable": true,
+        "items": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/components/schemas/LoopAlias"
+          }
+        }
+      },
+      "LoopAlias": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Loop"
           }
         ]
       }

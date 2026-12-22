@@ -67,7 +67,14 @@ final class ModelLayout {
     this.oneOfPlan,
     this._registry,
     this._arrayComponents,
+    this._schemas,
   );
+
+  final Map<String, SchemaObject> _schemas;
+
+  /// Whether [schema] accepts `null`, itself or through its aliases.
+  bool isNullable(SchemaObject schema) =>
+      isNullableThroughAliases(schema, _schemas);
 
   /// `null` unless [schema] refers back to an array component; otherwise
   /// whether that component accepts `null`. Its typedef cannot be recursive,
@@ -185,8 +192,9 @@ final class ModelLayout {
       {
         for (final entry in document.schemas.entries)
           if (isArrayComponent(entry.value, document.schemas))
-            entry.key: isNullableThroughAliases(entry.value),
+            entry.key: isNullableThroughAliases(entry.value, document.schemas),
       },
+      document.schemas,
     );
   }
 

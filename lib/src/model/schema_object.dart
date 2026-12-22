@@ -361,10 +361,28 @@ bool isArrayComponent(SchemaObject schema, Map<String, SchemaObject> schemas) {
 }
 
 /// Whether [schema] accepts `null`, itself or through the one-member `allOf`
-/// wrappers it is an alias with.
-bool isNullableThroughAliases(SchemaObject schema) =>
-    schema.isNullable ||
-    switch (schema) {
-      AllOfSchema(schemas: [final member]) => isNullableThroughAliases(member),
-      _ => false,
-    };
+/// wrappers it is an alias with. An alias inside a cycle only holds the cyclic
+/// reference to its target, which is looked up in [schemas].
+bool isNullableThroughAliases(
+  SchemaObject schema, [
+  Map<String, SchemaObject> schemas = const {},
+]) {
+  final seen = <String>{};
+  var current = schema;
+  while (!current.isNullable) {
+    if (current case AllOfSchema(schemas: [final member])) {
+      if (!isCyclicRef(member)) {
+        current = member;
+        continue;
+      }
+      final name = cyclicRefTargetName(member);
+      final next = schemas[name];
+      if (next != null && seen.add(name)) {
+        current = next;
+        continue;
+      }
+    }
+    return false;
+  }
+  return true;
+}

@@ -1828,7 +1828,7 @@ final class ServiceGenerator {
       final item = _responseItem(array.items, 'e', 0);
       return _ReturnType.list(
         item.type,
-        isNullable: isNullableThroughAliases(schema),
+        isNullable: _layout.isNullable(schema),
         itemDecoder: item.decoder,
       );
     }
@@ -1836,7 +1836,7 @@ final class ServiceGenerator {
       final map = _responseItem(schema, 'data', 0, guardNull: false);
       return _ReturnType.single(
         map.type,
-        isNullable: isNullableThroughAliases(schema),
+        isNullable: _layout.isNullable(schema),
         decoder: map.decoder,
       );
     }
@@ -1850,7 +1850,7 @@ final class ServiceGenerator {
       );
       return _ReturnType.single(
         cls ?? wire.type,
-        isNullable: isNullableThroughAliases(schema),
+        isNullable: _layout.isNullable(schema),
         decoder: cls == null ? wire.decoder : '$cls.fromJson(${wire.decoder})',
         isJsonValue: true,
       );
@@ -1861,7 +1861,7 @@ final class ServiceGenerator {
     if (scalar != null) {
       return _ReturnType.single(
         _paramBaseType(scalar),
-        isNullable: isNullableThroughAliases(schema),
+        isNullable: _layout.isNullable(schema),
         scalar: scalar,
       );
     }
@@ -1940,7 +1940,8 @@ final class ServiceGenerator {
       final cls = _enumClassOf(schema, target);
       if (inMap && target.enumType == 'integer') {
         wire = (type: 'int', decoder: '_intFromJson($value)');
-      } else if (inMap && cls == null && target.enumType == 'number') {
+      } else if (inMap && target.enumType == 'number') {
+        // The factory of a map value's enum takes the wire number as it is.
         wire = (type: 'num', decoder: '$value as num');
       }
       type = cls ?? wire.type;
@@ -2094,7 +2095,7 @@ final class ServiceGenerator {
     final target = declared == null ? null : aliasTarget(declared);
     final schema =
         kind == MediaTypeKind.json && target is ArraySchema ? target : declared;
-    final nullable = declared != null && isNullableThroughAliases(declared);
+    final nullable = declared != null && _layout.isNullable(declared);
 
     // A null-only schema (`enum: [null]`, `type: 'null'`) has no model, so
     // the method takes no body. A JSON body is sent as the literal `null`; a
@@ -2612,7 +2613,7 @@ final class ServiceGenerator {
   /// `allOf` wrapper of OpenAPI 3.0.
   bool _isNullableItem(SchemaObject items) =>
       isUntypedSchema(items) ||
-      isNullableThroughAliases(items) ||
+      _layout.isNullable(items) ||
       _effectiveSchema(items).isNullable;
 
   /// Returns true when a query/header param needs `.toJson()` to serialize correctly.
