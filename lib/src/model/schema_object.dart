@@ -345,3 +345,45 @@ SchemaObject aliasTarget(SchemaObject schema) => switch (schema) {
   AllOfSchema(schemas: [final member]) => aliasTarget(member),
   _ => schema,
 };
+
+/// Whether [schema] is an array, or an alias of one in [schemas]: an alias
+/// inside a cycle only holds the cyclic reference to its target.
+bool isArrayComponent(SchemaObject schema, Map<String, SchemaObject> schemas) {
+  final seen = <String>{};
+  var target = aliasTarget(schema);
+  while (isCyclicRef(target)) {
+    final name = cyclicRefTargetName(target);
+    final next = schemas[name];
+    if (next == null || !seen.add(name)) return false;
+    target = aliasTarget(next);
+  }
+  return target is ArraySchema;
+}
+
+/// Whether [schema] accepts `null`, itself or through the one-member `allOf`
+/// wrappers it is an alias with. An alias inside a cycle only holds the cyclic
+/// reference to its target, which is looked up in [schemas].
+bool isNullableThroughAliases(
+  SchemaObject schema, [
+  Map<String, SchemaObject> schemas = const {},
+]) {
+  final seen = <String>{};
+  var current = schema;
+  while (!current.isNullable) {
+    if (current case AllOfSchema(schemas: [final member])) {
+      // A reference made nullable where it is used says so itself.
+      if (!isCyclicRef(member) || member.isNullable) {
+        current = member;
+        continue;
+      }
+      final name = cyclicRefTargetName(member);
+      final next = schemas[name];
+      if (next != null && seen.add(name)) {
+        current = next;
+        continue;
+      }
+    }
+    return false;
+  }
+  return true;
+}

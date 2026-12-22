@@ -52,6 +52,9 @@ final class NameRegistry {
         'Registered names: ${_classNames.keys.join(", ")}',
       ));
 
+  /// [dartClassName], or `null` when [specName] has no class.
+  String? tryDartClassName(String specName) => _classNames[specName];
+
   /// Returns the Dart field name for [propertyName] on schema [schemaName].
   ///
   /// Throws [StateError] if the combination was not registered.

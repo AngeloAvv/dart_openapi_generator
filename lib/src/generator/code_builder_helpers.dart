@@ -98,3 +98,22 @@ List<String> docLines(String text) => [
   for (final line in text.split(RegExp(r'\r\n|\r|\n')))
     line.trimRight().isEmpty ? '///' : '/// ${line.trimRight()}',
 ];
+
+/// Decodes a JSON integer, also when written with a zero fraction (`1.0`), as
+/// JSON Schema allows. 2^63 is the first double an `int` cannot hold.
+Method intFromJsonMethod() => Method((m) {
+  m.name = '_intFromJson';
+  m.returns = refer('int');
+  m.requiredParameters.add(
+    Parameter((p) {
+      p.name = 'json';
+      p.type = refer('Object?');
+    }),
+  );
+  m.lambda = true;
+  m.body = const Code(
+    'json is double && json == json.truncateToDouble() && '
+    'json >= -9223372036854775808.0 && json < 9223372036854775808.0 '
+    '? json.toInt() : json as int',
+  );
+});

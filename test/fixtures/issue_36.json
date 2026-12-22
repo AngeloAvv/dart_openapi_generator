@@ -1,0 +1,1011 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Regression",
+    "version": "1"
+  },
+  "paths": {
+    "/items": {
+      "get": {
+        "operationId": "listItems",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "202": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/jobs": {
+      "get": {
+        "operationId": "getJob",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "2XX": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/map": {
+      "get": {
+        "operationId": "readMap",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "integer"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/enums": {
+      "get": {
+        "operationId": "listEnums",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "a",
+                      "b"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/color-refs": {
+      "get": {
+        "operationId": "listColors",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Color"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/color": {
+      "get": {
+        "operationId": "readColor",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Color"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/state": {
+      "get": {
+        "operationId": "readState",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "a",
+                    "b"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ratio": {
+      "get": {
+        "operationId": "readRatio",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "number",
+                  "enum": [
+                    1,
+                    2.5
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/nested-enums": {
+      "get": {
+        "operationId": "nestedEnums",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "a",
+                          "b"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/color-map": {
+      "get": {
+        "operationId": "colorMap",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "$ref": "#/components/schemas/Color"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/colors": {
+      "get": {
+        "operationId": "componentColors",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Colors"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/rows": {
+      "get": {
+        "operationId": "componentRows",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rows"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/more-rows": {
+      "get": {
+        "operationId": "moreRows",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rows"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/blobs": {
+      "get": {
+        "operationId": "readBlobs",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/loose": {
+      "get": {
+        "operationId": "readLoose",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "oneOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "integer"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/names": {
+      "get": {
+        "operationId": "listNames",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "allOf": [
+                      {
+                        "type": "string"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/wrapped": {
+      "get": {
+        "operationId": "readWrapped",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Wrapped"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/wrapped-list": {
+      "get": {
+        "operationId": "listWrapped",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Wrapped"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/alias": {
+      "get": {
+        "operationId": "readAlias",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Alias"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/alias-list": {
+      "get": {
+        "operationId": "listAlias",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Alias"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/values": {
+      "get": {
+        "operationId": "listValues",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Values"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/aliases": {
+      "get": {
+        "operationId": "listAliases",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Aliases"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/counts": {
+      "get": {
+        "operationId": "readCounts",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/amounts": {
+      "get": {
+        "operationId": "readAmounts",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "number"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/wrapped-rows": {
+      "get": {
+        "operationId": "listWrappedRows",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "n": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/nested-wrapped-rows": {
+      "get": {
+        "operationId": "listNestedWrappedRows",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "allOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "n": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tree": {
+      "get": {
+        "operationId": "readTree",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tree"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tree-map": {
+      "get": {
+        "operationId": "readTreeMap",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "$ref": "#/components/schemas/Tree"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/nullable-rows": {
+      "get": {
+        "operationId": "listNullableRows",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "nullable": true,
+                      "allOf": [
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "n": {
+                                "type": "string"
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/nullable-tree": {
+      "get": {
+        "operationId": "readNullableTree",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NullableTree"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ratios": {
+      "get": {
+        "operationId": "readRatios",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "$ref": "#/components/schemas/Ratio"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/loop": {
+      "get": {
+        "operationId": "readLoop",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Loop"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/loop-send": {
+      "post": {
+        "operationId": "sendLoop",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoopAlias"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/one-ratio": {
+      "get": {
+        "operationId": "readOneRatio",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ratio"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ratio-list": {
+      "get": {
+        "operationId": "listRatios",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Ratio"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/optional-tree": {
+      "get": {
+        "operationId": "readOptionalTree",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OptionalTree"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Color": {
+        "type": "string",
+        "enum": [
+          "red",
+          "green"
+        ]
+      },
+      "Colors": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": [
+            "red",
+            "green"
+          ]
+        }
+      },
+      "Rows": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "n": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "Wrapped": {
+        "allOf": [
+          {
+            "type": "string",
+            "enum": [
+              "a",
+              "b"
+            ]
+          }
+        ]
+      },
+      "Alias": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Color"
+          }
+        ]
+      },
+      "Values": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/Wrapped"
+        }
+      },
+      "Aliases": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/Alias"
+        }
+      },
+      "Tree": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/components/schemas/Tree"
+          }
+        }
+      },
+      "NullableTree": {
+        "allOf": [
+          {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "type": "object",
+              "additionalProperties": {
+                "$ref": "#/components/schemas/NullableTree"
+              }
+            }
+          }
+        ]
+      },
+      "Ratio": {
+        "type": "number",
+        "enum": [
+          1,
+          9007199254740992,
+          9007199254740993
+        ]
+      },
+      "LoopAlias": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Loop"
+          }
+        ]
+      },
+      "Loop": {
+        "type": "array",
+        "nullable": true,
+        "items": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/components/schemas/LoopAlias"
+          }
+        }
+      },
+      "OptionalTreeAlias": {
+        "allOf": [
+          {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OptionalTree"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        ]
+      },
+      "OptionalTree": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/components/schemas/OptionalTreeAlias"
+          }
+        }
+      }
+    }
+  }
+}
