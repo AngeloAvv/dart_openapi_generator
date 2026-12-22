@@ -45,13 +45,16 @@ void main() {
     expect(decoded['listNullableRows'], 'null');
   });
 
-  test('a number enum map value matches its case without rounding', () {
+  test('a number enum matches its case without rounding', () {
     expect(decoded['readRatios'], '{a: 9007199254740993}');
+    expect(decoded['readOneRatio'], '9007199254740993');
+    expect(decoded['listRatios'], '[9007199254740993]');
   });
 
   test('an alias inside a cycle keeps the nullability of its target', () {
     expect(decoded['readLoop'], '[{k: null}]');
     expect(decoded['sendLoop'], 'ok');
+    expect(decoded['readOptionalTree'], '[{a: null}]');
   });
 
   test('statuses other than 200 decode', () {

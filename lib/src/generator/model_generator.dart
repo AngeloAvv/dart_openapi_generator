@@ -94,7 +94,7 @@ final class ModelGenerator {
       for (final entry in document.schemas.entries)
         if (isNullableThroughAliases(entry.value, document.schemas)) entry.key,
     };
-    _inlineMapValueModels = _collectInlineMapValueModels(document.schemas);
+    _inlineMapValueModels = _layout.inlineMapValueModels;
     final multipartBodies = multipartBodySchemaNames(document);
     _warnSharedMultipartModels(document, multipartBodies);
     // Names of the `allOf` component schemas: the only compositions that get
@@ -175,89 +175,6 @@ final class ModelGenerator {
       );
     }
     return result;
-  }
-
-  Set<String> _collectInlineMapValueModels(Map<String, SchemaObject> schemas) {
-    final names = <String>{};
-    final visited = Set<SchemaObject>.identity();
-    final visitedValues = Set<SchemaObject>.identity();
-
-    void recordValue(SchemaObject value, {String? specName}) {
-      if (isCyclicRef(value)) {
-        if (!visitedValues.add(value)) return;
-        final target = cyclicRefTargetName(value);
-        final resolved = schemas[target];
-        if (resolved != null) recordValue(resolved, specName: target);
-        return;
-      }
-
-      final name = specName ?? value.name;
-      if (name != null &&
-          (value is! ObjectSchema || value.additionalProperties != false)) {
-        names.add(name);
-      }
-      if (!visitedValues.add(value)) return;
-
-      switch (value) {
-        case ObjectSchema(:final properties, :final additionalProperties):
-          for (final property in properties) {
-            recordValue(property.schema);
-          }
-          if (additionalProperties is SchemaObject) {
-            recordValue(additionalProperties);
-          }
-        case ArraySchema(:final items):
-          recordValue(items);
-        case AllOfSchema(schemas: final members):
-          members.forEach(recordValue);
-        case OneOfSchema(name: final unionName?):
-          for (final branch in _layout.oneOfPlan.branchesOf(unionName)) {
-            switch (branch) {
-              case ReusedRefBranch(:final specName, :final schema):
-                recordValue(schema, specName: specName);
-              case InlineObjectBranch(:final specName, :final schema):
-                recordValue(schema, specName: specName);
-              case ValueBranch(:final schema):
-                recordValue(schema);
-              case SkippedBranch():
-                break;
-            }
-          }
-        default:
-          break;
-      }
-    }
-
-    void walk(SchemaObject schema) {
-      if (!visited.add(schema)) return;
-      switch (schema) {
-        case ObjectSchema(
-          :final name,
-          :final properties,
-          :final additionalProperties,
-        ):
-          if (additionalProperties is SchemaObject) {
-            if (name == null && properties.isEmpty) {
-              recordValue(additionalProperties);
-            }
-            walk(additionalProperties);
-          }
-          for (final property in properties) {
-            walk(property.schema);
-          }
-        case ArraySchema(:final items):
-          walk(items);
-        case AllOfSchema(schemas: final members):
-          members.forEach(walk);
-        case OneOfSchema(:final variants):
-          variants.forEach(walk);
-        default:
-          break;
-      }
-    }
-
-    schemas.values.forEach(walk);
-    return names;
   }
 
   /// Warns about every model of [multipartBodies] with files that is also

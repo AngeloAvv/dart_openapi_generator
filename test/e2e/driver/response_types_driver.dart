@@ -101,6 +101,9 @@ Future<void> main(List<String> args, SendPort port) async {
       }()}';
 
   await call('readRatios', '{"a":9007199254740993}', api.readRatios);
+  await call('readOneRatio', '9007199254740993', api.readOneRatio);
+  await call('listRatios', '[9007199254740993]', api.listRatios);
+  await call('readOptionalTree', '[{"a":null}]', api.readOptionalTree);
   await call('readLoop', '[{"k":null}]', api.readLoop);
   await call('sendLoop', '"ok"', () => api.sendLoop(null));
   await call('readTree', '[{"a":[{"b":[]}]}]', api.readTree);

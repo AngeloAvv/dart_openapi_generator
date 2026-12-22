@@ -371,7 +371,8 @@ bool isNullableThroughAliases(
   var current = schema;
   while (!current.isNullable) {
     if (current case AllOfSchema(schemas: [final member])) {
-      if (!isCyclicRef(member)) {
+      // A reference made nullable where it is used says so itself.
+      if (!isCyclicRef(member) || member.isNullable) {
         current = member;
         continue;
       }

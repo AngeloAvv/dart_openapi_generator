@@ -1851,7 +1851,10 @@ final class ServiceGenerator {
       return _ReturnType.single(
         cls ?? wire.type,
         isNullable: _layout.isNullable(schema),
-        decoder: cls == null ? wire.decoder : '$cls.fromJson(${wire.decoder})',
+        decoder:
+            cls == null
+                ? wire.decoder
+                : '$cls.fromJson(${_enumArgument(cls, target, 'data', wire.decoder)})',
         isJsonValue: true,
       );
     }
@@ -1940,12 +1943,14 @@ final class ServiceGenerator {
       final cls = _enumClassOf(schema, target);
       if (inMap && target.enumType == 'integer') {
         wire = (type: 'int', decoder: '_intFromJson($value)');
-      } else if (inMap && target.enumType == 'number') {
-        // The factory of a map value's enum takes the wire number as it is.
+      } else if (inMap && cls == null && target.enumType == 'number') {
         wire = (type: 'num', decoder: '$value as num');
       }
       type = cls ?? wire.type;
-      decoder = cls == null ? wire.decoder : '$cls.fromJson(${wire.decoder})';
+      decoder =
+          cls == null
+              ? wire.decoder
+              : '$cls.fromJson(${_enumArgument(cls, target, value, wire.decoder)})';
     } else if (target is OneOfSchema && _classOf(schema) == null) {
       // A union with no class (inside a component array or a map) may hold
       // any JSON value.
@@ -2008,6 +2013,19 @@ final class ServiceGenerator {
     'boolean' => (type: 'bool', decoder: '$value as bool'),
     _ => (type: 'String', decoder: '$value as String'),
   };
+
+  /// What the `fromJson` of the enum class [cls] is given for the JSON value
+  /// [value], otherwise decoded by [decoder]: a number enum may take the wire
+  /// `num` itself.
+  String _enumArgument(
+    String cls,
+    EnumSchema target,
+    String value,
+    String decoder,
+  ) =>
+      target.enumType == 'number' && _layout.enumTakesNum(cls)
+          ? '$value as num'
+          : decoder;
 
   /// Decodes the JSON value [value] of the primitive [schema] (mirrors
   /// ModelGenerator's primitive decoding).

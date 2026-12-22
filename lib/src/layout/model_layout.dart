@@ -68,6 +68,16 @@ final class ModelLayout {
     this._registry,
     this._arrayComponents,
     this._schemas,
+    this.inlineMapValueModels,
+  );
+
+  /// The spec names of the schemas reached through the value of an inline map.
+  final Set<String> inlineMapValueModels;
+
+  /// Whether the `fromJson` of the number enum [className] takes a `num`, so
+  /// that the wire value reaches it without rounding.
+  bool enumTakesNum(String className) => inlineMapValueModels.any(
+    (name) => _registry.tryDartClassName(name) == className,
   );
 
   final Map<String, SchemaObject> _schemas;
@@ -195,6 +205,7 @@ final class ModelLayout {
             entry.key: isNullableThroughAliases(entry.value, document.schemas),
       },
       document.schemas,
+      _collectInlineMapValueModels(document.schemas, plan),
     );
   }
 
@@ -268,4 +279,92 @@ final class ModelLayout {
     final specName = _wrapperSpecByClassName[dartClassName];
     return specName != null && oneOfPlan.admitsNull(specName);
   }
+}
+
+/// The spec names of the schemas reached through the value of an inline map:
+/// their number enums take the wire `num` as it is.
+Set<String> _collectInlineMapValueModels(
+  Map<String, SchemaObject> schemas,
+  OneOfPlan oneOfPlan,
+) {
+  final names = <String>{};
+  final visited = Set<SchemaObject>.identity();
+  final visitedValues = Set<SchemaObject>.identity();
+
+  void recordValue(SchemaObject value, {String? specName}) {
+    if (isCyclicRef(value)) {
+      if (!visitedValues.add(value)) return;
+      final target = cyclicRefTargetName(value);
+      final resolved = schemas[target];
+      if (resolved != null) recordValue(resolved, specName: target);
+      return;
+    }
+
+    final name = specName ?? value.name;
+    if (name != null &&
+        (value is! ObjectSchema || value.additionalProperties != false)) {
+      names.add(name);
+    }
+    if (!visitedValues.add(value)) return;
+
+    switch (value) {
+      case ObjectSchema(:final properties, :final additionalProperties):
+        for (final property in properties) {
+          recordValue(property.schema);
+        }
+        if (additionalProperties is SchemaObject) {
+          recordValue(additionalProperties);
+        }
+      case ArraySchema(:final items):
+        recordValue(items);
+      case AllOfSchema(schemas: final members):
+        members.forEach(recordValue);
+      case OneOfSchema(name: final unionName?):
+        for (final branch in oneOfPlan.branchesOf(unionName)) {
+          switch (branch) {
+            case ReusedRefBranch(:final specName, :final schema):
+              recordValue(schema, specName: specName);
+            case InlineObjectBranch(:final specName, :final schema):
+              recordValue(schema, specName: specName);
+            case ValueBranch(:final schema):
+              recordValue(schema);
+            case SkippedBranch():
+              break;
+          }
+        }
+      default:
+        break;
+    }
+  }
+
+  void walk(SchemaObject schema) {
+    if (!visited.add(schema)) return;
+    switch (schema) {
+      case ObjectSchema(
+        :final name,
+        :final properties,
+        :final additionalProperties,
+      ):
+        if (additionalProperties is SchemaObject) {
+          if (name == null && properties.isEmpty) {
+            recordValue(additionalProperties);
+          }
+          walk(additionalProperties);
+        }
+        for (final property in properties) {
+          walk(property.schema);
+        }
+      case ArraySchema(:final items):
+        walk(items);
+      case AllOfSchema(schemas: final members):
+        members.forEach(walk);
+      case OneOfSchema(:final variants):
+        variants.forEach(walk);
+      default:
+        break;
+    }
+  }
+
+  schemas.values.forEach(walk);
+  return names;
 }

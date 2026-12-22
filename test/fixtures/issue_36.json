@@ -810,6 +810,69 @@
           }
         }
       }
+    },
+    "/one-ratio": {
+      "get": {
+        "operationId": "readOneRatio",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ratio"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ratio-list": {
+      "get": {
+        "operationId": "listRatios",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Ratio"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/optional-tree": {
+      "get": {
+        "operationId": "readOptionalTree",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OptionalTree"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -917,6 +980,29 @@
           "type": "object",
           "additionalProperties": {
             "$ref": "#/components/schemas/LoopAlias"
+          }
+        }
+      },
+      "OptionalTreeAlias": {
+        "allOf": [
+          {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OptionalTree"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        ]
+      },
+      "OptionalTree": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/components/schemas/OptionalTreeAlias"
           }
         }
       }
