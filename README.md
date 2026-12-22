@@ -178,7 +178,7 @@ Each method receives:
 - `onSendProgress` (omitted for GET, HEAD, DELETE, OPTIONS)
 - `onReceiveProgress` (omitted for HEAD and DELETE)
 
-Return types are derived from the primary 2xx response (`200` preferred, then `201`, then the lowest 2xx code). Operations with no 2xx response return `Future<void>`. A JSON response is decoded into its type; a `text/*` or XML response is returned as a `String`, any other media type as a `Uint8List`.
+Return types are derived from the primary 2xx response (`200` preferred, then `201`, then the lowest 2xx code, `2XX` included). When no 2xx response is declared, the `default` response is used; when one is, `default` only describes the other codes. Operations with neither return `Future<void>`. A JSON response is decoded into its type; a `text/*` or XML response is returned as a `String`, any other media type as a `Uint8List`.
 
 Example (from the example project):
 

@@ -656,7 +656,7 @@ class `{Tag}Api`. Every method:
 
 - Is named from `operationId` (lowerCamelCase), falling back to `{method}{PathSegments}` when no `operationId` is set
 - Accepts Dio override parameters: `cancelToken`, `headers`, `extra`, `validateStatus`, and where applicable `onSendProgress` / `onReceiveProgress`
-- Returns `Future<void>` when there is no 2xx response schema, `Future<List<T>>` for array responses, `Future<T>` for object responses, `Future<String>` for a `text/*` or XML response and `Future<Uint8List>` for any other non-JSON one
+- Returns `Future<void>` when the success response (the 2xx one, or `default` when no 2xx is declared; never `default` on `HEAD`) has no schema, `Future<List<T>>` for array responses, `Future<T>` for object responses, `Future<String>` for a `text/*` or XML response and `Future<Uint8List>` for any other non-JSON one
 - Types a JSON response like a model property: `Future<int>`, `Future<List<List<String>>>`, `Future<Map<String, int>>`. An inline enum, union or object with declared properties that is the item of an array response gets an `<Operation>ResponseItem` model (an object with only `additionalProperties` is a map). Statuses other than `200`/`201` add their suffix before `Item` (`ListItemsStatus202responseItem`), and each nested array adds another `Item`
 - Throws `DioException` on non-2xx responses (standard Dio behavior)
 - Documents `Throws [DioException] on non-2xx response.` in its dartdoc
