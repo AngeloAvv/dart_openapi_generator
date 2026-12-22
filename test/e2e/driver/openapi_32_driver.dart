@@ -62,6 +62,15 @@ Future<void> main(List<String> args, SendPort port) async {
   );
   await api.searchAny(qs: 'x=1&y=2');
   await api.clashItem();
+  await api.findItem2();
+  await api.getItem(body: const GetItemRequest(x: 'y'));
+  adapter.requests.add(
+    jsonEncode(GetItem.fromJson(const {'request': 'on-hold'}).toJson()),
+  );
+  final defaulted = Dio(
+    BaseOptions(baseUrl: 'https://api.test', queryParameters: {'page': 1}),
+  )..httpClientAdapter = adapter;
+  await ApiClient(dio: defaulted).default_.searchText(qs: 'page');
 
   // Through the default adapter and a raw socket, to read the method as it
   // arrives.

@@ -59,5 +59,15 @@ void main() {
 
   test('a QUERY operation does not take the name of a standard one', () {
     expect(requests[11], 'GET /clash-other ');
+    expect(requests[12], 'GET /final-second ');
+  });
+
+  test('scanning and parsing give inline models the same names', () {
+    expect(requests[13], 'POST /item ');
+    expect(requests[14], '{"request":"on-hold"}');
+  });
+
+  test('a whole querystring does not suppress a Dio default', () {
+    expect(requests[15], 'GET /search-text page&page=1');
   });
 }

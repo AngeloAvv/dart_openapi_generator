@@ -67,7 +67,6 @@ final class OperationParser {
   ) {
     final names = <String>{};
     final variantNames = <String>{};
-    final baseNames = <String>{};
     final pending = <(String, Map)>[];
 
     // Whether the media type of [content] that would be typed carries an
@@ -81,6 +80,7 @@ final class OperationParser {
     }
 
     try {
+      final baseNames = _allocateBaseNames(paths, specVersion);
       paths.forEach((pathKey, pathItemRaw) {
         if (pathItemRaw is! Map) return;
         final (pathItem, sources) = _resolvePathItem(
@@ -92,13 +92,8 @@ final class OperationParser {
           sources,
           specVersion,
         )) {
-          final natural = operationBaseName(
-            op['operationId'] as String?,
-            method,
-            pathKey.toString(),
-          );
-          if (natural.isEmpty) continue;
-          final base = _uniqueBaseName(natural, baseNames);
+          final base = baseNames[pointer]!;
+          if (base.isEmpty) continue;
           if (op['requestBody'] case final Map body) {
             final (resolved, _) = _followRefs(
               Map<String, dynamic>.from(body),
@@ -191,9 +186,7 @@ final class OperationParser {
     List<SecurityRequirement> documentSecurity = const [],
   }) {
     final operations = <OperationItem>[];
-    // Base names handed out so far: two operations that convert to the same
-    // one would share their inline schema names.
-    final baseNames = <String>{};
+    final baseNames = _allocateBaseNames(paths, specVersion);
     // Model names of the primary bodies and responses of every operation,
     // and then of the further media types as they are handed out: a model of
     // one request body never takes the name of another.
@@ -201,27 +194,6 @@ final class OperationParser {
       ..._scanInlineNames(paths, specVersion).primary,
       ..._componentNames,
     };
-
-    // Base names go to the standard operations first, so that a 3.2 `query`
-    // or additional operation never takes over an existing method name.
-    final standardNames = <(String, String), String>{};
-    paths.forEach((pathKey, pathItemRaw) {
-      if (pathItemRaw is! Map) return;
-      final (pathItem, _) = _resolvePathItem(
-        Map<String, dynamic>.from(pathItemRaw),
-        '#/paths/${_encodePointerSegment(pathKey.toString())}',
-      );
-      for (final method in _kStandardMethods) {
-        if (pathItem[method] case final Map operation) {
-          standardNames[(pathKey.toString(), method)] = _baseName(
-            operation,
-            method,
-            pathKey.toString(),
-            baseNames,
-          );
-        }
-      }
-    });
 
     paths.forEach((pathKey, pathItemRaw) {
       if (pathItemRaw is! Map) return;
@@ -243,9 +215,6 @@ final class OperationParser {
         specVersion,
       )) {
         final operation = Map<String, dynamic>.from(raw);
-        final baseName =
-            standardNames[(pathKey.toString(), method)] ??
-            _baseName(operation, method, pathKey.toString(), baseNames);
         operations.add(
           _parseOperation(
             operation,
@@ -255,7 +224,7 @@ final class OperationParser {
             pathLevelParams,
             pathServers,
             documentSecurity,
-            baseName,
+            baseNames[opPointer]!,
             modelNames,
           ),
         );
@@ -289,15 +258,48 @@ final class OperationParser {
     }
   }
 
-  /// The base name of the operation [op], added to [taken].
-  String _baseName(Map op, String method, String path, Set<String> taken) {
-    final natural = operationBaseName(
-      op['operationId'] as String?,
-      method,
-      path,
-    );
-    // An empty base is left alone: the name registry reports it.
-    return natural.isEmpty ? natural : _uniqueBaseName(natural, taken);
+  /// The base name of every operation of [paths], keyed by its pointer.
+  ///
+  /// Two operations that convert to the same one would share their inline
+  /// schema names, so the later one is numbered. The standard operations are
+  /// named first: a 3.2 `query` or additional operation never takes over a
+  /// name one of them already had.
+  Map<String, String> _allocateBaseNames(
+    Map<String, dynamic> paths,
+    String specVersion,
+  ) {
+    final operations = <(bool, String, String)>[];
+    paths.forEach((pathKey, pathItemRaw) {
+      if (pathItemRaw is! Map) return;
+      final (pathItem, sources) = _resolvePathItem(
+        Map<String, dynamic>.from(pathItemRaw),
+        '#/paths/${_encodePointerSegment(pathKey.toString())}',
+      );
+      for (final (method, op, pointer) in _pathOperations(
+        pathItem,
+        sources,
+        specVersion,
+      )) {
+        operations.add((
+          _kStandardMethods.contains(method),
+          pointer,
+          operationBaseName(
+            op['operationId'] as String?,
+            method,
+            pathKey.toString(),
+          ),
+        ));
+      }
+    });
+    final taken = <String>{};
+    return {
+      for (final first in [true, false])
+        for (final (standard, pointer, natural) in operations)
+          if (standard == first)
+            // An empty base is left alone: the name registry reports it.
+            pointer:
+                natural.isEmpty ? natural : _uniqueBaseName(natural, taken),
+    };
   }
 
   /// [natural] if no operation took it yet, else `<natural>_<n>_` for the

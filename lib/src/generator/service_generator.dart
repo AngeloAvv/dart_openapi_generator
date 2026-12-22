@@ -1059,6 +1059,14 @@ final class ServiceGenerator {
     }
   }
 
+  /// Whether the `querystring` parameter [p] is percent-encoded as a whole.
+  bool _isWholeQuerystring(ParameterObject p) {
+    final mediaType = p.contentMediaType;
+    return p.location == 'querystring' &&
+        mediaType != null &&
+        classifyMediaType(mediaType) != MediaTypeKind.formUrlEncoded;
+  }
+
   /// Whether the `querystring` parameter [p] is sent as one pair per property.
   bool _isQuerystringForm(ParameterObject p) =>
       p.location == 'querystring' &&
@@ -1291,12 +1299,14 @@ final class ServiceGenerator {
           const Code('final queryParameters = <String, dynamic>{};'),
         // An empty multi list overrides a Dio default without emitting a pair.
         // Each name is encoded, so the first '=' is the name/value separator.
-        Code(
-          "for (final pair in reservedQuery) { "
-          "final key = Uri.decodeQueryComponent(pair.split('=').first); "
-          "queryParameters.putIfAbsent(key, () => const "
-          "${dioRef('ListParam')}(<String>[], ${dioRef('ListFormat')}.multi)); }",
-        ),
+        // A querystring sent as one value has no names.
+        if (!queryParams.where(_isReserved).every(_isWholeQuerystring))
+          Code(
+            "for (final pair in reservedQuery) { "
+            "final key = Uri.decodeQueryComponent(pair.split('=').first); "
+            "queryParameters.putIfAbsent(key, () => const "
+            "${dioRef('ListParam')}(<String>[], ${dioRef('ListFormat')}.multi)); }",
+          ),
         Code('var requestPath = $pathExpr;'),
         // Let Dio resolve and clean the path before appending the raw query.
         // An absolute path bypasses Dio's relative URL cleanup on dispatch.
@@ -2836,6 +2846,17 @@ final class ServiceGenerator {
       ..addAll({for (var i = 0; i < params.length; i++) params[i]: names[i]});
   }
 
+  static const _standardMethods = {
+    'get',
+    'put',
+    'post',
+    'delete',
+    'options',
+    'head',
+    'patch',
+    'trace',
+  };
+
   /// The Dart method name of each operation of one service: unique within the
   /// service.
   ///
@@ -2844,10 +2865,18 @@ final class ServiceGenerator {
   Map<OperationItem, String> _allocateMethodNames(List<OperationItem> ops) {
     // The methods of the further media types come last: they are numbered
     // around the names the spec's own operations have.
+    // Before them, and for the same reason as in the parser, the standard
+    // operations come ahead of the 3.2 ones: different base names can still
+    // convert to the same member name.
+    int rank(OperationItem op) {
+      if (op.requestBody?.suffix.isNotEmpty ?? false) return 2;
+      return _standardMethods.contains(op.method.toLowerCase()) ? 0 : 1;
+    }
+
     final ordered = [
-      for (final variants in [false, true])
+      for (var r = 0; r < 3; r++)
         for (final op in ops)
-          if ((op.requestBody?.suffix.isNotEmpty ?? false) == variants) op,
+          if (rank(op) == r) op,
     ];
     final names = allocateUniqueNames([
       for (final op in ordered)
