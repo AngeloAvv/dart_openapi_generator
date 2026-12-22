@@ -1062,6 +1062,19 @@ final class SchemaParser {
   /// [owner], so that they get a model. A component array is left as it is:
   /// it is shared, and its typedef already declares the item type.
   SchemaObject nameResponseItems(SchemaObject schema, String owner) {
+    // An inline `allOf` around an inline array is that array.
+    if (schema case AllOfSchema(name: null)) {
+      final target = aliasTarget(schema);
+      if (target is! ArraySchema || target.name != null) return schema;
+      final named = nameResponseItems(target, owner);
+      return identical(named, target)
+          ? schema
+          : ArraySchema(
+            description: schema.description,
+            isNullable: schema.isNullable || named.isNullable,
+            items: (named as ArraySchema).items,
+          );
+    }
     if (schema is! ArraySchema || schema.name != null) return schema;
     final item = schema.items;
     final named = switch (item) {
@@ -1073,7 +1086,8 @@ final class SchemaParser {
           when aliasTarget(item) is! PrimitiveSchema &&
               aliasTarget(item) is! ArraySchema =>
         _registerHoisted(item, '${owner}Item'),
-      ArraySchema() => nameResponseItems(item, '${owner}Item'),
+      ArraySchema() ||
+      AllOfSchema(name: null) => nameResponseItems(item, '${owner}Item'),
       _ => item,
     };
     return identical(item, named)

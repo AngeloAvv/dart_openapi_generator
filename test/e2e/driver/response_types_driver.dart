@@ -87,5 +87,17 @@ Future<void> main(List<String> args, SendPort port) async {
   await call('readCounts', '{"a":{"b":1.0}}', api.readCounts);
   await call('readAmounts', '{"a":9007199254740993}', api.readAmounts);
 
+  decoded['wrappedRows'] =
+      '${await () async {
+        adapter.body = '[{"n":"x"}]';
+        return (await api.listWrappedRows()).map((row) => row.n).toList();
+      }()}';
+  decoded['nestedWrappedRows'] =
+      '${await () async {
+        adapter.body = '[[{"n":"y"}]]';
+        final rows = await api.listNestedWrappedRows();
+        return rows.map((r) => r.map((row) => row.n).toList()).toList();
+      }()}';
+
   port.send(decoded);
 }

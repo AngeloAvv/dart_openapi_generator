@@ -30,6 +30,11 @@ void main() {
     expect(decoded['moreRows'], '[{n: y}]');
   });
 
+  test('allOf-wrapped arrays get item models', () {
+    expect(decoded['wrappedRows'], '[x]');
+    expect(decoded['nestedWrappedRows'], '[[y]]');
+  });
+
   test('binary strings, unions without a class and allOf primitives', () {
     expect(decoded['readBlobs'], '{k: xx}');
     expect(decoded['readLoose'], '{a: 1, b: c}');
