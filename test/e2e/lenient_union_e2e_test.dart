@@ -29,6 +29,108 @@ void main() {
     expect(found['main'], 'tennis:3');
   });
 
+  test(
+    'inline and named maps decode union values and round-trip their keys',
+    () {
+      final decoded = {
+        'home': 'football:2',
+        'additionalProperties': 'unknown:basketball',
+      };
+      final wire = {
+        'home': {
+          'kind': 'football',
+          'goals': 2,
+          'extension': 7,
+          'details': [
+            {'label': 'tag', 'extension': 42},
+          ],
+        },
+        'additionalProperties': found['unknownJson'],
+      };
+      expect(found['inlineMap'], decoded);
+      expect(found['registry'], decoded);
+      expect((found['roundTrip'] as Map)['byName'], wire);
+      expect(found['registryJson'], wire);
+      expect(found['constructedRows'], [wire]);
+      expect((found['roundTrip'] as Map)['recursiveRows'], [
+        {
+          'child': [[]],
+        },
+      ]);
+      expect(found['absentInlineMap'], isNull);
+    },
+  );
+
+  test(
+    'a recursive map preserves its child’s declared property and extras',
+    () {
+      expect(found['emptyExtras'], isEmpty);
+      expect(found['childDeclared'], 'declared');
+      expect(found['childExtras'], {'extra': 'kept'});
+      expect((found['roundTrip'] as Map)['children'], {
+        'missing': null,
+        'child': {
+          'markets': [],
+          'additionalProperties': 'declared',
+          'extra': 'kept',
+        },
+      });
+    },
+  );
+
+  test('a typed map preserves implicit extras in its array items', () {
+    expect((found['roundTrip'] as Map)['cats'], {
+      'tabby': [
+        {'species': 'cat', 'extension': 7},
+      ],
+    });
+  });
+
+  test('a scalar map item model can still be constructed as const', () {
+    expect(found['constCatExtras'], isEmpty);
+  });
+
+  test('unformatted map numbers keep large integers and fractions', () {
+    final measurements = (found['roundTrip'] as Map)['measurements'] as Map;
+    expect(measurements['large'], isA<int>());
+    expect(measurements, {
+      'large': 9007199254740993,
+      'fraction': 1.5,
+      'empty': null,
+    });
+  });
+
+  test('numeric map shapes preserve exact wire values', () {
+    final json = found['roundTrip'] as Map;
+    expect(json['numberLists'], {
+      'a': [9007199254740993, 1.5, null],
+    });
+    expect(json['numberRegistries'], {
+      'first': {'large': 9007199254740993},
+    });
+    expect(json['namedNumberEnums'], {'a': 9007199254740993, 'b': 1.5});
+    expect(json['numberEnums'], {
+      'a': [9007199254740993, 1.5, null],
+    });
+    expect(json['customNumbers'], {'a': 9007199254740993});
+    expect((json['integerEnums'] as Map)['a'], isA<int>());
+    expect(json['decimalRegistries'], {
+      'first': {'large': 9007199254740993},
+    });
+    expect(found['sameCatHash'], isTrue);
+    final integers = json['integerRegistries'] as Map;
+    expect(
+      (integers['first'] as Map)['a'],
+      isA<int>().having((v) => v, 'value', 1),
+    );
+    expect(json['aliasNumbers'], {'a': 9007199254740993});
+    expect(json['decimalNumbers'], {'a': 9007199254740993, 'b': 1.5});
+    expect(
+      (json['integerNumbers'] as Map)['a'],
+      isA<int>().having((v) => v, 'value', 1),
+    );
+  });
+
   test('UnknownMarket keeps the payload as received', () {
     expect(found['unknownJson'], {
       'kind': 'basketball',

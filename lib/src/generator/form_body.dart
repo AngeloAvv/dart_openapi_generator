@@ -196,10 +196,17 @@ final class FormBodyEncoder {
       final access = 'body.${p.fieldName}';
       final value = p.isNullable ? '$access!' : access;
       final schema = _effective(p.schema);
+      // An inline map holds Dart values (a `DateTime`, say) that `jsonEncode`
+      // cannot write: its wire form is taken from the codec of the body.
+      final wire =
+          _holdsInlineMap(schema)
+              ? 'body.toJson()[${dartStringLiteral(p.wireName)}]'
+              : null;
       final List<String> adds;
       if (schema is ArraySchema && !isBinarySchema(schema)) {
         final itemAdd = _partAdd(p, _effective(schema.items), 'item');
-        adds = ['for (final item in $value) {', itemAdd, '}'];
+        final items = wire == null ? value : '$wire as List<dynamic>';
+        adds = ['for (final item in $items) {', itemAdd, '}'];
       } else if (schema is ArraySchema) {
         adds = [
           'for (final item in $value) {',
@@ -207,7 +214,7 @@ final class FormBodyEncoder {
           '}',
         ];
       } else {
-        adds = [_partAdd(p, schema, value)];
+        adds = [_partAdd(p, schema, wire ?? value)];
       }
       if (p.isNullable) {
         lines
@@ -220,6 +227,14 @@ final class FormBodyEncoder {
     }
     return lines;
   }
+
+  /// Whether [schema] is a map declared in place, or an array of them.
+  bool _holdsInlineMap(SchemaObject schema) => switch (_effective(schema)) {
+    ArraySchema(:final items) => _holdsInlineMap(items),
+    ObjectSchema(name: null, properties: [], :final additionalProperties) =>
+      additionalProperties is SchemaObject,
+    _ => false,
+  };
 
   /// The statement adding the part [value] (one property, or one item of an
   /// array property) of [property], whose schema is [schema].

@@ -226,6 +226,7 @@ final class _CyclicRefSchema extends SchemaObject {
   const _CyclicRefSchema({
     required this.refPointer,
     this.targetName,
+    super.isNullable,
     // ignore: unused_element_parameter
     super.name,
   });
@@ -280,6 +281,17 @@ SchemaObject createCyclicRef(String refPointer, {String? targetName}) =>
 /// [_CyclicRefSchema] type. Code outside this library cannot name [_CyclicRefSchema]
 /// in a switch arm due to Dart's library privacy rules.
 bool isCyclicRef(SchemaObject schema) => schema is _CyclicRefSchema;
+
+/// Copies a cyclic reference while preserving its target.
+SchemaObject cyclicRefWithNullability(SchemaObject schema, bool isNullable) {
+  final ref = schema as _CyclicRefSchema;
+  return _CyclicRefSchema(
+    refPointer: ref.refPointer,
+    targetName: ref.targetName,
+    name: ref.name,
+    isNullable: isNullable,
+  );
+}
 
 /// Returns the target spec name for a cyclic-ref sentinel.
 ///

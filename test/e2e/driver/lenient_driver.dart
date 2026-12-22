@@ -57,7 +57,59 @@ String _describe(Market market) => switch (market) {
 };
 
 Future<void> main(List<String> args, SendPort port) async {
+  final byName = <String, dynamic>{
+    'home': {
+      'kind': 'football',
+      'goals': 2,
+      'extension': 7,
+      'details': [
+        {'label': 'tag', 'extension': 42},
+      ],
+    },
+    'additionalProperties': _basketball(),
+  };
   final portfolio = await _portfolio({
+    'byName': byName,
+    'recursiveRows': [
+      {
+        'child': [<Object>[]],
+      },
+    ],
+    'cats': {
+      'tabby': [
+        {'species': 'cat', 'extension': 7},
+      ],
+    },
+    'measurements': {'large': 9007199254740993, 'fraction': 1.5, 'empty': null},
+    'numberLists': {
+      'a': [9007199254740993, 1.5, null],
+    },
+    'aliasNumbers': {'a': 9007199254740993},
+    'decimalNumbers': {'a': 9007199254740993, 'b': 1.5},
+    'integerNumbers': {'a': 1.0},
+    'numberRegistries': {
+      'first': {'large': 9007199254740993},
+    },
+    'customNumbers': {'a': 9007199254740993},
+    'namedNumberEnums': {'a': 9007199254740993, 'b': 1.5},
+    'numberEnums': {
+      'a': [9007199254740993, 1.5, null],
+    },
+    'integerEnums': {'a': 1.0},
+    'decimalRegistries': {
+      'first': {'large': 9007199254740993},
+    },
+    'integerRegistries': {
+      'first': {'a': 1.0},
+    },
+    'children': {
+      'missing': null,
+      'child': {
+        'markets': [],
+        'additionalProperties': 'declared',
+        'extra': 'kept',
+      },
+    },
     'main': {'kind': 'tennis', 'sets': 3},
     'markets': [
       {'kind': 'football', 'goals': 2},
@@ -83,7 +135,27 @@ Future<void> main(List<String> args, SendPort port) async {
     }
   }
 
+  final Map<String, Market> inlineMap = portfolio.byName!;
+  final registry = Registry.fromJson(byName);
+  final child = portfolio.children!['child']!;
+  const cat = Cat(species: 'cat');
+  final catA = Cat.fromJson({'species': 'cat', 'x': 1, 'y': 2});
+  final catB = Cat.fromJson({'species': 'cat', 'y': 2, 'x': 1});
+  final constructed = Portfolio(markets: [], rows: [inlineMap]);
+  final List<Map<String, Market>>? typedRows = constructed.rows;
   port.send({
+    'constructedRows': typedRows == null ? null : constructed.toJson()['rows'],
+    'sameCatHash': catA == catB && {catA}.contains(catB),
+    'constCatExtras': cat.additionalProperties,
+    'emptyExtras': Portfolio(markets: []).additionalProperties2,
+    'childDeclared': child.additionalProperties,
+    'childExtras': child.additionalProperties2,
+    'inlineMap': inlineMap.map((key, value) => MapEntry(key, _describe(value))),
+    'registry': registry.additionalProperties.map(
+      (key, value) => MapEntry(key, _describe(value)),
+    ),
+    'registryJson': registry.toJson(),
+    'absentInlineMap': Portfolio.fromJson({'markets': []}).byName,
     'markets': [for (final m in portfolio.markets) _describe(m)],
     'main': _describe(portfolio.main!),
     'unknownJson': unknown.json,

@@ -91,6 +91,23 @@ void main() {
     });
   });
 
+  test('numeric decimal inline maps keep num with the string setting', () async {
+    final fixture = await generateFixture(
+      'lenient_union.yaml',
+      decimalType: DecimalType.string,
+    );
+    final source = fixture.files['models/portfolio.dart']!;
+    expect(source, contains('final Map<String, num>? decimalNumbers;'));
+    expect(
+      source,
+      matches(
+        RegExp(
+          r"_mapFromJson<num>\(\s*json\['decimalNumbers'\], \(v\) => v as num\)",
+        ),
+      ),
+    );
+  });
+
   group('string types', () {
     late Map<String, String> files;
 

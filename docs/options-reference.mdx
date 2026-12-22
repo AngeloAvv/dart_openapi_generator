@@ -144,7 +144,7 @@ with `toString()`. There is no option for them, and neither this nor `date_type`
 | `uuid_type` | `uuid_value` (default) | `UuidValue` | [`uuid`](https://pub.dev/packages/uuid) `^4.5.0` |
 | `uuid_type` | `string` | `String` | — |
 | `decimal_type` | `decimal` (default) | `Decimal` | [`decimal`](https://pub.dev/packages/decimal) `^3` |
-| `decimal_type` | `string` | `String`, or `double` for `type: number` | — |
+| `decimal_type` | `string` | `String`, or `double` for `type: number` (`num` in an [inline map](/generated-code#inline-maps)) | — |
 
 `decimal` applies to both `type: string` and `type: number` with `format: decimal`. On the wire a
 `UuidValue` is its string, a `Decimal` of `type: string` is its string (the digits are kept

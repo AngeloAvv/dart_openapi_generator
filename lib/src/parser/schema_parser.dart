@@ -811,8 +811,7 @@ final class SchemaParser {
       ),
       NullSchema() => NullSchema(name: name, description: description),
       AnySchema() => AnySchema(name: name, description: description),
-      // Cyclic-ref sentinel: not constructible from here.
-      _ => schema,
+      _ => cyclicRefWithNullability(schema, isNullable),
     };
   }
 

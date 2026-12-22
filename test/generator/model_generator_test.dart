@@ -495,6 +495,125 @@ void main() {
   });
 
   group('ModelGenerator — additionalProperties', () {
+    test('standalone inline union variants keep declared-only codecs', () {
+      final doc = _makeDoc(
+        schemas: {
+          'Choice': const OneOfSchema(
+            name: 'Choice',
+            variants: [
+              ObjectSchema(
+                properties: [
+                  SchemaProperty(
+                    specName: 'label',
+                    schema: PrimitiveSchema(primitiveType: 'string'),
+                    isRequired: true,
+                  ),
+                ],
+                required: ['label'],
+                additionalProperties: PrimitiveSchema(primitiveType: 'integer'),
+              ),
+              ObjectSchema(properties: [], required: []),
+            ],
+          ),
+        },
+      );
+      final source = _source(doc, 'models/choice.dart');
+      expect(source, contains('final String label;'));
+      expect(source, isNot(contains('additionalProperties')));
+    });
+
+    test(
+      'array typedefs keep anonymous map items compatible with responses',
+      () {
+        final doc = _makeDoc(
+          schemas: {
+            'Rows': const ArraySchema(
+              name: 'Rows',
+              items: ArraySchema(
+                items: ObjectSchema(
+                  isNullable: true,
+                  properties: [],
+                  required: [],
+                  additionalProperties: ObjectSchema(
+                    name: 'Market',
+                    properties: [],
+                    required: [],
+                  ),
+                ),
+              ),
+            ),
+            'Market': const ObjectSchema(
+              name: 'Market',
+              properties: [],
+              required: [],
+            ),
+          },
+        );
+        final source = _source(doc, 'models/rows.dart');
+        expect(
+          source,
+          contains('typedef Rows = List<List<Map<String, dynamic>?>>;'),
+        );
+        expect(source, isNot(contains("import 'market.dart'")));
+      },
+    );
+
+    // `.map<String, V>(...)` calls nested in place took the formatter seconds
+    // per property: the conversion has to stay in a file-level helper.
+    test('nested inline maps decode through the file-level helpers', () {
+      final doc = _makeDoc(
+        schemas: {
+          'Limits': const ObjectSchema(
+            name: 'Limits',
+            properties: [
+              SchemaProperty(
+                specName: 'byName',
+                schema: ObjectSchema(
+                  properties: [],
+                  required: [],
+                  additionalProperties: ObjectSchema(
+                    properties: [],
+                    required: [],
+                    additionalProperties: PrimitiveSchema(
+                      primitiveType: 'integer',
+                    ),
+                  ),
+                ),
+                isRequired: false,
+              ),
+            ],
+            required: [],
+          ),
+        },
+      );
+      final src = _source(doc, 'models/limits.dart');
+      expect(src, contains('final Map<String, Map<String, int>>? byName;'));
+      expect(src, contains('_mapFromJson<int>(v, (v) => _intFromJson(v))'));
+      expect(src, isNot(contains('.map<String,')));
+    });
+
+    test('a scalar model with a colliding extras field stays const', () {
+      final doc = _makeDoc(
+        schemas: {
+          'Config': const ObjectSchema(
+            name: 'Config',
+            properties: [
+              SchemaProperty(
+                specName: 'additionalProperties',
+                schema: PrimitiveSchema(primitiveType: 'string'),
+                isRequired: true,
+              ),
+            ],
+            required: ['additionalProperties'],
+            additionalProperties: PrimitiveSchema(primitiveType: 'string'),
+          ),
+        },
+      );
+      final src = _source(doc, 'models/config.dart');
+      expect(src, contains('const Config('));
+      expect(src, contains('this.additionalProperties2 = const {}'));
+    });
+
     test(
       'additionalProperties: true → Map<String, dynamic> field named additionalProperties',
       () {

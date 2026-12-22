@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed (breaking)
+
+- **Inline maps are typed after their value schema.** A property with only `additionalProperties: <schema>` was a `Map<String, dynamic>` holding raw JSON. It is now a `Map<String, V>`, decoded and encoded value by value, in array items and nested maps too. A `number` value with no `format` is a `num`, so large integers are not rounded, and the number enums and maps reached from an inline map are `num` as well. The models reached from a map value get an `additionalProperties` field that keeps the undeclared keys, as the raw map did, unless the schema sets `additionalProperties: false`.
+
+### Changed
+
+- **`additionalProperties` is an optional constructor parameter**, defaulting to an empty map. It was `required`.
+
+### Fixed
+
+- **Equal models with maps have equal hash codes.** `hashCode` depended on the order of the map entries, which `==` ignores.
+- **A nullable `$ref` that is part of a cycle stays nullable.** A `null` array item or map value of such a type threw.
+
 ## [0.8.0] - 2026-12-19
 
 ### Added

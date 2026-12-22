@@ -70,7 +70,7 @@ All parameters are set in the `options:` block of your `build.yaml` (see [Setup]
 | `client_name` | `String` | `'ApiClient'` | Name of the generated aggregator class |
 | `date_time_converter` | `String` | `'iso8601'` | `'iso8601'` → ISO 8601 strings; `'timestamp'` → milliseconds since epoch |
 | `uuid_type` | `String` | `'uuid_value'` | Dart type of `format: uuid`. `'uuid_value'` → `UuidValue` from `package:uuid` (add `uuid: ^4.5.0` to your dependencies); `'string'` → `String`. A spec that uses the format without the package fails the build with the fix to apply |
-| `decimal_type` | `String` | `'decimal'` | Dart type of `format: decimal`, on `type: string` and `type: number`. `'decimal'` → `Decimal` from `package:decimal` (add `decimal: ^3` to your dependencies); `'string'` → `String` (`double` for `type: number`). Same dependency check as `uuid_type` |
+| `decimal_type` | `String` | `'decimal'` | Dart type of `format: decimal`, on `type: string` and `type: number`. `'decimal'` → `Decimal` from `package:decimal` (add `decimal: ^3` to your dependencies); `'string'` → `String` (`double` for `type: number`, or `num` for typed inline map values and extra values in models they reach). Same dependency check as `uuid_type` |
 | `date_type` | `String` | `'date_time'` | Dart type of `format: date`. `'date_time'` → a `DateTime` at UTC midnight, written as `yyyy-MM-dd`; `'string'` → a `String`. `date_time_converter` only applies to `date-time` |
 | `model_class_modifier` | `String` | `'final'` | Class modifier on generated models. `'none'` drops it so models can be mocked — see [Testing](https://docs.page/angeloavv/dart_openapi_generator/advanced#testing) |
 | `unknown_discriminator` | `String` | `'strict'` | What `fromJson` does with a discriminator value the `oneOf` has no variant for. `'strict'` throws an `ArgumentError`; `'lenient'` returns the union's generated `Unknown<Name>` variant, which keeps the raw payload — see [Unknown variants](https://docs.page/angeloavv/dart_openapi_generator/generated-code#unknown-variants) |
@@ -104,7 +104,7 @@ The barrel file's name is derived from `output_dir`'s last path segment, not har
 Each `object` schema in `components/schemas` becomes a `final class` with:
 
 - `final` fields for every property (nullable or non-nullable based on the `required` list)
-- Named constructor (`const` when all fields are primitives or enums with no `DateTime` / `List` / `Map`)
+- Named constructor (`const` when all fields are primitives or enums with no `DateTime` / `List` / `Map`; the generated `additionalProperties` of a model that does not declare it does not count)
 - `factory fromJson(Map<String, dynamic> json)` — throws `ArgumentError` for missing required fields
 - `Map<String, dynamic> toJson()`
 - `copyWith(...)` — nullable fields use an `_Undefined` sentinel to distinguish `null` from "not provided"

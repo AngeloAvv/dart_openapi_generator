@@ -23,13 +23,137 @@ components:
     Portfolio:
       type: object
       required: [markets]
+      additionalProperties:
+        type: string
       properties:
+        additionalProperties:
+          type: string
         main:
           $ref: '#/components/schemas/Market'
+        byName:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/Market'
+        cats:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              $ref: '#/components/schemas/Cat'
+        measurements:
+          type: object
+          additionalProperties:
+            type: number
+            nullable: true
+        numberLists:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: number
+              nullable: true
+        aliasNumbers:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/NumberAlias'
+        decimalNumbers:
+          type: object
+          additionalProperties:
+            type: number
+            format: decimal
+        integerNumbers:
+          type: object
+          additionalProperties:
+            type: integer
+        numberRegistries:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/NumberRegistry'
+        customNumbers:
+          type: object
+          additionalProperties:
+            type: number
+            format: custom
+        namedNumberEnums:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/ExactNumber'
+        numberEnums:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: number
+              enum: [9007199254740993, 1.5]
+              nullable: true
+        integerEnums:
+          type: object
+          additionalProperties:
+            type: integer
+            enum: [1, 2]
+        decimalRegistries:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/DecimalRegistry'
+        integerRegistries:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/IntegerRegistry'
+        recursiveRows:
+          $ref: '#/components/schemas/RecursiveRows'
+        rows:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/Rows'
+        children:
+          type: object
+          additionalProperties:
+            anyOf:
+              - $ref: '#/components/schemas/Portfolio'
+              - type: 'null'
         markets:
           type: array
           items:
             $ref: '#/components/schemas/Market'
+    ExactNumber:
+      type: number
+      enum: [9007199254740993, 1.5]
+    BaseNumber:
+      type: number
+    NumberAlias:
+      allOf:
+        - $ref: '#/components/schemas/BaseNumber'
+    NumberRegistry:
+      type: object
+      additionalProperties:
+        type: number
+    IntegerRegistry:
+      type: object
+      additionalProperties:
+        type: integer
+    DecimalRegistry:
+      type: object
+      additionalProperties:
+        type: number
+        format: decimal
+    RecursiveRows:
+      type: array
+      items:
+        type: object
+        additionalProperties:
+          type: array
+          items:
+            $ref: '#/components/schemas/RecursiveRows'
+    Rows:
+      type: array
+      items:
+        type: object
+        additionalProperties:
+          $ref: '#/components/schemas/Market'
+    Registry:
+      type: object
+      additionalProperties:
+        $ref: '#/components/schemas/Market'
     Market:
       oneOf:
         - $ref: '#/components/schemas/Football'
@@ -47,6 +171,15 @@ components:
           type: string
         goals:
           type: integer
+        details:
+          type: array
+          items:
+            $ref: '#/components/schemas/Detail'
+    Detail:
+      type: object
+      properties:
+        label:
+          type: string
     Tennis:
       type: object
       required: [kind, sets]

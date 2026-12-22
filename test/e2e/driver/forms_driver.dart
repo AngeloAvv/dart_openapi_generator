@@ -122,6 +122,20 @@ Future<void> main(List<String> args, SendPort port) async {
       related: [multipart.Metadata(source: 'mail')],
     ),
   );
+  // Inline maps of values without a `toJson`, alone and as array items
+  await multipart.ApiClient(dio: dio).tickets.createTicket(
+    multipart.TicketForm(
+      title: 'Toner',
+      priority: multipart.Priority.enum2,
+      status: multipart.Status.open,
+      dueAt: DateTime.utc(2026, 10, 21),
+      labels: [],
+      deadlines: {'first': DateTime.utc(2026, 11, 1)},
+      history: [
+        {'opened': DateTime.utc(2026, 10, 1)},
+      ],
+    ),
+  );
 
   // multipart/form-data with files: the same body sent twice
   final documents = files.ApiClient(dio: dio).documents;
