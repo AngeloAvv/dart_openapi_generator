@@ -130,6 +130,26 @@
           }
         }
       }
+    },
+    "/exists": {
+      "head": {
+        "operationId": "exists",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "default": {
+            "description": "any",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {

@@ -243,7 +243,7 @@ final class ServiceGenerator {
 
     for (final op in ops) {
       // Return type imports
-      final primary = _selectPrimary2xx(op.responses);
+      final primary = _selectPrimary2xx(op);
       // A null-only schema has no generated model: the method returns void.
       if (primary != null &&
           primary.schema != null &&
@@ -380,7 +380,7 @@ final class ServiceGenerator {
       specName =
           isRequest
               ? '$base${op.requestBody?.suffix ?? ''}Request'
-              : '$base${responseSuffix(_selectPrimary2xx(op.responses)!.statusCode)}';
+              : '$base${responseSuffix(_selectPrimary2xx(op)!.statusCode)}';
     }
 
     final import = _modelImport(specName);
@@ -486,10 +486,10 @@ final class ServiceGenerator {
       }
       final responseDoc = switch (responseKind) {
         _ResponseKind.text =>
-          'Returns the `${_selectPrimary2xx(op.responses)!.mediaType}` '
+          'Returns the `${_selectPrimary2xx(op)!.mediaType}` '
               'response body as text.',
         _ResponseKind.bytes =>
-          'Returns the `${_selectPrimary2xx(op.responses)!.mediaType}` '
+          'Returns the `${_selectPrimary2xx(op)!.mediaType}` '
               'response body as raw bytes.',
         _ => null,
       };
@@ -1739,15 +1739,18 @@ final class ServiceGenerator {
 
   // Sort remaining 2xx keys so selection is deterministic regardless of
   // insertion order in the parsed spec map. `default` covers the codes not
-  // declared, so it is the success response only when no 2xx one is.
-  ResponseObject? _selectPrimary2xx(Map<String, ResponseObject> responses) =>
-      responses['200'] ??
-      responses['201'] ??
-      (responses.entries.where((e) => e.key.startsWith('2')).toList()
-            ..sort((a, b) => a.key.compareTo(b.key)))
-          .firstOrNull
-          ?.value ??
-      responses['default'];
+  // declared, so it is the success response only when no 2xx one is. A HEAD
+  // response never has a body, so there `default` leaves nothing to decode.
+  ResponseObject? _selectPrimary2xx(OperationItem op) {
+    final responses = op.responses;
+    return responses['200'] ??
+        responses['201'] ??
+        (responses.entries.where((e) => e.key.startsWith('2')).toList()
+              ..sort((a, b) => a.key.compareTo(b.key)))
+            .firstOrNull
+            ?.value ??
+        (op.method.toLowerCase() == 'head' ? null : responses['default']);
+  }
 
   /// Resolves the Dart return type of [op], recording into [non200Primary] the
   /// operations whose primary 2xx response is not `200`, and into
@@ -1762,8 +1765,9 @@ final class ServiceGenerator {
     List<String> non200Primary,
     List<String> untypedPrimary,
   ) {
-    final primary = _selectPrimary2xx(op.responses);
+    final primary = _selectPrimary2xx(op);
     if (primary == null) {
+      if (op.responses.containsKey('default')) return _ReturnType.void$;
       onWarning?.call(
         'Operation "${op.operationId ?? "${op.method} ${op.path}"}" has no 2xx '
         'or default response — returning Future<void>.',
@@ -1799,7 +1803,7 @@ final class ServiceGenerator {
 
   /// How the generated method decodes the primary 2xx response of [op].
   _ResponseKind _responseKind(OperationItem op) {
-    final primary = _selectPrimary2xx(op.responses);
+    final primary = _selectPrimary2xx(op);
     return switch (primary?.kind) {
       null => _ResponseKind.none,
       // A body that can only be `null` (`{type: 'null'}`, inline or as a

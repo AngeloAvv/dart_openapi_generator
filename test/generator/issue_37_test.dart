@@ -29,6 +29,11 @@ void main() {
     expect(service, contains('Future<Range> getRange('));
   });
 
+  test('a HEAD default response has no body to decode', () {
+    expect(service, contains('Future<void> exists('));
+    expect(warnings.where((w) => w.contains('exists')), isEmpty);
+  });
+
   test('a default response without content returns void, unwarned', () {
     expect(service, contains('Future<void> ping('));
     expect(warnings.where((w) => w.contains('ping')), isEmpty);
