@@ -1,3 +1,4 @@
+import '../model/schema_object.dart';
 import '../model/spec_document.dart';
 import '../name_registry/name_converter.dart';
 import '../name_registry/name_registry.dart';
@@ -54,6 +55,9 @@ final class ModelLayout {
 
   final NameRegistry _registry;
 
+  /// Array component spec name → whether it accepts `null`.
+  final Map<String, bool> _arrayComponents;
+
   const ModelLayout._(
     this._fileBySpecName,
     this._membersByFile,
@@ -62,7 +66,18 @@ final class ModelLayout {
     this._wrapperSpecByClassName,
     this.oneOfPlan,
     this._registry,
+    this._arrayComponents,
   );
+
+  /// `null` unless [schema] refers back to an array component; otherwise
+  /// whether that component accepts `null`. Its typedef cannot be recursive,
+  /// so the list stays as received from there on.
+  bool? cyclicArrayRefNullability(SchemaObject schema) {
+    final target = aliasTarget(schema);
+    return isCyclicRef(target)
+        ? _arrayComponents[cyclicRefTargetName(target)]
+        : null;
+  }
 
   /// Builds the layout for [document].
   ///
@@ -167,6 +182,11 @@ final class ModelLayout {
       wrapperSpecByClassName,
       plan,
       registry,
+      {
+        for (final entry in document.schemas.entries)
+          if (isArrayComponent(entry.value, document.schemas))
+            entry.key: entry.value.isNullable,
+      },
     );
   }
 

@@ -1890,6 +1890,11 @@ final class ServiceGenerator {
     final target = aliasTarget(schema);
     if (isUntypedSchema(schema)) return (type: 'Object?', decoder: value);
     if (target is NullSchema) return (type: 'Null', decoder: '$value as Null');
+    if (_layout.cyclicArrayRefNullability(schema) case final nullable?) {
+      return nullable || _isNullableItem(schema)
+          ? (type: 'List<dynamic>?', decoder: '$value as List<dynamic>?')
+          : (type: 'List<dynamic>', decoder: '$value as List<dynamic>');
+    }
     final String type;
     final String decoder;
     if (target is ArraySchema) {

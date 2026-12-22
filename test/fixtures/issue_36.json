@@ -637,6 +637,86 @@
           }
         }
       }
+    },
+    "/tree": {
+      "get": {
+        "operationId": "readTree",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tree"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tree-map": {
+      "get": {
+        "operationId": "readTreeMap",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "$ref": "#/components/schemas/Tree"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/nullable-rows": {
+      "get": {
+        "operationId": "listNullableRows",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "nullable": true,
+                      "allOf": [
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "n": {
+                                "type": "string"
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -697,6 +777,15 @@
         "type": "array",
         "items": {
           "$ref": "#/components/schemas/Alias"
+        }
+      },
+      "Tree": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/components/schemas/Tree"
+          }
         }
       }
     }

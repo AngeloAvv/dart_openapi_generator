@@ -88,7 +88,7 @@ final class ModelGenerator {
   Map<String, String> generate(SpecDocument document) {
     _arrayComponents = {
       for (final entry in document.schemas.entries)
-        if (_isArrayComponent(entry.value, document.schemas)) entry.key,
+        if (isArrayComponent(entry.value, document.schemas)) entry.key,
     };
     _nullableComponents = {
       for (final entry in document.schemas.entries)
@@ -1930,23 +1930,6 @@ final class ModelGenerator {
       true,
     _ => false,
   };
-
-  /// Whether [schema] is an array, or an alias of one in [schemas]: an alias
-  /// inside a cycle only holds the cyclic reference to its target.
-  bool _isArrayComponent(
-    SchemaObject schema,
-    Map<String, SchemaObject> schemas,
-  ) {
-    final seen = <String>{};
-    var target = aliasTarget(schema);
-    while (isCyclicRef(target)) {
-      final name = cyclicRefTargetName(target);
-      final next = schemas[name];
-      if (next == null || !seen.add(name)) return false;
-      target = aliasTarget(next);
-    }
-    return target is ArraySchema;
-  }
 
   /// Whether [schema] refers back, directly or through aliases, to an array
   /// component being expanded. The typedef cannot be recursive nor supply a

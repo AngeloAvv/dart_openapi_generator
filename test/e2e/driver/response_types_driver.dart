@@ -10,6 +10,7 @@ import 'generated.dart';
 
 class _CannedAdapter implements HttpClientAdapter {
   String body = '';
+  int status = 200;
 
   @override
   Future<ResponseBody> fetch(
@@ -18,7 +19,7 @@ class _CannedAdapter implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async => ResponseBody.fromString(
     body,
-    200,
+    status,
     headers: {
       Headers.contentTypeHeader: [Headers.jsonContentType],
     },
@@ -98,6 +99,17 @@ Future<void> main(List<String> args, SendPort port) async {
         final rows = await api.listNestedWrappedRows();
         return rows.map((r) => r.map((row) => row.n).toList()).toList();
       }()}';
+
+  await call('readTree', '[{"a":[{"b":[]}]}]', api.readTree);
+  await call('readTreeMap', '{"k":[{"a":[{}]}]}', api.readTreeMap);
+  await call('listNullableRows', 'null', api.listNullableRows);
+  adapter.status = 202;
+  adapter.body = '[{"name":"x"}]';
+  decoded['listItems'] =
+      '${[for (final item in await api.listItems()) item.name]}';
+  adapter.status = 206;
+  adapter.body = '{"id":1}';
+  decoded['getJob'] = '${(await api.getJob()).id}';
 
   port.send(decoded);
 }

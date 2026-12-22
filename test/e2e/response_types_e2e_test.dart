@@ -35,6 +35,20 @@ void main() {
     expect(decoded['nestedWrappedRows'], '[[y]]');
   });
 
+  test('recursive array refs inside maps stay raw lists', () {
+    expect(decoded['readTree'], '[{a: [{b: []}]}]');
+    expect(decoded['readTreeMap'], '{k: [{a: [{}]}]}');
+  });
+
+  test('a nullable intermediate allOf keeps the response nullable', () {
+    expect(decoded['listNullableRows'], 'null');
+  });
+
+  test('statuses other than 200 decode', () {
+    expect(decoded['listItems'], '[x]');
+    expect(decoded['getJob'], '1');
+  });
+
   test('binary strings, unions without a class and allOf primitives', () {
     expect(decoded['readBlobs'], '{k: xx}');
     expect(decoded['readLoose'], '{a: 1, b: c}');

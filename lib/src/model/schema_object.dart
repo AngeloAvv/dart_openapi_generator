@@ -345,3 +345,17 @@ SchemaObject aliasTarget(SchemaObject schema) => switch (schema) {
   AllOfSchema(schemas: [final member]) => aliasTarget(member),
   _ => schema,
 };
+
+/// Whether [schema] is an array, or an alias of one in [schemas]: an alias
+/// inside a cycle only holds the cyclic reference to its target.
+bool isArrayComponent(SchemaObject schema, Map<String, SchemaObject> schemas) {
+  final seen = <String>{};
+  var target = aliasTarget(schema);
+  while (isCyclicRef(target)) {
+    final name = cyclicRefTargetName(target);
+    final next = schemas[name];
+    if (next == null || !seen.add(name)) return false;
+    target = aliasTarget(next);
+  }
+  return target is ArraySchema;
+}
