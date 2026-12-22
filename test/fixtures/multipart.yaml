@@ -111,6 +111,18 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Metadata'
+        deadlines:
+          type: object
+          additionalProperties:
+            type: string
+            format: date-time
+        history:
+          type: array
+          items:
+            type: object
+            additionalProperties:
+              type: string
+              format: date-time
     Ticket:
       type: object
       required: [id]

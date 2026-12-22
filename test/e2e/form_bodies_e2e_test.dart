@@ -102,6 +102,9 @@ void main() {
         'content-type: $contentType\r\n\r\n$content';
 
     test('text fields, then the typed and JSON parts', () {
+      final maps = body(request('/tickets', 1));
+      expect(maps, contains('{"first":"2026-11-01T00:00:00.000Z"}'));
+      expect(maps, contains('{"opened":"2026-10-01T00:00:00.000Z"}'));
       expect(parts(request('/tickets')), [
         field('title', 'Printer on fire'),
         field('priority', '2'),
