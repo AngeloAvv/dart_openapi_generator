@@ -92,7 +92,7 @@ final class OperationParser {
           sources,
           specVersion,
         )) {
-          final base = baseNames[pointer]!;
+          final base = baseNames[(pathKey.toString(), pointer)]!;
           if (base.isEmpty) continue;
           if (op['requestBody'] case final Map body) {
             final (resolved, _) = _followRefs(
@@ -224,7 +224,7 @@ final class OperationParser {
             pathLevelParams,
             pathServers,
             documentSecurity,
-            baseNames[opPointer]!,
+            baseNames[(pathKey.toString(), opPointer)]!,
             modelNames,
           ),
         );
@@ -258,17 +258,19 @@ final class OperationParser {
     }
   }
 
-  /// The base name of every operation of [paths], keyed by its pointer.
+  /// The base name of every operation of [paths], keyed by the path it is
+  /// mounted on and its pointer: paths referencing one Path Item share the
+  /// pointer.
   ///
   /// Two operations that convert to the same one would share their inline
   /// schema names, so the later one is numbered. The standard operations are
   /// named first: a 3.2 `query` or additional operation never takes over a
   /// name one of them already had.
-  Map<String, String> _allocateBaseNames(
+  Map<(String, String), String> _allocateBaseNames(
     Map<String, dynamic> paths,
     String specVersion,
   ) {
-    final operations = <(bool, String, String)>[];
+    final operations = <(bool, (String, String), String)>[];
     paths.forEach((pathKey, pathItemRaw) {
       if (pathItemRaw is! Map) return;
       final (pathItem, sources) = _resolvePathItem(
@@ -282,7 +284,7 @@ final class OperationParser {
       )) {
         operations.add((
           _kStandardMethods.contains(method),
-          pointer,
+          (pathKey.toString(), pointer),
           operationBaseName(
             op['operationId'] as String?,
             method,
@@ -294,11 +296,10 @@ final class OperationParser {
     final taken = <String>{};
     return {
       for (final first in [true, false])
-        for (final (standard, pointer, natural) in operations)
+        for (final (standard, key, natural) in operations)
           if (standard == first)
             // An empty base is left alone: the name registry reports it.
-            pointer:
-                natural.isEmpty ? natural : _uniqueBaseName(natural, taken),
+            key: natural.isEmpty ? natural : _uniqueBaseName(natural, taken),
     };
   }
 

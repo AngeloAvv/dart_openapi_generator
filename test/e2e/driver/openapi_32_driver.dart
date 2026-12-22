@@ -71,6 +71,10 @@ Future<void> main(List<String> args, SendPort port) async {
     BaseOptions(baseUrl: 'https://api.test', queryParameters: {'page': 1}),
   )..httpClientAdapter = adapter;
   await ApiClient(dio: defaulted).default_.searchText(qs: 'page');
+  await api.getMirrorA();
+  await api.getMirrorB();
+  await api.uploadForm(body: const UploadFormRequest(x: 'y'));
+  await api.uploadForm2();
 
   // Through the default adapter and a raw socket, to read the method as it
   // arrives.

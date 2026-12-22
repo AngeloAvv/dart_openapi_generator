@@ -70,4 +70,12 @@ void main() {
   test('a whole querystring does not suppress a Dio default', () {
     expect(requests[15], 'GET /search-text page&page=1');
   });
+
+  test('paths sharing a Path Item keep their own names', () {
+    expect(requests.sublist(16, 18), ['GET /mirror-a ', 'GET /mirror-b ']);
+  });
+
+  test('a 3.2 operation does not take a media type method name', () {
+    expect(requests.sublist(18, 20), ['POST /upload ', 'QUERY /upload-query ']);
+  });
 }

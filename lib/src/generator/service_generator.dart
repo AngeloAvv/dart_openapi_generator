@@ -2863,18 +2863,16 @@ final class ServiceGenerator {
   /// Two operations whose ids convert to the same name keep both: the later
   /// one gets a numeric suffix.
   Map<OperationItem, String> _allocateMethodNames(List<OperationItem> ops) {
-    // The methods of the further media types come last: they are numbered
-    // around the names the spec's own operations have.
-    // Before them, and for the same reason as in the parser, the standard
-    // operations come ahead of the 3.2 ones: different base names can still
-    // convert to the same member name.
-    int rank(OperationItem op) {
-      if (op.requestBody?.suffix.isNotEmpty ?? false) return 2;
-      return _standardMethods.contains(op.method.toLowerCase()) ? 0 : 1;
-    }
+    // The standard operations are named before the 3.2 ones, their further
+    // media types included: different base names can still convert to the
+    // same member name. In each group the methods of the further media types
+    // come last, numbered around the names the spec's own operations have.
+    int rank(OperationItem op) =>
+        (_standardMethods.contains(op.method.toLowerCase()) ? 0 : 2) +
+        ((op.requestBody?.suffix.isNotEmpty ?? false) ? 1 : 0);
 
     final ordered = [
-      for (var r = 0; r < 3; r++)
+      for (var r = 0; r < 4; r++)
         for (final op in ops)
           if (rank(op) == r) op,
     ];

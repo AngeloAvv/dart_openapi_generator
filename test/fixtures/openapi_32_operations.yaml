@@ -89,7 +89,25 @@ paths:
       operationId: getItem
       requestBody: {content: {application/json: {schema: {type: object, properties: {x: {type: string}}}}}}
       responses: {'204': {description: ok}}
+  /mirror-a: {$ref: '#/components/pathItems/Mirror'}
+  /mirror-b: {$ref: '#/components/pathItems/Mirror'}
+  /upload-query:
+    query:
+      operationId: uploadForm
+      responses: {'204': {description: ok}}
+  /upload:
+    post:
+      operationId: upload
+      requestBody:
+        content:
+          application/json: {schema: {type: object, properties: {x: {type: string}}}}
+          application/x-www-form-urlencoded: {schema: {type: object, properties: {x: {type: string}}}}
+      responses: {'204': {description: ok}}
 components:
+  pathItems:
+    Mirror:
+      get:
+        responses: {'204': {description: ok}}
   schemas:
     GetItem:
       type: object
