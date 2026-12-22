@@ -202,6 +202,27 @@ final class OperationParser {
       ..._componentNames,
     };
 
+    // Base names go to the standard operations first, so that a 3.2 `query`
+    // or additional operation never takes over an existing method name.
+    final standardNames = <(String, String), String>{};
+    paths.forEach((pathKey, pathItemRaw) {
+      if (pathItemRaw is! Map) return;
+      final (pathItem, _) = _resolvePathItem(
+        Map<String, dynamic>.from(pathItemRaw),
+        '#/paths/${_encodePointerSegment(pathKey.toString())}',
+      );
+      for (final method in _kStandardMethods) {
+        if (pathItem[method] case final Map operation) {
+          standardNames[(pathKey.toString(), method)] = _baseName(
+            operation,
+            method,
+            pathKey.toString(),
+            baseNames,
+          );
+        }
+      }
+    });
+
     paths.forEach((pathKey, pathItemRaw) {
       if (pathItemRaw is! Map) return;
       final (pathItem, sources) = _resolvePathItem(
@@ -222,6 +243,9 @@ final class OperationParser {
         specVersion,
       )) {
         final operation = Map<String, dynamic>.from(raw);
+        final baseName =
+            standardNames[(pathKey.toString(), method)] ??
+            _baseName(operation, method, pathKey.toString(), baseNames);
         operations.add(
           _parseOperation(
             operation,
@@ -231,7 +255,7 @@ final class OperationParser {
             pathLevelParams,
             pathServers,
             documentSecurity,
-            baseNames,
+            baseName,
             modelNames,
           ),
         );
@@ -265,6 +289,17 @@ final class OperationParser {
     }
   }
 
+  /// The base name of the operation [op], added to [taken].
+  String _baseName(Map op, String method, String path, Set<String> taken) {
+    final natural = operationBaseName(
+      op['operationId'] as String?,
+      method,
+      path,
+    );
+    // An empty base is left alone: the name registry reports it.
+    return natural.isEmpty ? natural : _uniqueBaseName(natural, taken);
+  }
+
   /// [natural] if no operation took it yet, else `<natural>_<n>_` for the
   /// smallest `n` from 2 that is free; the result is added to [taken].
   ///
@@ -291,16 +326,10 @@ final class OperationParser {
     List<ParameterObject> pathLevelParams,
     List<ServerObject> pathServers,
     List<SecurityRequirement> documentSecurity,
-    Set<String> baseNames,
+    String baseName,
     Set<String> modelNames,
   ) {
     final operationId = op['operationId'] as String?;
-    final naturalBase = operationBaseName(operationId, method, path);
-    // An empty base is left alone: the name registry reports it.
-    final baseName =
-        naturalBase.isEmpty
-            ? naturalBase
-            : _uniqueBaseName(naturalBase, baseNames);
     final summary = op['summary'] as String?;
     final description = op['description'] as String?;
     final tags = (op['tags'] as List? ?? []).cast<String>();

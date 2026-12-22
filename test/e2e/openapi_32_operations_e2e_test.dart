@@ -51,4 +51,13 @@ void main() {
   test('an absent querystring sends none', () {
     expect(requests[8], 'GET /search ');
   });
+
+  test('an untyped form querystring takes a map or a string', () {
+    expect(requests[9], 'GET /search-any a=b+c&n=1&n=2');
+    expect(requests[10], 'GET /search-any x=1&y=2');
+  });
+
+  test('a QUERY operation does not take the name of a standard one', () {
+    expect(requests[11], 'GET /clash-other ');
+  });
 }

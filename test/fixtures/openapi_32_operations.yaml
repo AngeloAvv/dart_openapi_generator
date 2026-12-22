@@ -49,6 +49,25 @@ paths:
           in: querystring
           content: {text/plain: {schema: {type: string}}}
       responses: {'204': {description: ok}}
+  /search-any:
+    get:
+      operationId: searchAny
+      parameters:
+        - name: qs
+          in: querystring
+          content: {application/x-www-form-urlencoded: {schema: {}}}
+      responses: {'204': {description: ok}}
+  /clash:
+    query:
+      operationId: clash_item
+      responses: {'204': {description: ok}}
+    get:
+      operationId: listClash
+      responses: {'204': {description: ok}}
+  /clash-other:
+    get:
+      operationId: clashItem
+      responses: {'204': {description: ok}}
 components:
   schemas:
     Color: {type: string, enum: [red, dark-blue]}

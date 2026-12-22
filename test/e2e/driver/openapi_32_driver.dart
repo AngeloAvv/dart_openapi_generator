@@ -54,6 +54,14 @@ Future<void> main(List<String> args, SendPort port) async {
   await api.searchJson(qs: Filter(a: 'x y'));
   await api.searchText(qs: 'a b&c');
   await api.search();
+  await api.searchAny(
+    qs: {
+      'a': 'b c',
+      'n': [1, 2],
+    },
+  );
+  await api.searchAny(qs: 'x=1&y=2');
+  await api.clashItem();
 
   // Through the default adapter and a raw socket, to read the method as it
   // arrives.

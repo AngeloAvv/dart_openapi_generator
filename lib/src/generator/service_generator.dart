@@ -145,7 +145,10 @@ final class ServiceGenerator {
       if (bodyPlans.values.any((p) => p.needsJsonEncode) ||
           ops.any(
             (op) => op.parameters.any(
-              (p) => _isJsonParam(p) || _isQuerystringForm(p),
+              (p) =>
+                  _isJsonParam(p) ||
+                  _isQuerystringForm(p) ||
+                  _isUntypedQuerystringForm(p),
             ),
           ))
         'dart:convert',
@@ -1062,20 +1065,35 @@ final class ServiceGenerator {
       !_isJsonParam(p) &&
       _parameterKind(p.schema) == ParameterValueKind.object;
 
+  /// Whether [p] is a url-encoded `querystring` of no declared type, whose
+  /// value is only known to be a map or a string at run time.
+  bool _isUntypedQuerystringForm(ParameterObject p) {
+    final mediaType = p.contentMediaType;
+    return p.location == 'querystring' &&
+        mediaType != null &&
+        classifyMediaType(mediaType) == MediaTypeKind.formUrlEncoded &&
+        _effectiveSchema(p.schema) is AnySchema;
+  }
+
+  /// The list of pairs of a url-encoded form made of the map [entries], whose
+  /// names are read with [key]. An array repeats its name; an object, also
+  /// inside an array, is sent as JSON, the default content type of a complex
+  /// form value.
+  String _formPairs(String entries, {String key = 'e.key'}) =>
+      '[for (final e in $entries) '
+      'for (final value in <Object?>[e.value]) '
+      'for (final item in value is Iterable ? value : <Object?>[value]) '
+      'if (item != null) Uri.encodeQueryComponent($key) + "=" + '
+      'Uri.encodeQueryComponent(item is Map ? jsonEncode(item) : '
+      'item is DateTime ? item.toIso8601String() : item.toString())]';
+
   /// The statement adding the `querystring` parameter [p] to `reservedQuery`,
   /// serialized as its media type requires.
   String _querystringStatement(ParameterObject p, _ParameterNames names) {
     final dart = names[p]!;
     if (_isQuerystringForm(p)) {
-      // A form array repeats its name; an object, also inside an array, is
-      // sent as JSON, the default content type of a complex form value.
-      return 'reservedQuery.addAll([for (final e in '
-          '${_entriesText(dart, p.schema)}) '
-          'for (final value in <Object?>[e.value]) '
-          'for (final item in value is Iterable ? value : <Object?>[value]) '
-          'if (item != null) Uri.encodeQueryComponent(e.key) + "=" + '
-          'Uri.encodeQueryComponent(item is Map ? jsonEncode(item) : '
-          'item is DateTime ? item.toIso8601String() : item.toString())]);';
+      return 'reservedQuery.addAll('
+          '${_formPairs(_entriesText(dart, p.schema))});';
     }
     // The statement runs only when the value is not null: it is encoded as a
     // required one.
@@ -1095,8 +1113,12 @@ final class ServiceGenerator {
     // A url-encoded string already is a query string.
     if (mediaType == null ||
         classifyMediaType(mediaType) == MediaTypeKind.formUrlEncoded) {
-      return "reservedQuery.addAll($value.replaceAll('#', '%23')"
-          ".split('&').where((part) => part.isNotEmpty));";
+      final parts =
+          "$value.replaceAll('#', '%23')"
+          ".split('&').where((part) => part.isNotEmpty)";
+      if (!_isUntypedQuerystringForm(p)) return 'reservedQuery.addAll($parts);';
+      final pairs = _formPairs('$dart.entries', key: 'e.key.toString()');
+      return 'reservedQuery.addAll($dart is Map ? $pairs : $parts);';
     }
     return 'reservedQuery.add(Uri.encodeComponent($value));';
   }
