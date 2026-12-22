@@ -1840,9 +1840,11 @@ final class ServiceGenerator {
     // An enum arrives as its wire value, not as an object.
     if (aliasTarget(schema) case final EnumSchema target) {
       final wire = _enumFromWire(target, 'data');
-      final cls =
-          _classOf(schema, '${_methodBaseName(op)}${responseSuffix(status)}') ??
-          _classOf(target);
+      final cls = _enumClassOf(
+        schema,
+        target,
+        '${_methodBaseName(op)}${responseSuffix(status)}',
+      );
       return _ReturnType.single(
         cls ?? wire.type,
         isNullable: _isNullableThroughAliases(schema),
@@ -1905,7 +1907,7 @@ final class ServiceGenerator {
     } else if (target is EnumSchema) {
       // An enum decodes from its wire value; one with no class is that value.
       final wire = _enumFromWire(target, value);
-      final cls = _classOf(schema) ?? _classOf(target);
+      final cls = _enumClassOf(schema, target);
       type = cls ?? wire.type;
       decoder = cls == null ? wire.decoder : '$cls.fromJson(${wire.decoder})';
     } else if (target is OneOfSchema && _classOf(schema) == null) {
@@ -2005,6 +2007,14 @@ final class ServiceGenerator {
 
   /// The generated class of [schema], by its own name or else by [name]; null
   /// when there is none.
+  /// The enum class decoding [schema], which resolves to the enum [target], or
+  /// `null` when it is only its wire value. An `allOf` around an inline enum
+  /// has a class of its own, but that one is an object model, not an enum.
+  String? _enumClassOf(SchemaObject schema, EnumSchema target, [String? name]) {
+    if (schema is AllOfSchema && target.name == null) return null;
+    return _classOf(schema, name) ?? _classOf(target);
+  }
+
   String? _classOf(SchemaObject schema, [String? name]) {
     final specName = schema.name ?? name;
     if (specName == null) return null;

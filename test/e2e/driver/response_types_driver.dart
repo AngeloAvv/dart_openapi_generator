@@ -67,5 +67,8 @@ Future<void> main(List<String> args, SendPort port) async {
   await call('readLoose', '{"a":1,"b":"c"}', api.readLoose);
   await call('listNames', '["n"]', api.listNames);
 
+  await call('readWrapped', '"a"', api.readWrapped);
+  await call('listWrapped', '["b"]', api.listWrapped);
+
   port.send(decoded);
 }

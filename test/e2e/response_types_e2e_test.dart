@@ -35,4 +35,12 @@ void main() {
     expect(decoded['readLoose'], '{a: 1, b: c}');
     expect(decoded['listNames'], '[n]');
   });
+
+  test(
+    'a one-member allOf around an inline enum decodes to its wire value',
+    () {
+      expect(decoded['readWrapped'], 'a');
+      expect(decoded['listWrapped'], '[b]');
+    },
+  );
 }

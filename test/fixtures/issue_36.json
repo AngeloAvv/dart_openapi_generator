@@ -395,6 +395,49 @@
           }
         }
       }
+    },
+    "/wrapped": {
+      "get": {
+        "operationId": "readWrapped",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Wrapped"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/wrapped-list": {
+      "get": {
+        "operationId": "listWrapped",
+        "tags": [
+          "regression"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Wrapped"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -426,6 +469,17 @@
             }
           }
         }
+      },
+      "Wrapped": {
+        "allOf": [
+          {
+            "type": "string",
+            "enum": [
+              "a",
+              "b"
+            ]
+          }
+        ]
       }
     }
   }
