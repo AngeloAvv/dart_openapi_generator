@@ -899,7 +899,15 @@
         "type": "number",
         "enum": [
           1,
+          9007199254740992,
           9007199254740993
+        ]
+      },
+      "LoopAlias": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Loop"
+          }
         ]
       },
       "Loop": {
@@ -911,13 +919,6 @@
             "$ref": "#/components/schemas/LoopAlias"
           }
         }
-      },
-      "LoopAlias": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/Loop"
-          }
-        ]
       }
     }
   }
