@@ -407,8 +407,10 @@ final class DefaultDecoder {
           _primitiveOf(schema)?.primitiveType == 'integer';
       if (isInteger &&
           value is double &&
-          value.isFinite &&
-          value == value.truncateToDouble()) {
+          value == value.truncateToDouble() &&
+          // The range the generated decoder takes: `toInt` would clamp.
+          value >= -9223372036854775808.0 &&
+          value < 9223372036854775808.0) {
         final reading = _decode(target, value.toInt(), authored: authored);
         return reading == null ? null : _asIs(value);
       }
@@ -716,7 +718,7 @@ final class DefaultDecoder {
 
   /// What `Decimal.parse` accepts.
   static final _decimal = RegExp(
-    r'^(?=[+-]?\.?\d)[+-]?\d*(\.\d*)?([eE][+-]?\d{1,4})?$',
+    r'^(?=[+-]?\.?\d)[+-]?\d*(\.\d*)?([eE][+-]?0*\d{1,4})?$',
   );
 
   /// [value] as JSON: YAML maps may have keys that are not strings. Every map

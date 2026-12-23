@@ -80,7 +80,30 @@ void main() {
         'Holder': object({
           'huge': ref('Money', '1e9223372036854775808'),
           'fine': ref('Money', '1e3'),
+          'padded': ref('Money', '1e00000'),
           'inline': amount('1.5'),
+        }),
+      }),
+      {'Holder.huge'},
+    );
+  });
+
+  test('a map integer outside the int64 range is left out', () async {
+    expect(
+      await dropped({
+        'Stats': object({
+          'counts': {
+            'type': 'object',
+            'additionalProperties': {'type': 'integer'},
+          },
+        }),
+        'Holder': object({
+          'huge': ref('Stats', {
+            'counts': {'a': 9223372036854775808.0},
+          }),
+          'fine': ref('Stats', {
+            'counts': {'a': -9223372036854775808.0},
+          }),
         }),
       }),
       {'Holder.huge'},
