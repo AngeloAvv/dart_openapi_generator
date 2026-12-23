@@ -26,12 +26,27 @@
   "components": {
     "schemas": {
       "When": {"type": "string", "format": "date-time"},
+      "Whens": {"type": "array", "items": {"$ref": "#/components/schemas/When"}},
+      "ByName": {"type": "object", "additionalProperties": {"$ref": "#/components/schemas/When"}},
+      "Slot": {"type": "object", "properties": {"at": {"$ref": "#/components/schemas/When"}}},
       "Event": {
         "type": "object",
         "properties": {
           "startsAt": {
             "$ref": "#/components/schemas/When",
             "default": "2020-01-01T00:00:00Z"
+          },
+          "history": {
+            "$ref": "#/components/schemas/Whens",
+            "default": ["2020-01-02T00:00:00Z"]
+          },
+          "named": {
+            "$ref": "#/components/schemas/ByName",
+            "default": {"a": "2020-01-03T00:00:00Z"}
+          },
+          "slot": {
+            "$ref": "#/components/schemas/Slot",
+            "default": {"at": "2020-01-04T00:00:00Z"}
           }
         }
       }

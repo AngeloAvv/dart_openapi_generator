@@ -569,16 +569,61 @@ final class ModelGenerator {
     return '/// Constraints: ${parts.join(', ')}.';
   }
 
-  String _defaultJsonLiteral(Object? value) => switch (value) {
-    String() => dartStringLiteral(value),
-    List() => '<dynamic>[${value.map(_defaultJsonLiteral).join(', ')}]',
-    Map() =>
-      '<String, dynamic>{${value.entries.map((entry) => '${dartStringLiteral(entry.key.toString())}: ${_defaultJsonLiteral(entry.value)}').join(', ')}}',
-    double() when value.isNaN => 'double.nan',
-    double() when value == double.infinity => 'double.infinity',
-    double() when value == double.negativeInfinity => 'double.negativeInfinity',
-    _ => '$value',
-  };
+  /// The Dart source of the `default` [value] as it would arrive in JSON, so
+  /// the decoder of [schema] reads it like a received value. A schema writes a
+  /// date-time default as an ISO 8601 string, also when the value travels as a
+  /// timestamp.
+  String _defaultJsonLiteral(Object? value, SchemaObject? schema) {
+    switch (value) {
+      case String():
+        final literal = dartStringLiteral(value);
+        return _dateTimeConverter == DateTimeConverter.timestamp &&
+                schema is PrimitiveSchema &&
+                schema.primitiveType == 'string' &&
+                schema.format == 'date-time'
+            ? 'DateTime.parse($literal).millisecondsSinceEpoch'
+            : literal;
+      case List():
+        final items = schema is ArraySchema ? schema.items : null;
+        return '<dynamic>[${value.map((v) => _defaultJsonLiteral(v, items)).join(', ')}]';
+      case Map():
+        final entries = value.entries.map((entry) {
+          final key = entry.key.toString();
+          final member = _memberSchema(schema, key);
+          return '${dartStringLiteral(key)}: ${_defaultJsonLiteral(entry.value, member)}';
+        });
+        return '<String, dynamic>{${entries.join(', ')}}';
+      case double() when value.isNaN:
+        return 'double.nan';
+      case double() when value == double.infinity:
+        return 'double.infinity';
+      case double() when value == double.negativeInfinity:
+        return 'double.negativeInfinity';
+      default:
+        return '$value';
+    }
+  }
+
+  /// The schema of the member [key] of an object of [schema], if it declares
+  /// one.
+  static SchemaObject? _memberSchema(SchemaObject? schema, String key) {
+    switch (schema) {
+      case ObjectSchema(:final properties, :final additionalProperties):
+        for (final property in properties) {
+          if (property.specName == key) return property.schema;
+        }
+        return additionalProperties is SchemaObject
+            ? additionalProperties
+            : null;
+      case AllOfSchema(:final schemas):
+        for (final member in schemas) {
+          if (_memberSchema(member, key) case final found?) return found;
+        }
+        return null;
+      default:
+        return null;
+    }
+  }
 
   static String _escapeLineTerminators(String s) => s
       .replaceAll('\r', r'\r')
@@ -750,18 +795,7 @@ final class ModelGenerator {
               when !p.isRequired && !p.isWriteOnly) {
             final key = dartStringLiteral(p.specName);
             final access =
-                '(json.containsKey($key) ? json[$key] : ${_defaultJsonLiteral(value)})';
-            // A timestamp travels as an int, but its `default` is written as
-            // the ISO 8601 string of the schema: it is not decoded like a value.
-            if (p.isDateTime &&
-                p.dateTimeIsTimestamp &&
-                !p.isListType &&
-                value is String) {
-              final sent = _fromJsonExpr(p, 'json[$key]', nullable: false);
-              return '  ${p.fieldName}: !json.containsKey($key) '
-                  '? DateTime.parse(${_defaultJsonLiteral(value)}) '
-                  ': json[$key] == null ? null : $sent,';
-            }
+                '(json.containsKey($key) ? json[$key] : ${_defaultJsonLiteral(value, p.schema)})';
             final decode =
                 p.isAny ? access : _fromJsonExpr(p, access, nullable: false);
             return '  ${p.fieldName}: $access == null ? null : $decode,';

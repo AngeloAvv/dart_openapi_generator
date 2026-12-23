@@ -88,6 +88,9 @@ void main() {
       'ref_timestamp_driver.dart',
     );
     expect(message, {
+      'history': 2,
+      'named': 3,
+      'slot': 4,
       'missing': '2020-01-01T00:00:00.000Z',
       'null': null,
       'sent': '1970-01-01T00:00:00.000Z',

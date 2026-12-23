@@ -5,7 +5,11 @@ import 'dart:isolate';
 import 'generated/generated.dart';
 
 Future<void> main(List<String> args, SendPort port) async {
+  final empty = Event.fromJson({});
   port.send({
+    'history': empty.history?.single.toUtc().day,
+    'named': empty.named?.additionalProperties['a']?.toUtc().day,
+    'slot': empty.slot?.at?.toUtc().day,
     'missing': Event.fromJson({}).startsAt?.toUtc().toIso8601String(),
     'null': Event.fromJson({'startsAt': null}).startsAt?.toIso8601String(),
     'sent': Event.fromJson({'startsAt': 0}).startsAt?.toUtc().toIso8601String(),
