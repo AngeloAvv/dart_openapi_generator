@@ -643,7 +643,11 @@ final class ModelGenerator {
       String() =>
         target is OneOfSchema &&
             _isDateTime(schema) &&
-            target.variants.map(aliasTarget).any(_takesNumber),
+            // Only an arm tried before the date-time one can take its number.
+            target.variants
+                .map(aliasTarget)
+                .takeWhile((v) => !_isDateTime(v))
+                .any(_takesNumber),
       List() => value.any(
         (v) => _isUndecodableDefault(
           v,
@@ -667,7 +671,8 @@ final class ModelGenerator {
           primitiveType == 'integer' ||
               primitiveType == 'number' ||
               primitiveType == numericPrimitiveType,
-        EnumSchema(:final enumType) => enumType != 'string',
+        EnumSchema(:final enumType) =>
+          enumType == 'integer' || enumType == 'number',
         _ => false,
       };
 
@@ -712,14 +717,17 @@ final class ModelGenerator {
         })
           variant,
     ];
-    // Strings that are all date-times decode alike, whichever one is guessed.
-    final unambiguous =
-        candidates.length == 1 ||
-        value is String &&
-            candidates.every(
-              (c) => c is PrimitiveSchema && c.format == 'date-time',
-            );
-    return unambiguous && candidates.isNotEmpty ? candidates.first : target;
+    if (candidates.length == 1) return candidates.single;
+    // A date-time string no enum arm lists can only be a date-time, unless an
+    // arm takes any string.
+    if (value is String &&
+        DateTime.tryParse(value) != null &&
+        candidates.every(
+          (c) => _isDateTime(c) || c is EnumSchema && !c.values.contains(value),
+        )) {
+      return candidates.where(_isDateTime).firstOrNull ?? target;
+    }
+    return target;
   }
 
   /// The schema of the member [key] of an object of [schema], if it declares
