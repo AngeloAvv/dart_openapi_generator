@@ -605,11 +605,53 @@ final class ModelGenerator {
     }
   }
 
+  /// The variant holding the date-time default [value] of an undiscriminated
+  /// union, built directly: the union decoder would hand its timestamp to any
+  /// earlier variant that also takes a number.
+  String? _unionDateTimeDefault(Object value, SchemaObject? schema) {
+    if (_dateTimeConverter != DateTimeConverter.timestamp ||
+        value is! String ||
+        schema == null) {
+      return null;
+    }
+    final union = aliasTarget(schema);
+    if (union is! OneOfSchema ||
+        union.name == null ||
+        union.discriminatorPropertyName != null ||
+        !_isDateTime(_defaultSchema(value, union))) {
+      return null;
+    }
+    for (final branch in _layout.oneOfPlan.branchesOf(union.name!)) {
+      if (branch is ValueBranch && _isDateTime(aliasTarget(branch.schema))) {
+        final variant = _registry.dartClassName(branch.specName);
+        return '$variant(DateTime.parse(${dartStringLiteral(value)}))';
+      }
+    }
+    return null;
+  }
+
+  static bool _isDateTime(SchemaObject schema) =>
+      schema is PrimitiveSchema &&
+      schema.primitiveType == 'string' &&
+      schema.format == 'date-time';
+
   /// The schema that reads [value] where [schema] is declared: the target of
   /// an alias, or the one variant of a union that takes this kind of value.
   static SchemaObject _defaultSchema(Object? value, SchemaObject schema) {
     final target = aliasTarget(schema);
     if (target is! OneOfSchema) return target;
+    // A discriminated object names its variant, as the decoder reads it.
+    if (target.discriminatorPropertyName case final property?
+        when value is Map) {
+      final wire = value[property]?.toString();
+      final name =
+          wire == null
+              ? target.discriminatorDefaultMapping
+              : target.discriminatorMapping?[wire]?.split('/').last ?? wire;
+      for (final variant in target.variants) {
+        if (variant.name == name) return aliasTarget(variant);
+      }
+    }
     final variants = [
       for (final variant in target.variants) aliasTarget(variant),
     ];
@@ -823,6 +865,10 @@ final class ModelGenerator {
           } else if (p.constraints['default'] case final value?
               when !p.isRequired && !p.isWriteOnly) {
             final key = dartStringLiteral(p.specName);
+            if (_unionDateTimeDefault(value, p.schema) case final direct?) {
+              final decode = _fromJsonExpr(p, 'json[$key]', nullable: false);
+              return '  ${p.fieldName}: json.containsKey($key) ? (json[$key] == null ? null : $decode) : $direct,';
+            }
             final access =
                 '(json.containsKey($key) ? json[$key] : ${_defaultJsonLiteral(value, p.schema)})';
             final decode =

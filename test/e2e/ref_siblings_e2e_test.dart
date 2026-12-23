@@ -91,6 +91,13 @@ void main() {
       'history': 2,
       'named': 3,
       'slot': 4,
+      'counted': startsWith('CountOrWhen'),
+      'countedAt': DateTime.utc(2020, 1, 9).millisecondsSinceEpoch,
+      'sentCount': 5,
+      'tagged': {
+        'kind': 'timed',
+        'at': DateTime.utc(2020, 1, 10).millisecondsSinceEpoch,
+      },
       'aliased': 5,
       'aliasedList': 6,
       'either': DateTime.utc(2020, 1, 7).millisecondsSinceEpoch,

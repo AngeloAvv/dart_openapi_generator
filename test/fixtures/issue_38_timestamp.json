@@ -38,6 +38,14 @@
           {"type": "object", "properties": {"label": {"type": "string"}}}
         ]
       },
+      "CountOrWhen": {"oneOf": [{"type": "integer"}, {"$ref": "#/components/schemas/When"}]},
+      "Timed": {"type": "object", "required": ["kind"], "properties": {"kind": {"type": "string"}, "at": {"$ref": "#/components/schemas/When"}}},
+      "Untimed": {"type": "object", "required": ["kind"], "properties": {"kind": {"type": "string"}}},
+      "Tagged": {
+        "oneOf": [{"$ref": "#/components/schemas/Untimed"}, {"$ref": "#/components/schemas/Timed"}],
+        "discriminator": {"propertyName": "kind", "mapping": {"timed": "#/components/schemas/Timed", "untimed": "#/components/schemas/Untimed"}}
+      },
+      "Deprecated": {"type": "object", "properties": {"deprecated": {"type": "string", "deprecated": true}}},
       "Event": {
         "type": "object",
         "properties": {
@@ -57,6 +65,15 @@
             "$ref": "#/components/schemas/Slot",
             "default": {"at": "2020-01-04T00:00:00Z"}
           },
+          "counted": {
+            "$ref": "#/components/schemas/CountOrWhen",
+            "default": "2020-01-09T00:00:00Z"
+          },
+          "tagged": {
+            "$ref": "#/components/schemas/Tagged",
+            "default": {"kind": "timed", "at": "2020-01-10T00:00:00Z"}
+          },
+          "old": {"$ref": "#/components/schemas/Deprecated"},
           "aliased": {
             "$ref": "#/components/schemas/WhenAlias",
             "default": "2020-01-05T00:00:00Z"
