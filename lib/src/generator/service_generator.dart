@@ -1157,10 +1157,15 @@ final class ServiceGenerator {
   /// value is only known to be a map or a string at run time.
   bool _isUntypedQuerystringForm(ParameterObject p) {
     final mediaType = p.contentMediaType;
-    return p.location == 'querystring' &&
-        mediaType != null &&
-        classifyMediaType(mediaType) == MediaTypeKind.formUrlEncoded &&
-        _effectiveSchema(p.schema) is AnySchema;
+    if (p.location != 'querystring' ||
+        mediaType == null ||
+        classifyMediaType(mediaType) != MediaTypeKind.formUrlEncoded) {
+      return false;
+    }
+    final union = _classlessUnion(p.schema);
+    return union != null
+        ? _hasObjectBranch(union)
+        : _effectiveSchema(p.schema) is AnySchema;
   }
 
   /// The list of pairs of a url-encoded form made of the map [entries], whose
@@ -1263,19 +1268,25 @@ final class ServiceGenerator {
     return union is OneOfSchema && isClasslessValueUnion(union) ? union : null;
   }
 
-  bool _hasArrayBranch(OneOfSchema union) =>
-      union.variants.map(aliasTarget).any((v) => v is ArraySchema);
+  /// The branches of [union], those of its inline unions in their place.
+  Iterable<SchemaObject> _branches(OneOfSchema union) =>
+      union.variants.map(aliasTarget).expand(_flatten);
 
-  bool _hasObjectBranch(OneOfSchema union) => union.variants
-      .map(aliasTarget)
-      .any((v) => v is ObjectSchema || v is AllOfSchema);
+  Iterable<SchemaObject> _flatten(SchemaObject schema) =>
+      schema is OneOfSchema && schema.name == null
+          ? _branches(schema)
+          : [schema];
+
+  bool _hasArrayBranch(OneOfSchema union) =>
+      _branches(union).any((v) => v is ArraySchema);
+
+  bool _hasObjectBranch(OneOfSchema union) =>
+      _branches(union).any((v) => v is ObjectSchema || v is AllOfSchema);
 
   /// The branches of [union] holding one value, neither a list nor a map.
-  Iterable<SchemaObject> _scalarBranches(OneOfSchema union) => union.variants
-      .map(aliasTarget)
-      .where(
-        (v) => v is! ArraySchema && v is! ObjectSchema && v is! AllOfSchema,
-      );
+  Iterable<SchemaObject> _scalarBranches(OneOfSchema union) => _branches(
+    union,
+  ).where((v) => v is! ArraySchema && v is! ObjectSchema && v is! AllOfSchema);
 
   /// The expression turning the local [value], holding any of [branches], into
   /// its wire value, chosen by its runtime type; null when it already is one.
@@ -1289,13 +1300,18 @@ final class ServiceGenerator {
         arms.putIfAbsent(_paramBaseType(branch), () => text);
       } else if (_paramIsDateTime(branch)) {
         arms.putIfAbsent('DateTime', () => _dateTimeToWire(value));
+      } else if (branch is ArraySchema) {
+        // A list nested in the list the union holds.
+        if (_wireConvert(branch, value, false, 1) case final convert?) {
+          arms.putIfAbsent('List', () => convert);
+        }
       }
     }
     if (arms.isEmpty && !hasClass) return null;
     final otherwise =
         hasClass
             ? '($value == null || $value is String || $value is num || '
-                '$value is bool || $value is Map '
+                '$value is bool || $value is Map || $value is List '
                 '? $value : ($value as dynamic).toJson())'
             : value;
     return [
@@ -1308,13 +1324,9 @@ final class ServiceGenerator {
   /// The wire values of the items of the list [dart] given to [union]: each is
   /// converted after its own type, whichever array branch it belongs to.
   String _unionItems(String dart, OneOfSchema union) {
-    final items = union.variants
-        .map(aliasTarget)
-        .whereType<ArraySchema>()
-        .expand((array) {
-          final item = aliasTarget(array.items);
-          return _classlessUnion(item)?.variants.map(aliasTarget) ?? [item];
-        });
+    final items = _branches(union).whereType<ArraySchema>().expand(
+      (array) => _flatten(aliasTarget(array.items)),
+    );
     final wire = _unionWire('e', items) ?? 'e';
     return '[for (final e in $dart) if (e != null) $wire]';
   }

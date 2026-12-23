@@ -27,6 +27,10 @@ void main() {
       '/mixed/2026-01-02T00%3A00%3A00.000Z?b=y&a=x&deep%5Ba%5D=x'
           '&since=2026-01-02T00%3A00%3A00.000Z&either=1',
       '/mixed/1?raw=r&filter=f&deep=d&either=2026-01-02T00%3A00%3A00.000Z',
+      '/deep?ids=2026-01-02T00%3A00%3A00.000Z'
+          '&grid%5B0%5D=2026-01-02T00%3A00%3A00.000Z&json=%5B1%5D',
+      '/search?a=b+c',
+      '/search?x=1',
     ]);
     expect(found['bodies'], ['["a",1]']);
   });

@@ -55,6 +55,16 @@ Future<void> main(List<String> args, SendPort port) async {
   );
   await api.getMixed(1, filter: 'f', deep: 'd', raw: 'r', either: [day]);
 
+  await api.getDeep(
+    ids: [day],
+    grid: [
+      [day],
+    ],
+    json: [1],
+  );
+  await api.search(q: {'a': 'b c'});
+  await api.search(q: 'x=1');
+
   bool rejects(Map<String, dynamic> json) {
     try {
       Strict.fromJson(json);
