@@ -1,6 +1,9 @@
 {
   "openapi": "3.1.0",
-  "info": { "title": "Regression", "version": "1" },
+  "info": {
+    "title": "Regression",
+    "version": "1"
+  },
   "paths": {
     "/files/{keys}": {
       "get": {
@@ -10,20 +13,44 @@
             "name": "keys",
             "in": "path",
             "required": true,
-            "schema": { "type": ["array", "string"], "items": { "type": "string" } }
+            "schema": {
+              "type": [
+                "array",
+                "string"
+              ],
+              "items": {
+                "type": "string"
+              }
+            }
           },
           {
             "name": "wrapped",
             "in": "query",
             "schema": {
               "anyOf": [
-                { "allOf": [{ "type": "string" }] },
-                { "allOf": [{ "type": "integer" }] }
+                {
+                  "allOf": [
+                    {
+                      "type": "string"
+                    }
+                  ]
+                },
+                {
+                  "allOf": [
+                    {
+                      "type": "integer"
+                    }
+                  ]
+                }
               ]
             }
           }
         ],
-        "responses": { "204": { "description": "ok" } }
+        "responses": {
+          "204": {
+            "description": "ok"
+          }
+        }
       }
     },
     "/tags/{tags}": {
@@ -36,10 +63,19 @@
             "required": true,
             "style": "matrix",
             "explode": true,
-            "schema": { "type": ["object", "string"] }
+            "schema": {
+              "type": [
+                "object",
+                "string"
+              ]
+            }
           }
         ],
-        "responses": { "204": { "description": "ok" } }
+        "responses": {
+          "204": {
+            "description": "ok"
+          }
+        }
       }
     },
     "/batch": {
@@ -49,11 +85,93 @@
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "type": "array", "items": { "type": ["string", "integer"] } }
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": [
+                    "string",
+                    "integer"
+                  ]
+                }
+              }
             }
           }
         },
-        "responses": { "204": { "description": "ok" } }
+        "responses": {
+          "204": {
+            "description": "ok"
+          }
+        }
+      }
+    },
+    "/since/{when}": {
+      "get": {
+        "operationId": "getSince",
+        "parameters": [
+          {
+            "name": "when",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": [
+                "array",
+                "string"
+              ],
+              "items": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          },
+          {
+            "name": "ids",
+            "in": "query",
+            "style": "pipeDelimited",
+            "explode": false,
+            "schema": {
+              "type": [
+                "array",
+                "string"
+              ],
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "raw",
+            "in": "query",
+            "allowReserved": true,
+            "schema": {
+              "type": [
+                "array",
+                "string"
+              ],
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "schema": {
+              "type": [
+                "array",
+                "string"
+              ],
+              "items": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "ok"
+          }
+        }
       }
     }
   },
@@ -62,15 +180,78 @@
       "Strict": {
         "type": "object",
         "properties": {
-          "value": { "type": ["string", "integer"] },
-          "code": { "type": ["string", "integer"], "enum": [1, 2, null] }
+          "value": {
+            "type": [
+              "string",
+              "integer"
+            ]
+          },
+          "code": {
+            "type": [
+              "string",
+              "integer"
+            ],
+            "enum": [
+              1,
+              2,
+              null
+            ]
+          }
         },
-        "required": ["value", "code"]
+        "required": [
+          "value",
+          "code"
+        ]
       },
       "Loose": {
         "type": "object",
-        "properties": { "value": { "type": ["string", "integer", "null"] } },
-        "required": ["value"]
+        "properties": {
+          "value": {
+            "type": [
+              "string",
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "value"
+        ]
+      },
+      "Nothing": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "Aliased": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "value": {
+                "anyOf": [
+                  {
+                    "allOf": [
+                      {
+                        "$ref": "#/components/schemas/Nothing"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "value"
+            ]
+          },
+          {
+            "type": "boolean"
+          }
+        ]
       }
     }
   }

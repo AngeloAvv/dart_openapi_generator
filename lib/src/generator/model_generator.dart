@@ -39,6 +39,7 @@ final class ModelGenerator {
   /// raw before those maps were typed, so they hold on to what a plain model
   /// drops or rounds: undeclared keys, and numbers a `double` cannot represent.
   Set<String> _inlineMapValueModels = {};
+  Map<String, SchemaObject> _schemas = const {};
 
   /// Components emitted as a `List` typedef, aliases included: a cyclic
   /// reference to one has no `fromJson` and `toJson` to call.
@@ -99,6 +100,7 @@ final class ModelGenerator {
         if (isNullableThroughAliases(entry.value, document.schemas)) entry.key,
     };
     _inlineMapValueModels = _layout.inlineMapValueModels;
+    _schemas = document.schemas;
     final multipartBodies = multipartBodySchemaNames(document);
     _warnSharedMultipartModels(document, multipartBodies);
     _defaults = DefaultDecoder(
@@ -556,7 +558,9 @@ final class ModelGenerator {
       union.isNullable ||
       unionAdmitsNull(union) ||
       union is OneOfSchema &&
-          union.variants.any((v) => v is NullSchema || v.isNullable);
+          union.variants.any(
+            (v) => v is NullSchema || isNullableThroughAliases(v, _schemas),
+          );
 
   /// The `///` line documenting the validation keywords of a property, or
   /// `null` when it declares none. The keywords are documented, not enforced.

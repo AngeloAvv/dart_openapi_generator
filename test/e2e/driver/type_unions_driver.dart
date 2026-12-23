@@ -42,6 +42,9 @@ Future<void> main(List<String> args, SendPort port) async {
   await api.getTag({'a': 'x', 'b': 2});
   await api.getTag('x');
   await api.postBatch(['a', 1]);
+  final day = DateTime.utc(2026, 1, 2);
+  await api.getSince([day], ids: ['a', 'b'], raw: ['c', 'd'], days: [day]);
+  await api.getSince('x', ids: 'a', raw: 'c');
 
   bool rejects(Map<String, dynamic> json) {
     try {
@@ -58,6 +61,7 @@ Future<void> main(List<String> args, SendPort port) async {
     'nullValue': rejects({'value': null, 'code': 1}),
     'nullCode': rejects({'value': 'a', 'code': null}),
     'valid': rejects({'value': 'a', 'code': 1}),
+    'aliased': jsonEncode(Aliased.fromJson({'value': null}).toJson()),
     'loose': Loose.fromJson({'value': null}).value,
   });
 }

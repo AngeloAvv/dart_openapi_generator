@@ -21,6 +21,9 @@ void main() {
       '/tags/;a=x;b=2',
       '/tags/;tags=x',
       '/batch',
+      '/since/2026-01-02T00%3A00%3A00.000Z?raw=c&raw=d'
+          '&ids=a%7Cb&days=2026-01-02T00%3A00%3A00.000Z',
+      '/since/x?raw=c&ids=a',
     ]);
     expect(found['bodies'], ['["a",1]']);
   });
@@ -30,5 +33,6 @@ void main() {
     expect(found['nullCode'], isTrue);
     expect(found['valid'], isFalse);
     expect(found['loose'], isNull);
+    expect(found['aliased'], '{"value":null}');
   });
 }

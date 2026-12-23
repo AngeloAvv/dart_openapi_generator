@@ -834,7 +834,21 @@ final class ServiceGenerator {
     final dart = refer(names[p]!);
     switch (kind) {
       case ParameterValueKind.primitive:
-        return (value: _qpValueExpr(p, names), spread: null);
+        final value = _qpValueExpr(p, names);
+        final array = _unionArray(p.schema);
+        if (array == null) return (value: value, spread: null);
+        // A list given to the union is sent as the array branch would be.
+        final list = _asArray(p, array);
+        final entry = _queryEntry(list, Map.identity()..[list] = names[p]!);
+        return (
+          value: CodeExpression(
+            Code(
+              '(${names[p]!} is List ? ${_emit(entry.value!)} : '
+              '${_emit(value)})',
+            ),
+          ),
+          spread: null,
+        );
       case ParameterValueKind.array:
         final items = _arrayItemsExpr(dart, p.schema);
         // Always an explicit format: a bare list follows the `listFormat` of
@@ -992,8 +1006,12 @@ final class ServiceGenerator {
             text =
                 '($dart is Map ? ${entriesText('$dart.entries', key: 'e.key.toString()')} : $text)';
           }
-          if (targets.any((v) => v is ArraySchema)) {
-            text = '($dart is List ? ${itemsText('$dart.nonNulls')} : $text)';
+          if (_unionArray(p.schema) case final array?) {
+            // `where` keeps the items dynamic, for their wire conversion.
+            final source = '$dart.where((e) => e != null)';
+            final converted = _emit(_arrayItemsExpr(refer(source), array));
+            final items = converted == source ? '$dart.nonNulls' : converted;
+            text = '($dart is List ? ${itemsText(items)} : $text)';
           }
         }
         return text;
@@ -1047,7 +1065,13 @@ final class ServiceGenerator {
     );
     switch (kind) {
       case ParameterValueKind.primitive:
-        return 'reservedQuery.add($eq + ${_reserved(_scalarText(dart, p.schema))});';
+        final scalar =
+            'reservedQuery.add($eq + ${_reserved(_scalarText(dart, p.schema))});';
+        final array = _unionArray(p.schema);
+        if (array == null) return scalar;
+        final list = _asArray(p, array);
+        final items = _reservedStatement(list, Map.identity()..[list] = dart);
+        return 'if ($dart is List) { $items } else { $scalar }';
       case ParameterValueKind.array:
         final items =
             '${_itemsText(dart, p.schema)}.map((e) => ${_reserved('e.toString()')})';
@@ -1196,6 +1220,29 @@ final class ServiceGenerator {
     if (_paramNeedsToJson(schema)) return '$value${dot}toJson()';
     return null;
   }
+
+  /// The array branch of [schema], when it is a union with no class.
+  ArraySchema? _unionArray(SchemaObject schema) {
+    final union = _effectiveSchema(schema);
+    if (!isClasslessValueUnion(union)) return null;
+    return (union as OneOfSchema).variants
+        .map(aliasTarget)
+        .whereType<ArraySchema>()
+        .firstOrNull;
+  }
+
+  /// [p] as a parameter of the array branch [array] of its union.
+  ParameterObject _asArray(ParameterObject p, ArraySchema array) =>
+      ParameterObject(
+        name: p.name,
+        location: p.location,
+        required: p.required,
+        isNullable: p.isNullable,
+        schema: array,
+        style: p.style,
+        explode: p.explode,
+        allowReserved: p.allowReserved,
+      );
 
   ParameterValueKind _parameterKind(SchemaObject schema) {
     final effective = _effectiveSchema(schema);
