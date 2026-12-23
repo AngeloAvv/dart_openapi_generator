@@ -1,0 +1,149 @@
+{
+  "openapi": "3.1.0",
+  "info": {"title": "Regression", "version": "1"},
+  "paths": {
+    "/events": {
+      "get": {
+        "operationId": "listEvents",
+        "parameters": [
+          {
+            "name": "filter",
+            "in": "query",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Event",
+                  "description": "Match this event."
+                }
+              }
+            }
+          }
+        ],
+        "responses": {"204": {"description": "ok"}}
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "When": {"type": "string", "format": "date-time"},
+      "Whens": {"type": "array", "items": {"$ref": "#/components/schemas/When"}},
+      "ByName": {"type": "object", "additionalProperties": {"$ref": "#/components/schemas/When"}},
+      "Slot": {"type": "object", "properties": {"at": {"$ref": "#/components/schemas/When"}}},
+      "WhenAlias": {"allOf": [{"$ref": "#/components/schemas/When"}]},
+      "WhensAlias": {"allOf": [{"$ref": "#/components/schemas/Whens"}]},
+      "Either": {"oneOf": [{"$ref": "#/components/schemas/When"}, {"type": "boolean"}]},
+      "Labelled": {
+        "allOf": [
+          {"type": "object", "additionalProperties": {"$ref": "#/components/schemas/When"}},
+          {"type": "object", "properties": {"label": {"type": "string"}}}
+        ]
+      },
+      "CountOrWhen": {"oneOf": [{"type": "integer"}, {"$ref": "#/components/schemas/When"}]},
+      "Timed": {"type": "object", "required": ["kind"], "properties": {"kind": {"type": "string"}, "at": {"$ref": "#/components/schemas/When"}}},
+      "Untimed": {"type": "object", "required": ["kind"], "properties": {"kind": {"type": "string"}}},
+      "Counts": {"type": "array", "items": {"$ref": "#/components/schemas/CountOrWhen"}},
+      "Fallback": {
+        "oneOf": [{"$ref": "#/components/schemas/Untimed"}, {"$ref": "#/components/schemas/Timed"}],
+        "discriminator": {"propertyName": "kind", "mapping": {"timed": "#/components/schemas/Timed"}, "defaultMapping": "#/components/schemas/Untimed"}
+      },
+      "WhenOrCount": {"oneOf": [{"$ref": "#/components/schemas/When"}, {"type": "integer"}]},
+      "FlagOrWhen": {"oneOf": [{"type": "boolean", "enum": [true, false]}, {"$ref": "#/components/schemas/When"}]},
+      "WhensOrCount": {"type": "array", "items": {"$ref": "#/components/schemas/WhenOrCount"}},
+      "FlagsOrWhen": {"type": "array", "items": {"$ref": "#/components/schemas/FlagOrWhen"}},
+      "NeverOrWhen": {"oneOf": [{"type": "string", "enum": ["never"]}, {"$ref": "#/components/schemas/When"}]},
+      "Node": {"type": "object", "properties": {"name": {"type": "string"}, "child": {"$ref": "#/components/schemas/Node", "default": {}}}},
+      "Leaf": {"type": "object", "properties": {"name": {"type": "string"}, "next": {"$ref": "#/components/schemas/Leaf", "default": {"next": null}}}},
+      "Shape": {"oneOf": [{"$ref": "#/components/schemas/Slot"}, {"$ref": "#/components/schemas/Untimed"}]},
+      "Chain": {"type": "object", "properties": {"next": {"$ref": "#/components/schemas/Fork", "default": {}}}},
+      "Fork": {"oneOf": [{"$ref": "#/components/schemas/Chain"}, {"$ref": "#/components/schemas/Untimed"}]},
+      "Ping": {"type": "object", "properties": {"b": {"$ref": "#/components/schemas/Pong", "default": {"a": null}}}},
+      "Pong": {"type": "object", "properties": {"a": {"$ref": "#/components/schemas/Ping", "default": {}}}},
+      "Selfish": {"anyOf": [{"$ref": "#/components/schemas/Selfish"}, {"$ref": "#/components/schemas/Untimed"}, {"$ref": "#/components/schemas/Slot"}]},
+      "WhensOrFlags": {"oneOf": [{"$ref": "#/components/schemas/Whens"}, {"type": "array", "items": {"type": "boolean"}}]},
+      "Tagged": {
+        "oneOf": [{"$ref": "#/components/schemas/Untimed"}, {"$ref": "#/components/schemas/Timed"}],
+        "discriminator": {"propertyName": "kind", "mapping": {"timed": "#/components/schemas/Timed", "untimed": "#/components/schemas/Untimed"}}
+      },
+      "Deprecated": {"type": "object", "properties": {"deprecated": {"type": "string", "deprecated": true}}},
+      "Event": {
+        "type": "object",
+        "properties": {
+          "startsAt": {
+            "$ref": "#/components/schemas/When",
+            "default": "2020-01-01T00:00:00Z"
+          },
+          "history": {
+            "$ref": "#/components/schemas/Whens",
+            "default": ["2020-01-02T00:00:00Z"]
+          },
+          "named": {
+            "$ref": "#/components/schemas/ByName",
+            "default": {"a": "2020-01-03T00:00:00Z"}
+          },
+          "slot": {
+            "$ref": "#/components/schemas/Slot",
+            "default": {"at": "2020-01-04T00:00:00Z"}
+          },
+          "counted": {
+            "$ref": "#/components/schemas/CountOrWhen",
+            "default": "2020-01-09T00:00:00Z"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/Counts",
+            "default": ["2020-01-11T00:00:00Z"]
+          },
+          "fallback": {
+            "$ref": "#/components/schemas/Fallback",
+            "default": {"kind": "Timed", "at": "2020-01-12T00:00:00Z"}
+          },
+          "whensFirst": {
+            "$ref": "#/components/schemas/WhensOrCount",
+            "default": ["2020-01-13T00:00:00Z"]
+          },
+          "flags": {
+            "$ref": "#/components/schemas/FlagsOrWhen",
+            "default": ["2020-01-14T00:00:00Z"]
+          },
+          "never": {
+            "$ref": "#/components/schemas/NeverOrWhen",
+            "default": "2020-01-15T00:00:00Z"
+          },
+          "node": {"$ref": "#/components/schemas/Node"},
+          "leaf": {"$ref": "#/components/schemas/Leaf"},
+          "shape": {
+            "$ref": "#/components/schemas/Shape",
+            "default": {"at": "2020-01-16T00:00:00Z"}
+          },
+          "chain": {"$ref": "#/components/schemas/Chain"},
+          "pong": {"$ref": "#/components/schemas/Pong", "default": {}},
+          "selfish": {"$ref": "#/components/schemas/Selfish", "default": {}},
+          "arrays": {
+            "$ref": "#/components/schemas/WhensOrFlags",
+            "default": ["2020-01-17T00:00:00Z"]
+          },
+          "tagged": {
+            "$ref": "#/components/schemas/Tagged",
+            "default": {"kind": "timed", "at": "2020-01-10T00:00:00Z"}
+          },
+          "old": {"$ref": "#/components/schemas/Deprecated"},
+          "aliased": {
+            "$ref": "#/components/schemas/WhenAlias",
+            "default": "2020-01-05T00:00:00Z"
+          },
+          "aliasedList": {
+            "$ref": "#/components/schemas/WhensAlias",
+            "default": ["2020-01-06T00:00:00Z"]
+          },
+          "either": {
+            "$ref": "#/components/schemas/Either",
+            "default": "2020-01-07T00:00:00Z"
+          },
+          "labelled": {
+            "$ref": "#/components/schemas/Labelled",
+            "default": {"label": "2020-01-08T00:00:00Z"}
+          }
+        }
+      }
+    }
+  }
+}

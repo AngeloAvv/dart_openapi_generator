@@ -7,7 +7,7 @@ import 'source_map.dart';
 /// Parses raw [Map<String, dynamic>] spec maps into [SchemaObject] instances.
 ///
 /// Implements the discrimination rules from OpenAPI 3.x § Schema Object:
-///   1. `$ref` key → delegate to [RefResolver] (FIRST; overrides all sibling keys in 3.0)
+///   1. `$ref` key → resolve the target and apply use-site annotations
 ///   2. `anyOf` key → [OneOfSchema] without a discriminator (see [_parseAnyOf])
 ///   3. `allOf` key → [AllOfSchema]
 ///   4. `oneOf` key → [OneOfSchema] (with optional discriminator validation)
@@ -109,6 +109,10 @@ final class SchemaParser {
     return null;
   }
 
+  static String? _useSiteDescription(Map raw) =>
+      (raw['description'] ?? (raw[r'$ref'] is String ? raw['summary'] : null))
+          as String?;
+
   /// Internal entry point used by [RefResolver] to pass the resolved component name.
   SchemaObject parseWithName(
     Map<String, dynamic> raw,
@@ -117,10 +121,15 @@ final class SchemaParser {
     String? owner,
     bool inherit = false,
   }) {
-    // 1. $ref takes priority over all sibling keys (OpenAPI 3.0 rule; Pitfall 3)
+    // Resolve the target without changing the schema shared by other uses.
     final ref = raw[r'$ref'];
     if (ref is String) {
-      return _refResolver.resolve(ref, jsonPointer, inherit: inherit);
+      final target = _refResolver.resolve(ref, jsonPointer, inherit: inherit);
+      return _rebuild(
+        target,
+        description: _useSiteDescription(raw) ?? target.description,
+        isNullable: target.isNullable || raw['nullable'] == true,
+      );
     }
 
     // 2. anyOf → OneOfSchema (see _parseAnyOf)
@@ -993,9 +1002,15 @@ final class SchemaParser {
           SchemaProperty(
             specName: propName,
             schema: propSchema,
-            description: value['description'] as String?,
+            description: _useSiteDescription(value),
             isRequired: requiredList.contains(propName),
-            constraints: _constraintsOf(value),
+            constraints: {
+              ..._constraintsOf(value),
+              if (value[r'$ref'] is String && value['default'] != null)
+                'default': value['default'] as Object,
+              if (_refResolver.declaresFlag(value, 'deprecated'))
+                'deprecated': true,
+            },
             isReadOnly: _refResolver.declaresFlag(value, 'readOnly'),
             isWriteOnly: _refResolver.declaresFlag(value, 'writeOnly'),
           ),

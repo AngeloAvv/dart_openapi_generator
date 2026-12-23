@@ -439,6 +439,7 @@ final class OperationParser {
       // A parameter is described by `schema`, or by `content` with a single
       // media type whose schema types the value.
       String? contentMediaType;
+      Object? usedSchema = paramMap['schema'];
       SchemaObject schema;
       final schemaRaw = paramMap['schema'];
       final contentRaw = paramMap['content'];
@@ -451,6 +452,7 @@ final class OperationParser {
         contentMediaType = selectMediaType(contentRaw.keys.cast<String>());
         final mediaRaw = contentRaw[contentMediaType];
         final contentSchema = mediaRaw is Map ? mediaRaw['schema'] : null;
+        usedSchema = contentSchema;
         schema =
             contentSchema is Map
                 ? _schemaParser.parse(
@@ -468,18 +470,31 @@ final class OperationParser {
         ParameterObject(
           name: name,
           location: location,
-          description: description,
+          description: description ?? _refSiblingDescription(usedSchema),
           required: required,
           schema: schema,
           style: style,
           explode: explode,
           contentMediaType: contentMediaType,
           allowReserved: allowReserved,
+          // A path segment has no way to say `null`.
+          isNullable:
+              location != 'path' &&
+              usedSchema is Map &&
+              usedSchema[r'$ref'] is String &&
+              usedSchema['nullable'] == true,
         ),
       );
     }
     return params;
   }
+
+  /// The description written next to the `$ref` of a parameter [schema], never
+  /// the one of the component it references.
+  static String? _refSiblingDescription(Object? schema) =>
+      schema is Map && schema[r'$ref'] is String
+          ? (schema['description'] ?? schema['summary']) as String?
+          : null;
 
   /// Follows the Reference Object [raw] (`$ref: '#/components/X/Y'`), if it is
   /// one, to the object it stands for, and returns that object with its

@@ -62,8 +62,16 @@ String escapeMember(String identifier) =>
 /// it with a prefix (see `dio_prefix.dart`).
 const Set<String> kReservedClassNames = {
   // dart:core, dart:typed_data and dart:convert, as used by the generated code
-  'ArgumentError', 'BigInt', 'Comparable', 'DateTime', 'Duration', 'Enum',
-  'Error', 'Exception', 'FormatException', 'Future', 'Iterable', 'List', 'Map',
+  'ArgumentError', 'BigInt', 'Comparable', 'DateTime', 'Deprecated',
+  'Duration',
+  'Enum',
+  'Error',
+  'Exception',
+  'FormatException',
+  'Future',
+  'Iterable',
+  'List',
+  'Map',
   'MapEntry', 'Never', 'Null', 'Object', 'RegExp', 'Set', 'StateError',
   'Stream', 'String', 'StringBuffer', 'Type', 'TypeError', 'Uint8List', 'Uri',
   'bool', 'double', 'dynamic', 'int', 'num', 'void',

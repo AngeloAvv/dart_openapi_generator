@@ -182,6 +182,14 @@ final class ParameterObject {
   /// Whether a `query` value keeps the RFC 3986 reserved characters unencoded.
   final bool allowReserved;
 
+  /// Whether `nullable: true` is written next to the `$ref` of the schema, so
+  /// that even a [required] parameter takes `null`.
+  final bool isNullable;
+
+  /// Whether the parameter always has a value to send: a `null` one is left
+  /// out of the request.
+  bool get isAlwaysSent => required && !isNullable;
+
   const ParameterObject({
     required this.name,
     required this.location,
@@ -192,6 +200,7 @@ final class ParameterObject {
     this.explode,
     this.contentMediaType,
     this.allowReserved = false,
+    this.isNullable = false,
   });
 }
 
