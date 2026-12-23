@@ -1,3 +1,6 @@
+@Timeout(Duration(seconds: 30))
+library;
+
 import 'dart:convert';
 import 'dart:io';
 
@@ -65,60 +68,52 @@ void main() {
     expect(await dropped(reversed), {'A.b', 'B.a'});
   });
 
-  test(
-    'variants that share their defaults are read once',
-    () async {
-      const depth = 40;
-      Object? value = 'not an object';
-      for (var i = 0; i < depth; i++) {
-        value = {'next': value};
-      }
-      expect(
-        await dropped({
-          for (var i = 0; i < depth; i++) ...{
-            'U$i': {
-              'anyOf': [ref('A$i'), ref('B$i')],
-            },
-            for (final arm in ['A', 'B'])
-              '$arm$i': object({
-                'next':
-                    i + 1 == depth
-                        ? {'type': 'integer'}
-                        : ref('U${i + 1}', <String, Object?>{}),
-              }),
+  test('variants that share their defaults are read once', () async {
+    const depth = 40;
+    Object? value = 'not an object';
+    for (var i = 0; i < depth; i++) {
+      value = {'next': value};
+    }
+    expect(
+      await dropped({
+        for (var i = 0; i < depth; i++) ...{
+          'U$i': {
+            'anyOf': [ref('A$i'), ref('B$i')],
           },
-          'Holder': object({
-            'deep': ref('U0', <String, Object?>{}),
-            // Every variant fails at the last level.
-            'bad': ref('U0', value),
-          }),
-        }),
-        {'Holder.bad'},
-      );
-    },
-    timeout: const Timeout(Duration(seconds: 30)),
-  );
-
-  test(
-    'a default that expands into too many objects is left out',
-    () async {
-      // Two defaults per object: 2^n objects from the n-th to last.
-      const depth = 40;
-      final result = await dropped({
-        for (var i = 0; i < depth; i++)
-          'N$i': object({
-            for (final side in ['left', 'right'])
-              side:
+          for (final arm in ['A', 'B'])
+            '$arm$i': object({
+              'next':
                   i + 1 == depth
                       ? {'type': 'integer'}
-                      : ref('N${i + 1}', <String, Object?>{}),
-          }),
-      });
-      // Leaving one level out also bounds the levels above it.
-      expect(result, {
-        for (final level in [0, 13, 26]) ...{'N$level.left', 'N$level.right'},
-      });
-    },
-    timeout: const Timeout(Duration(seconds: 30)),
-  );
+                      : ref('U${i + 1}', <String, Object?>{}),
+            }),
+        },
+        'Holder': object({
+          'deep': ref('U0', <String, Object?>{}),
+          // Every variant fails at the last level.
+          'bad': ref('U0', value),
+        }),
+      }),
+      {'Holder.bad'},
+    );
+  });
+
+  test('a default that expands into too many objects is left out', () async {
+    // Two defaults per object: 2^n objects from the n-th to last.
+    const depth = 40;
+    final result = await dropped({
+      for (var i = 0; i < depth; i++)
+        'N$i': object({
+          for (final side in ['left', 'right'])
+            side:
+                i + 1 == depth
+                    ? {'type': 'integer'}
+                    : ref('N${i + 1}', <String, Object?>{}),
+        }),
+    });
+    // Leaving one level out also bounds the levels above it.
+    expect(result, {
+      for (final level in [0, 13, 26]) ...{'N$level.left', 'N$level.right'},
+    });
+  });
 }
