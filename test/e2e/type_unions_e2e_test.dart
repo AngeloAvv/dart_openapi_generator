@@ -24,6 +24,9 @@ void main() {
       '/since/2026-01-02T00%3A00%3A00.000Z?raw=c&raw=d'
           '&ids=a%7Cb&days=2026-01-02T00%3A00%3A00.000Z',
       '/since/x?raw=c&ids=a',
+      '/mixed/2026-01-02T00%3A00%3A00.000Z?b=y&a=x&deep%5Ba%5D=x'
+          '&since=2026-01-02T00%3A00%3A00.000Z&either=1',
+      '/mixed/1?raw=r&filter=f&deep=d&either=2026-01-02T00%3A00%3A00.000Z',
     ]);
     expect(found['bodies'], ['["a",1]']);
   });
@@ -33,6 +36,6 @@ void main() {
     expect(found['nullCode'], isTrue);
     expect(found['valid'], isFalse);
     expect(found['loose'], isNull);
-    expect(found['aliased'], '{"value":null}');
+    expect(found['aliased'], '{"deep":null,"value":null,"wrapped":null}');
   });
 }

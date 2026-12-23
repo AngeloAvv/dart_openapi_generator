@@ -173,6 +173,94 @@
           }
         }
       }
+    },
+    "/mixed/{at}": {
+      "get": {
+        "operationId": "getMixed",
+        "parameters": [
+          {
+            "name": "at",
+            "in": "path",
+            "schema": {
+              "type": [
+                "string",
+                "integer"
+              ],
+              "format": "date-time"
+            },
+            "required": true
+          },
+          {
+            "name": "filter",
+            "in": "query",
+            "schema": {
+              "type": [
+                "object",
+                "string"
+              ]
+            }
+          },
+          {
+            "name": "deep",
+            "in": "query",
+            "schema": {
+              "type": [
+                "object",
+                "string"
+              ]
+            },
+            "style": "deepObject"
+          },
+          {
+            "name": "raw",
+            "in": "query",
+            "schema": {
+              "type": [
+                "object",
+                "string"
+              ]
+            },
+            "allowReserved": true
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "schema": {
+              "type": [
+                "string",
+                "integer"
+              ],
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "either",
+            "in": "query",
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "ok"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -242,10 +330,47 @@
                     "type": "integer"
                   }
                 ]
+              },
+              "wrapped": {
+                "anyOf": [
+                  {
+                    "allOf": [
+                      {
+                        "const": null
+                      }
+                    ]
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ]
+              },
+              "deep": {
+                "anyOf": [
+                  {
+                    "anyOf": [
+                      {
+                        "allOf": [
+                          {
+                            "$ref": "#/components/schemas/Nothing"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ]
               }
             },
             "required": [
-              "value"
+              "value",
+              "wrapped",
+              "deep"
             ]
           },
           {

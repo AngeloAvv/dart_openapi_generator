@@ -554,13 +554,19 @@ final class ModelGenerator {
     );
   }
 
-  bool _admitsNull(SchemaObject union) =>
-      union.isNullable ||
-      unionAdmitsNull(union) ||
-      union is OneOfSchema &&
-          union.variants.any(
-            (v) => v is NullSchema || isNullableThroughAliases(v, _schemas),
-          );
+  bool _admitsNull(SchemaObject schema, [Set<SchemaObject>? seen]) {
+    if (unionAdmitsNull(schema) || isNullableThroughAliases(schema, _schemas)) {
+      return true;
+    }
+    final visited = seen ?? Set<SchemaObject>.identity();
+    return switch (aliasTarget(schema)) {
+      NullSchema() => true,
+      final OneOfSchema union when visited.add(union) => union.variants.any(
+        (v) => _admitsNull(v, visited),
+      ),
+      _ => false,
+    };
+  }
 
   /// The `///` line documenting the validation keywords of a property, or
   /// `null` when it declares none. The keywords are documented, not enforced.

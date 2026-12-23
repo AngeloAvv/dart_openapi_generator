@@ -285,6 +285,10 @@ final class ServiceGenerator {
     final effective = aliasTarget(schema);
     if (effective is ArraySchema) {
       _addStrongImport(effective.items, importSet);
+    } else if (effective is OneOfSchema && isClasslessValueUnion(effective)) {
+      for (final variant in effective.variants) {
+        _addStrongImport(variant, importSet);
+      }
     } else if (effective is PrimitiveSchema) {
       final import = _scalars.importOf(
         effective.primitiveType,
@@ -834,21 +838,40 @@ final class ServiceGenerator {
     final dart = refer(names[p]!);
     switch (kind) {
       case ParameterValueKind.primitive:
+        final union = _classlessUnion(p.schema);
         final value = _qpValueExpr(p, names);
-        final array = _unionArray(p.schema);
-        if (array == null) return (value: value, spread: null);
-        // A list given to the union is sent as the array branch would be.
-        final list = _asArray(p, array);
-        final entry = _queryEntry(list, Map.identity()..[list] = names[p]!);
-        return (
-          value: CodeExpression(
-            Code(
-              '(${names[p]!} is List ? ${_emit(entry.value!)} : '
-              '${_emit(value)})',
-            ),
-          ),
-          spread: null,
-        );
+        if (union == null) return (value: value, spread: null);
+        // A list or a map given to the union is sent as its branch would be.
+        final name = names[p]!;
+        var text = _emit(value);
+        if (_hasArrayBranch(union)) {
+          final list = _asArray(p);
+          final entry = _queryEntry(
+            list,
+            Map.identity()..[list] = _unionItems(name, union),
+          );
+          text = '($name is List ? ${_emit(entry.value!)} : $text)';
+        }
+        if (_hasObjectBranch(union)) {
+          final object = _asObject(p);
+          final entry = _queryEntry(
+            object,
+            Map.identity()..[object] = _unionMap(name),
+          );
+          if (entry.spread case final spread?) {
+            return (
+              value: null,
+              spread: CodeExpression(
+                Code(
+                  '($name is Map ? ${_emit(spread)} : '
+                  '<String, dynamic>{${_emit(literalString(p.name))}: $text})',
+                ),
+              ),
+            );
+          }
+          text = '($name is Map ? ${_emit(entry.value!)} : $text)';
+        }
+        return (value: CodeExpression(Code(text)), spread: null);
       case ParameterValueKind.array:
         final items = _arrayItemsExpr(dart, p.schema);
         // Always an explicit format: a bare list follows the `listFormat` of
@@ -903,6 +926,10 @@ final class ServiceGenerator {
   /// The Dart source of a wire value turned into text, for the scalar [dart]
   /// of [schema].
   String _scalarText(String dart, SchemaObject schema) {
+    if (_classlessUnion(schema) case final union?) {
+      final wire = _unionWire(dart, _scalarBranches(union));
+      return wire == null ? '$dart.toString()' : '($wire).toString()';
+    }
     if (_paramNeedsToJson(schema)) return '$dart.toJson().toString()';
     if (_strongText(schema, dart) case final text?) return text;
     if (_pathParamIsString(schema)) return dart;
@@ -999,19 +1026,14 @@ final class ServiceGenerator {
                 ? (encode ? enc(scalar) : scalar)
                 : lead(enc(scalar));
         // A union with no class is written after the value it holds.
-        if (_effectiveSchema(p.schema) case final OneOfSchema union
-            when isClasslessValueUnion(union)) {
-          final targets = union.variants.map(aliasTarget);
-          if (targets.any((v) => v is ObjectSchema || v is AllOfSchema)) {
+        if (_classlessUnion(p.schema) case final union?) {
+          if (_hasObjectBranch(union)) {
             text =
                 '($dart is Map ? ${entriesText('$dart.entries', key: 'e.key.toString()')} : $text)';
           }
-          if (_unionArray(p.schema) case final array?) {
-            // `where` keeps the items dynamic, for their wire conversion.
-            final source = '$dart.where((e) => e != null)';
-            final converted = _emit(_arrayItemsExpr(refer(source), array));
-            final items = converted == source ? '$dart.nonNulls' : converted;
-            text = '($dart is List ? ${itemsText(items)} : $text)';
+          if (_hasArrayBranch(union)) {
+            text =
+                '($dart is List ? ${itemsText(_unionItems(dart, union))} : $text)';
           }
         }
         return text;
@@ -1065,13 +1087,27 @@ final class ServiceGenerator {
     );
     switch (kind) {
       case ParameterValueKind.primitive:
-        final scalar =
+        var statement =
             'reservedQuery.add($eq + ${_reserved(_scalarText(dart, p.schema))});';
-        final array = _unionArray(p.schema);
-        if (array == null) return scalar;
-        final list = _asArray(p, array);
-        final items = _reservedStatement(list, Map.identity()..[list] = dart);
-        return 'if ($dart is List) { $items } else { $scalar }';
+        final union = _classlessUnion(p.schema);
+        if (union == null) return statement;
+        if (_hasArrayBranch(union)) {
+          final list = _asArray(p);
+          final items = _reservedStatement(
+            list,
+            Map.identity()..[list] = _unionItems(dart, union),
+          );
+          statement = 'if ($dart is List) { $items } else { $statement }';
+        }
+        if (_hasObjectBranch(union)) {
+          final object = _asObject(p);
+          final entries = _reservedStatement(
+            object,
+            Map.identity()..[object] = _unionMap(dart),
+          );
+          statement = 'if ($dart is Map) { $entries } else { $statement }';
+        }
+        return statement;
       case ParameterValueKind.array:
         final items =
             '${_itemsText(dart, p.schema)}.map((e) => ${_reserved('e.toString()')})';
@@ -1221,24 +1257,87 @@ final class ServiceGenerator {
     return null;
   }
 
-  /// The array branch of [schema], when it is a union with no class.
-  ArraySchema? _unionArray(SchemaObject schema) {
+  /// [schema], when it is a union with no class.
+  OneOfSchema? _classlessUnion(SchemaObject schema) {
     final union = _effectiveSchema(schema);
-    if (!isClasslessValueUnion(union)) return null;
-    return (union as OneOfSchema).variants
-        .map(aliasTarget)
-        .whereType<ArraySchema>()
-        .firstOrNull;
+    return union is OneOfSchema && isClasslessValueUnion(union) ? union : null;
   }
 
-  /// [p] as a parameter of the array branch [array] of its union.
-  ParameterObject _asArray(ParameterObject p, ArraySchema array) =>
+  bool _hasArrayBranch(OneOfSchema union) =>
+      union.variants.map(aliasTarget).any((v) => v is ArraySchema);
+
+  bool _hasObjectBranch(OneOfSchema union) => union.variants
+      .map(aliasTarget)
+      .any((v) => v is ObjectSchema || v is AllOfSchema);
+
+  /// The branches of [union] holding one value, neither a list nor a map.
+  Iterable<SchemaObject> _scalarBranches(OneOfSchema union) => union.variants
+      .map(aliasTarget)
+      .where(
+        (v) => v is! ArraySchema && v is! ObjectSchema && v is! AllOfSchema,
+      );
+
+  /// The expression turning the local [value], holding any of [branches], into
+  /// its wire value, chosen by its runtime type; null when it already is one.
+  String? _unionWire(String value, Iterable<SchemaObject> branches) {
+    final arms = <String, String>{};
+    var hasClass = false;
+    for (final branch in branches) {
+      if (_paramNeedsToJson(branch)) {
+        hasClass = true;
+      } else if (_strongText(branch, value) case final text?) {
+        arms.putIfAbsent(_paramBaseType(branch), () => text);
+      } else if (_paramIsDateTime(branch)) {
+        arms.putIfAbsent('DateTime', () => _dateTimeToWire(value));
+      }
+    }
+    if (arms.isEmpty && !hasClass) return null;
+    final otherwise =
+        hasClass
+            ? '($value == null || $value is String || $value is num || '
+                '$value is bool || $value is Map '
+                '? $value : ($value as dynamic).toJson())'
+            : value;
+    return [
+      for (final MapEntry(key: type, value: text) in arms.entries)
+        '$value is $type ? $text : ',
+      otherwise,
+    ].join();
+  }
+
+  /// The wire values of the items of the list [dart] given to [union]: each is
+  /// converted after its own type, whichever array branch it belongs to.
+  String _unionItems(String dart, OneOfSchema union) {
+    final items = union.variants
+        .map(aliasTarget)
+        .whereType<ArraySchema>()
+        .expand((array) {
+          final item = aliasTarget(array.items);
+          return _classlessUnion(item)?.variants.map(aliasTarget) ?? [item];
+        });
+    final wire = _unionWire('e', items) ?? 'e';
+    return '[for (final e in $dart) if (e != null) $wire]';
+  }
+
+  /// The map [dart] given to a union, with its keys as names.
+  String _unionMap(String dart) =>
+      '$dart.map((k, v) => MapEntry(k.toString(), v))';
+
+  /// [p] as a parameter of the array branch of its union.
+  ParameterObject _asArray(ParameterObject p) =>
+      _withSchema(p, const ArraySchema(items: AnySchema()));
+
+  /// [p] as a parameter of the object branch of its union.
+  ParameterObject _asObject(ParameterObject p) =>
+      _withSchema(p, const ObjectSchema(properties: [], required: []));
+
+  ParameterObject _withSchema(ParameterObject p, SchemaObject schema) =>
       ParameterObject(
         name: p.name,
         location: p.location,
         required: p.required,
         isNullable: p.isNullable,
-        schema: array,
+        schema: schema,
         style: p.style,
         explode: p.explode,
         allowReserved: p.allowReserved,
@@ -1750,6 +1849,11 @@ final class ServiceGenerator {
 
   Expression _qpValueExpr(ParameterObject p, _ParameterNames names) {
     final dart = names[p]!;
+    if (_classlessUnion(p.schema) case final union?) {
+      if (_unionWire(dart, _scalarBranches(union)) case final wire?) {
+        return CodeExpression(Code('($wire)'));
+      }
+    }
     // Dio stringifies query values with toString(), which for a DateTime emits
     // "2026-08-18 10:00:00.000" instead of an ISO-8601 instant.
     if (_effectiveSchema(p.schema) case PrimitiveSchema(
