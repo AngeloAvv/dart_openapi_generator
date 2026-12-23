@@ -1,0 +1,77 @@
+{
+  "openapi": "3.1.0",
+  "info": { "title": "Regression", "version": "1" },
+  "paths": {
+    "/files/{keys}": {
+      "get": {
+        "operationId": "getFile",
+        "parameters": [
+          {
+            "name": "keys",
+            "in": "path",
+            "required": true,
+            "schema": { "type": ["array", "string"], "items": { "type": "string" } }
+          },
+          {
+            "name": "wrapped",
+            "in": "query",
+            "schema": {
+              "anyOf": [
+                { "allOf": [{ "type": "string" }] },
+                { "allOf": [{ "type": "integer" }] }
+              ]
+            }
+          }
+        ],
+        "responses": { "204": { "description": "ok" } }
+      }
+    },
+    "/tags/{tags}": {
+      "get": {
+        "operationId": "getTag",
+        "parameters": [
+          {
+            "name": "tags",
+            "in": "path",
+            "required": true,
+            "style": "matrix",
+            "explode": true,
+            "schema": { "type": ["object", "string"] }
+          }
+        ],
+        "responses": { "204": { "description": "ok" } }
+      }
+    },
+    "/batch": {
+      "post": {
+        "operationId": "postBatch",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "type": "array", "items": { "type": ["string", "integer"] } }
+            }
+          }
+        },
+        "responses": { "204": { "description": "ok" } }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Strict": {
+        "type": "object",
+        "properties": {
+          "value": { "type": ["string", "integer"] },
+          "code": { "type": ["string", "integer"], "enum": [1, 2, null] }
+        },
+        "required": ["value", "code"]
+      },
+      "Loose": {
+        "type": "object",
+        "properties": { "value": { "type": ["string", "integer", "null"] } },
+        "required": ["value"]
+      }
+    }
+  }
+}

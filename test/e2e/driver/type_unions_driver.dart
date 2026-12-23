@@ -1,0 +1,63 @@
+// Driver of test/e2e/type_unions_e2e_test.dart: records what the client sends
+// for parameters and bodies typed by a `type` array.
+import 'dart:convert';
+import 'dart:isolate';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+
+import 'generated/generated.dart';
+
+class _RecordingAdapter implements HttpClientAdapter {
+  final targets = <String>[];
+  final bodies = <String>[];
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    targets.add(options.uri.toString().replaceFirst('https://api.test', ''));
+    if (requestStream != null) {
+      bodies.add(
+        utf8.decode([...await requestStream.expand((c) => c).toList()]),
+      );
+    }
+    return ResponseBody.fromString('', 204);
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+Future<void> main(List<String> args, SendPort port) async {
+  final adapter = _RecordingAdapter();
+  final dio = Dio(BaseOptions(baseUrl: 'https://api.test'))
+    ..httpClientAdapter = adapter;
+  final api = ApiClient(dio: dio).default_;
+
+  await api.getFile(['a', 'b/c']);
+  await api.getFile('a/b', wrapped: 3);
+  await api.getTag({'a': 'x', 'b': 2});
+  await api.getTag('x');
+  await api.postBatch(['a', 1]);
+
+  bool rejects(Map<String, dynamic> json) {
+    try {
+      Strict.fromJson(json);
+      return false;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  port.send({
+    'targets': adapter.targets,
+    'bodies': adapter.bodies,
+    'nullValue': rejects({'value': null, 'code': 1}),
+    'nullCode': rejects({'value': 'a', 'code': null}),
+    'valid': rejects({'value': 'a', 'code': 1}),
+    'loose': Loose.fromJson({'value': null}).value,
+  });
+}

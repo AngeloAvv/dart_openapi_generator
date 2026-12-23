@@ -348,9 +348,18 @@ bool _isUntypedSchema(SchemaObject schema, Map<SchemaObject, bool> memo) {
 bool isClasslessValueUnion(SchemaObject schema) =>
     schema is OneOfSchema &&
     schema.name == null &&
-    schema.variants.any(
-      (v) => v is! ObjectSchema && v is! AllOfSchema && v is! NullSchema,
-    );
+    schema.variants.any(_isValueBranch);
+
+bool _isValueBranch(SchemaObject variant) {
+  if (variant is ObjectSchema || variant is NullSchema) return false;
+  if (variant is! AllOfSchema) return true;
+  // A one-member `allOf` around a value is that value.
+  final target = aliasTarget(variant);
+  return target is! ObjectSchema &&
+      target is! AllOfSchema &&
+      target is! NullSchema &&
+      target is! _CyclicRefSchema;
+}
 
 /// Follow single-member aliases without flattening object compositions.
 SchemaObject aliasTarget(SchemaObject schema) => switch (schema) {

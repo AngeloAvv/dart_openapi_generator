@@ -552,6 +552,12 @@ final class ModelGenerator {
     );
   }
 
+  bool _admitsNull(SchemaObject union) =>
+      union.isNullable ||
+      unionAdmitsNull(union) ||
+      union is OneOfSchema &&
+          union.variants.any((v) => v is NullSchema || v.isNullable);
+
   /// The `///` line documenting the validation keywords of a property, or
   /// `null` when it declares none. The keywords are documented, not enforced.
   String? _constraintsDoc(Map<String, Object> constraints) {
@@ -791,6 +797,12 @@ final class ModelGenerator {
             // A required untyped value may be null, but its key must be
             // there (a writeOnly one is omitted from responses).
             if (p.isRequired && !p.isWriteOnly) {
+              // A union of values has no class, but its types may still
+              // exclude null.
+              if (p.schema case final union?
+                  when isClasslessValueUnion(union) && !_admitsNull(union)) {
+                return "  ${p.fieldName}: json[$key] ?? (throw ArgumentError.notNull(${dartStringLiteral('$className.${p.specName}')})),";
+              }
               return "  ${p.fieldName}: json.containsKey($key)\n      ? json[$key]\n      : (throw ArgumentError.notNull(${dartStringLiteral('$className.${p.specName}')})),";
             }
             return "  ${p.fieldName}: json[$key],";

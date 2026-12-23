@@ -948,40 +948,59 @@ final class ServiceGenerator {
       _ => value,
     };
 
+    String itemsText(String source) {
+      final items = '$source.map((e) => ${enc('e.toString()')})';
+      if (!explode) return lead("$items.join(',')");
+      return switch (style) {
+        ParameterStyle.label => "'.' + $items.join('.')",
+        ParameterStyle.matrix =>
+          "$items.map((e) => $matrixName + '=' + e).join()",
+        _ => "$items.join(',')",
+      };
+    }
+
+    String entriesText(String entries, {String key = 'e.key'}) {
+      if (!explode) {
+        final pairs =
+            '[for (final e in $entries) if (e.value != null) '
+            '...[${enc(key)}, ${enc('e.value.toString()')}]]';
+        return lead("$pairs.join(',')");
+      }
+      final pairs =
+          '[for (final e in $entries) if (e.value != null) '
+          "${enc(key)} + '=' + ${enc('e.value.toString()')}]";
+      return switch (style) {
+        ParameterStyle.label => "'.' + $pairs.join('.')",
+        ParameterStyle.matrix => "$pairs.map((e) => ';' + e).join()",
+        _ => "$pairs.join(',')",
+      };
+    }
+
     switch (kind) {
       case ParameterValueKind.primitive:
         final scalar = _scalarText(dart, p.schema);
         // A string is written as is, as it always was.
-        if (style == ParameterStyle.simple) {
-          return encode ? enc(scalar) : scalar;
+        var text =
+            style == ParameterStyle.simple
+                ? (encode ? enc(scalar) : scalar)
+                : lead(enc(scalar));
+        // A union with no class is written after the value it holds.
+        if (_effectiveSchema(p.schema) case final OneOfSchema union
+            when isClasslessValueUnion(union)) {
+          final targets = union.variants.map(aliasTarget);
+          if (targets.any((v) => v is ObjectSchema || v is AllOfSchema)) {
+            text =
+                '($dart is Map ? ${entriesText('$dart.entries', key: 'e.key.toString()')} : $text)';
+          }
+          if (targets.any((v) => v is ArraySchema)) {
+            text = '($dart is List ? ${itemsText('$dart.nonNulls')} : $text)';
+          }
         }
-        return lead(enc(scalar));
+        return text;
       case ParameterValueKind.array:
-        final items =
-            '${_itemsText(dart, p.schema)}.map((e) => ${enc('e.toString()')})';
-        if (!explode) return lead("$items.join(',')");
-        return switch (style) {
-          ParameterStyle.label => "'.' + $items.join('.')",
-          ParameterStyle.matrix =>
-            "$items.map((e) => $matrixName + '=' + e).join()",
-          _ => "$items.join(',')",
-        };
+        return itemsText(_itemsText(dart, p.schema));
       case ParameterValueKind.object:
-        final entries = _entriesText(dart, p.schema);
-        if (!explode) {
-          final pairs =
-              '[for (final e in $entries) if (e.value != null) '
-              '...[${enc('e.key')}, ${enc('e.value.toString()')}]]';
-          return lead("$pairs.join(',')");
-        }
-        final pairs =
-            '[for (final e in $entries) if (e.value != null) '
-            "${enc('e.key')} + '=' + ${enc('e.value.toString()')}]";
-        return switch (style) {
-          ParameterStyle.label => "'.' + $pairs.join('.')",
-          ParameterStyle.matrix => "$pairs.map((e) => ';' + e).join()",
-          _ => "$pairs.join(',')",
-        };
+        return entriesText(_entriesText(dart, p.schema));
     }
   }
 
@@ -2470,6 +2489,8 @@ final class ServiceGenerator {
         'boolean' => 'bool',
         _ => 'String',
       };
+    } else if (isClasslessValueUnion(items)) {
+      type = 'Object';
     } else {
       type = _itemType(items, op);
     }
@@ -2494,6 +2515,7 @@ final class ServiceGenerator {
       schema is ArraySchema &&
       !isUntypedSchema(schema.items) &&
       (schema.items is PrimitiveSchema ||
+          isClasslessValueUnion(schema.items) ||
           schema.items is EnumSchema ||
           schema.items is ArraySchema);
 

@@ -227,7 +227,15 @@ final class SchemaParser {
             description: raw['description'] as String?,
           );
         }
-        return _parseEnum(raw, jsonPointer, name, effectiveType, isNullable);
+        return _parseEnum(
+          raw,
+          jsonPointer,
+          name,
+          effectiveType,
+          isNullable,
+          // Several types leave no effective one, yet may still exclude null.
+          excludesNull: type is List && !isNullable,
+        );
       }
       // `type: integer, enum: [null]`: the type excludes the only member, so
       // the enum constrains nothing satisfiable. Parse the type on its own.
@@ -946,8 +954,9 @@ final class SchemaParser {
     String pointer,
     String? name,
     String? declaredType,
-    bool isNullable,
-  ) {
+    bool isNullable, {
+    bool excludesNull = false,
+  }) {
     final all = (raw['enum'] as List? ?? []).cast<dynamic>();
     // `null` is the absence of a value, not a constant: it makes the enum
     // nullable instead.
@@ -974,6 +983,7 @@ final class SchemaParser {
       isNullable:
           isNullable ||
           (values.length != all.length &&
+              !excludesNull &&
               _typeAllowsNull(declaredType, isNullable: isNullable)),
     );
   }

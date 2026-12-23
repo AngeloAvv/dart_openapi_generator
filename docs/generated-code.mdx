@@ -285,7 +285,8 @@ appended (`TicketKind2`). An inline enum that no property can name (a parameter,
 `additionalProperties` value) is typed with its wire type: `String`, `int` or `double`
 (`num` in an [inline map](#inline-maps)).
 The same positions have no class for an inline union: unless every branch is an object, the
-value is typed `Object?` (`Object` for a parameter or a `List` of them) and passed through unchanged.
+value is typed `Object?` and passed through unchanged. A non-null parameter value or parameter
+list item is an `Object`.
 
 ### Inline maps
 
@@ -654,8 +655,9 @@ reference to `Foo` is a `Bar?`.
 ### Type arrays and `const`
 
 A `type` array with several non-null types (`type: [string, integer]`) is an `anyOf` of the
-schema once per type, so it gets a sealed class with one variant per type; `'null'` in the
-array makes it nullable. With an `enum` it stays an enum, typed by its values.
+schema once per type, so a named schema, a model property or a JSON body gets a sealed class
+with one variant per type (`[integer, number]` is `num` instead, and the positions with no
+class for an inline union are described above). `'null'` in the array makes it nullable. With an `enum` it stays an enum, typed by its values.
 
 A `const` without `type` is typed after its value (`const: thing` is a `String`), and the
 value is documented on the field: `/// Constraints: const `thing`.`. It is not enforced.
