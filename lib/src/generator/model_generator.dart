@@ -691,11 +691,12 @@ final class ModelGenerator {
 
   /// Whether decoding the default [value] would apply the same default again,
   /// without end: an object that leaves out a property whose default leads back
-  /// to it. [expanding] holds the schemas of the defaults being applied.
+  /// to it. [expanding] holds the default values being applied: they come from a
+  /// finite document, so only a loop meets one of them twice.
   bool _defaultRecurses(
     Object? value,
     SchemaObject? declared,
-    Set<SchemaObject> expanding,
+    Set<Object> expanding,
   ) {
     if (declared == null) return false;
     var schema = aliasTarget(declared);
@@ -712,6 +713,12 @@ final class ModelGenerator {
       return value.any((v) => _defaultRecurses(v, items, expanding));
     }
     if (value is! Map) return false;
+    // The decoder of an unresolved union tries every arm on the value.
+    if (schema is OneOfSchema) {
+      return schema.variants.any(
+        (variant) => _defaultRecurses(value, variant, expanding),
+      );
+    }
     final properties = switch (schema) {
       ObjectSchema(:final properties) => properties,
       AllOfSchema() => flattenAllOf(schema).properties.values,
@@ -729,9 +736,9 @@ final class ModelGenerator {
           value.containsKey(property.specName)) {
         continue;
       }
-      if (!expanding.add(property.schema)) return true;
+      if (!expanding.add(fallback)) return true;
       final recurses = _defaultRecurses(fallback, property.schema, expanding);
-      expanding.remove(property.schema);
+      expanding.remove(fallback);
       if (recurses) return true;
     }
     return false;
@@ -996,7 +1003,7 @@ final class ModelGenerator {
                           !_defaultRecurses(
                             value,
                             p.schema,
-                            Set<SchemaObject>.identity()..add(p.schema!),
+                            Set<Object>.identity()..add(value),
                           ))) {
             final key = dartStringLiteral(p.specName);
             if (_unionDateTimeDefault(value, p.schema) case final direct?) {

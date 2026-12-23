@@ -23,7 +23,10 @@ Future<void> main(List<String> args, SendPort port) async {
     'flags': empty.flags?.map((e) => e.toJson()).toList(),
     'never': empty.never?.toJson(),
     'node': Event.fromJson({'node': <String, dynamic>{}}).node?.child,
-    'leaf': Event.fromJson({'leaf': <String, dynamic>{}}).leaf?.next?.next,
+    'leafNext':
+        Event.fromJson({'leaf': <String, dynamic>{}}).leaf?.next != null,
+    'chain': Event.fromJson({'chain': <String, dynamic>{}}).chain?.next,
+    'pong': empty.pong?.a?.b != null,
     'shape': empty.shape,
     'tagged': empty.tagged?.toJson(),
     'aliased': empty.aliased?.toUtc().day,
