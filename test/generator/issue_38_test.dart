@@ -37,6 +37,14 @@ void main() {
     expect(service, isNot(contains('A user component.')));
   });
 
+  test('a content schema documents its parameter next to a \$ref', () async {
+    final service =
+        (await generateFixture(
+          'issue_38_timestamp.json',
+        )).files['services/default_api.dart']!;
+    expect(service, contains('Match this event.'));
+  });
+
   test('a nullable parameter is required but takes null', () async {
     final service =
         (await generateFixture(

@@ -1,0 +1,13 @@
+// Driver of test/e2e/ref_siblings_e2e_test.dart, run next to the code generated
+// from `issue_38_timestamp.json` with `date_time_converter: timestamp`.
+import 'dart:isolate';
+
+import 'generated/generated.dart';
+
+Future<void> main(List<String> args, SendPort port) async {
+  port.send({
+    'missing': Event.fromJson({}).startsAt?.toUtc().toIso8601String(),
+    'null': Event.fromJson({'startsAt': null}).startsAt?.toIso8601String(),
+    'sent': Event.fromJson({'startsAt': 0}).startsAt?.toUtc().toIso8601String(),
+  });
+}

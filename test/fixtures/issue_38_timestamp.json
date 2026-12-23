@@ -1,0 +1,40 @@
+{
+  "openapi": "3.1.0",
+  "info": {"title": "Regression", "version": "1"},
+  "paths": {
+    "/events": {
+      "get": {
+        "operationId": "listEvents",
+        "parameters": [
+          {
+            "name": "filter",
+            "in": "query",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Event",
+                  "description": "Match this event."
+                }
+              }
+            }
+          }
+        ],
+        "responses": {"204": {"description": "ok"}}
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "When": {"type": "string", "format": "date-time"},
+      "Event": {
+        "type": "object",
+        "properties": {
+          "startsAt": {
+            "$ref": "#/components/schemas/When",
+            "default": "2020-01-01T00:00:00Z"
+          }
+        }
+      }
+    }
+  }
+}

@@ -751,6 +751,17 @@ final class ModelGenerator {
             final key = dartStringLiteral(p.specName);
             final access =
                 '(json.containsKey($key) ? json[$key] : ${_defaultJsonLiteral(value)})';
+            // A timestamp travels as an int, but its `default` is written as
+            // the ISO 8601 string of the schema: it is not decoded like a value.
+            if (p.isDateTime &&
+                p.dateTimeIsTimestamp &&
+                !p.isListType &&
+                value is String) {
+              final sent = _fromJsonExpr(p, 'json[$key]', nullable: false);
+              return '  ${p.fieldName}: !json.containsKey($key) '
+                  '? DateTime.parse(${_defaultJsonLiteral(value)}) '
+                  ': json[$key] == null ? null : $sent,';
+            }
             final decode =
                 p.isAny ? access : _fromJsonExpr(p, access, nullable: false);
             return '  ${p.fieldName}: $access == null ? null : $decode,';

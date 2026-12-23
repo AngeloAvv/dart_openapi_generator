@@ -1,3 +1,4 @@
+import 'package:dart_openapi_generator/src/date_time_converter.dart';
 import 'package:test/test.dart';
 
 import '../support/e2e.dart';
@@ -66,6 +67,7 @@ void main() {
         'maybe': 'red',
         'plain': 'red',
       });
+      expect(url.queryParametersAll['ids'], ['1', '2']);
       expect(request('full')['headers'], {
         'X-Color': 'green',
         'X-Text': 't',
@@ -73,6 +75,22 @@ void main() {
         'X-Ids': '3,4',
         'X-Maybe': 'm',
       });
+    });
+  });
+
+  test('a timestamp default next to a \$ref is read as ISO 8601', () async {
+    final generated = await generateFixture(
+      'issue_38_timestamp.json',
+      dateTimeConverter: DateTimeConverter.timestamp,
+    );
+    final message = await runGeneratedDriver(
+      generated.files,
+      'ref_timestamp_driver.dart',
+    );
+    expect(message, {
+      'missing': '2020-01-01T00:00:00.000Z',
+      'null': null,
+      'sent': '1970-01-01T00:00:00.000Z',
     });
   });
 }

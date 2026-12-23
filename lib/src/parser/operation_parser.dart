@@ -470,7 +470,7 @@ final class OperationParser {
         ParameterObject(
           name: name,
           location: location,
-          description: description ?? _refSiblingDescription(schemaRaw),
+          description: description ?? _refSiblingDescription(usedSchema),
           required: required,
           schema: schema,
           style: style,
