@@ -99,6 +99,7 @@ void main() {
       'chain': null,
       'pong': true,
       'shape': null,
+      'arrays': null,
       'whensFirst': [DateTime.utc(2020, 1, 13).millisecondsSinceEpoch],
       'flags': [DateTime.utc(2020, 1, 14).millisecondsSinceEpoch],
       'never': DateTime.utc(2020, 1, 15).millisecondsSinceEpoch,

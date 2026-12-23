@@ -652,16 +652,16 @@ final class ModelGenerator {
                 .map(aliasTarget)
                 .takeWhile((v) => !_isDateTime(v))
                 .any(_takesNumber),
+      // No arm is known to be the one decoded: a date-time of any of them
+      // would stay in ISO text.
+      List() || Map() when schema is OneOfSchema => schema.variants.any(
+        (variant) => _holdsDateTime(value, variant),
+      ),
       List() => value.any(
         (v) => _isUndecodableDefault(
           v,
           schema is ArraySchema ? schema.items : null,
         ),
-      ),
-      // No arm is known to be the one decoded: a date-time of any of them
-      // would stay in ISO text.
-      Map() when schema is OneOfSchema => schema.variants.any(
-        (variant) => _holdsDateTime(value, variant),
       ),
       Map() => value.entries.any(
         (e) => _isUndecodableDefault(
@@ -696,9 +696,14 @@ final class ModelGenerator {
   bool _defaultRecurses(
     Object? value,
     SchemaObject? declared,
-    Set<Object> expanding,
-  ) {
+    Set<Object> expanding, [
+    Set<(SchemaObject, Object)>? visited,
+  ]) {
     if (declared == null) return false;
+    // A value is walked once per schema: the first loop found ends the whole
+    // check, so a later visit has nothing to add. This also stops a union that
+    // lists itself, and repeats of a shape shared by several arms.
+    final walked = visited ?? <(SchemaObject, Object)>{};
     var schema = aliasTarget(declared);
     final seen = <String>{};
     while (isCyclicRef(schema)) {
@@ -710,13 +715,13 @@ final class ModelGenerator {
     schema = _defaultSchema(value, schema);
     if (value is List) {
       final items = schema is ArraySchema ? schema.items : null;
-      return value.any((v) => _defaultRecurses(v, items, expanding));
+      return value.any((v) => _defaultRecurses(v, items, expanding, walked));
     }
-    if (value is! Map) return false;
+    if (value is! Map || !walked.add((schema, value))) return false;
     // The decoder of an unresolved union tries every arm on the value.
     if (schema is OneOfSchema) {
       return schema.variants.any(
-        (variant) => _defaultRecurses(value, variant, expanding),
+        (variant) => _defaultRecurses(value, variant, expanding, walked),
       );
     }
     final properties = switch (schema) {
@@ -726,7 +731,7 @@ final class ModelGenerator {
     };
     for (final entry in value.entries) {
       final member = _memberSchema(schema, entry.key.toString());
-      if (_defaultRecurses(entry.value, member, expanding)) return true;
+      if (_defaultRecurses(entry.value, member, expanding, walked)) return true;
     }
     for (final property in properties) {
       final fallback = property.constraints['default'];
@@ -737,7 +742,12 @@ final class ModelGenerator {
         continue;
       }
       if (!expanding.add(fallback)) return true;
-      final recurses = _defaultRecurses(fallback, property.schema, expanding);
+      final recurses = _defaultRecurses(
+        fallback,
+        property.schema,
+        expanding,
+        walked,
+      );
       expanding.remove(fallback);
       if (recurses) return true;
     }
@@ -778,8 +788,11 @@ final class ModelGenerator {
               // The decoder sends a value the mapping lacks to the default.
               : target.discriminatorMapping![wire]?.split('/').last ??
                   target.discriminatorDefaultMapping;
-      for (final variant in target.variants) {
-        if (variant.name == name) return aliasTarget(variant);
+      // A tag no variant takes goes to the default, mapping table or not.
+      for (final candidate in [name, target.discriminatorDefaultMapping]) {
+        for (final variant in target.variants) {
+          if (variant.name == candidate) return aliasTarget(variant);
+        }
       }
     }
     final variants = [

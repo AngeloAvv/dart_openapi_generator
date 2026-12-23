@@ -58,6 +58,8 @@
       "Fork": {"oneOf": [{"$ref": "#/components/schemas/Chain"}, {"$ref": "#/components/schemas/Untimed"}]},
       "Ping": {"type": "object", "properties": {"b": {"$ref": "#/components/schemas/Pong", "default": {"a": null}}}},
       "Pong": {"type": "object", "properties": {"a": {"$ref": "#/components/schemas/Ping", "default": {}}}},
+      "Selfish": {"anyOf": [{"$ref": "#/components/schemas/Selfish"}, {"$ref": "#/components/schemas/Untimed"}, {"$ref": "#/components/schemas/Slot"}]},
+      "WhensOrFlags": {"oneOf": [{"$ref": "#/components/schemas/Whens"}, {"type": "array", "items": {"type": "boolean"}}]},
       "Tagged": {
         "oneOf": [{"$ref": "#/components/schemas/Untimed"}, {"$ref": "#/components/schemas/Timed"}],
         "discriminator": {"propertyName": "kind", "mapping": {"timed": "#/components/schemas/Timed", "untimed": "#/components/schemas/Untimed"}}
@@ -114,6 +116,11 @@
           },
           "chain": {"$ref": "#/components/schemas/Chain"},
           "pong": {"$ref": "#/components/schemas/Pong", "default": {}},
+          "selfish": {"$ref": "#/components/schemas/Selfish", "default": {}},
+          "arrays": {
+            "$ref": "#/components/schemas/WhensOrFlags",
+            "default": ["2020-01-17T00:00:00Z"]
+          },
           "tagged": {
             "$ref": "#/components/schemas/Tagged",
             "default": {"kind": "timed", "at": "2020-01-10T00:00:00Z"}

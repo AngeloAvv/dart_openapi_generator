@@ -28,6 +28,7 @@ Future<void> main(List<String> args, SendPort port) async {
     'chain': Event.fromJson({'chain': <String, dynamic>{}}).chain?.next,
     'pong': empty.pong?.a?.b != null,
     'shape': empty.shape,
+    'arrays': empty.arrays,
     'tagged': empty.tagged?.toJson(),
     'aliased': empty.aliased?.toUtc().day,
     'aliasedList': empty.aliasedList?.single.toUtc().day,
