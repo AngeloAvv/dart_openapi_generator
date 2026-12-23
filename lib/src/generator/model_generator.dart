@@ -13,6 +13,7 @@ import '../name_registry/name_registry.dart';
 import '../parser/operation_naming.dart';
 import 'code_builder_emitter.dart';
 import 'code_builder_helpers.dart';
+import 'default_decoder.dart';
 import 'dio_prefix.dart';
 import 'strong_scalars.dart';
 
@@ -75,8 +76,8 @@ final class ModelGenerator {
     ModelClassModifier.none => null,
   };
 
-  /// The component schemas of the document being generated.
-  late Map<String, SchemaObject> _schemas;
+  /// The `default`s the generated `fromJson` can apply.
+  late DefaultDecoder _defaults;
 
   /// Generates one Dart source file per model file in [document].
   ///
@@ -89,7 +90,6 @@ final class ModelGenerator {
   /// Returns `Map<String, String>` where keys are `'models/<name>.dart'`
   /// and values are formatted Dart source strings.
   Map<String, String> generate(SpecDocument document) {
-    _schemas = document.schemas;
     _arrayComponents = {
       for (final entry in document.schemas.entries)
         if (isArrayComponent(entry.value, document.schemas)) entry.key,
@@ -101,6 +101,18 @@ final class ModelGenerator {
     _inlineMapValueModels = _layout.inlineMapValueModels;
     final multipartBodies = multipartBodySchemaNames(document);
     _warnSharedMultipartModels(document, multipartBodies);
+    _defaults = DefaultDecoder(
+      schemas: document.schemas,
+      registry: _registry,
+      plan: _layout.oneOfPlan,
+      scalars: _scalars,
+      dateTimeConverter: _dateTimeConverter,
+      multipartBodies: multipartBodies,
+      arrayComponents: _arrayComponents,
+      inlineMapValueModels: _inlineMapValueModels,
+      inlineMapValue: _inlineMapValue,
+      extrasOf: _extrasOf,
+    );
     // Names of the `allOf` component schemas: the only compositions that get
     // a model, and so a warning, of their own. A name alone is not enough: an
     // inline wrapper around a `$ref` takes the name of its target.
@@ -435,6 +447,23 @@ final class ModelGenerator {
     if (resolved != selfFile) imports.add(resolved);
   }
 
+  /// Whether the class of [specName] has a map of the keys it does not
+  /// declare, and their schema: a [SchemaObject], a `bool` or null.
+  ({bool kept, Object? values}) _extrasOf(
+    String specName,
+    ObjectSchema schema, {
+    required bool isInlineVariant,
+  }) {
+    final isMapValue = _inlineMapValueModels.contains(specName);
+    final declared = schema.additionalProperties;
+    return (
+      kept:
+          declared != false &&
+          (!isInlineVariant && declared != null || isMapValue),
+      values: isMapValue ? _inlineMapValue(schema) : declared,
+    );
+  }
+
   _SchemaSpecs _objectSpecs(
     String specName,
     ObjectSchema schema,
@@ -442,7 +471,7 @@ final class ModelGenerator {
     String? extendsClause,
     List<String> implementsClauses = const [],
     bool multipartBody = false,
-    bool includeExplicitExtras = true,
+    bool isInlineVariant = false,
   }) {
     final className = _registry.dartClassName(specName);
 
@@ -453,30 +482,20 @@ final class ModelGenerator {
       multipartBody: multipartBody,
     );
 
-    final hasAdditionalProps =
-        schema.additionalProperties != false &&
-        ((includeExplicitExtras && schema.additionalProperties != null) ||
-            _inlineMapValueModels.contains(specName));
+    final (kept: hasAdditionalProps, values: extras) = _extrasOf(
+      specName,
+      schema,
+      isInlineVariant: isInlineVariant,
+    );
 
     // Build the additional props entry if needed.
     // Use the sentinel specName '\$additionalProperties' to distinguish the
     // synthetic entry from any real spec property named 'additionalProperties'.
     _ResolvedProp? additionalPropEntry;
     if (hasAdditionalProps) {
-      final extras =
-          _inlineMapValueModels.contains(specName)
-              ? _inlineMapValue(schema)
-              : schema.additionalProperties;
       final apType = _additionalPropsType(specName, extras);
       final apSchema = extras is SchemaObject ? extras : null;
-      // A real property can resolve to the same Dart name (`additional_properties`
-      // → `additionalProperties`): the map then takes a counter, as inline
-      // enums do. Its wire key is untouched.
-      final taken = {for (final p in resolvedProps) p.fieldName};
-      var mapField = 'additionalProperties';
-      for (var counter = 2; taken.contains(mapField); counter++) {
-        mapField = 'additionalProperties$counter';
-      }
+      final mapField = extraKeysField(resolvedProps.map((p) => p.fieldName));
       additionalPropEntry = _ResolvedProp(
         specName: r'$additionalProperties',
         fieldName: mapField,
@@ -509,6 +528,7 @@ final class ModelGenerator {
     return _SchemaSpecs(
       body: [
         _buildObjectClass(
+          specName: specName,
           className: className,
           props: allProps,
           inlineMapValue: _inlineMapValueModels.contains(specName),
@@ -573,275 +593,6 @@ final class ModelGenerator {
     return '/// Constraints: ${parts.join(', ')}.';
   }
 
-  /// The Dart source of the `default` [value] as it would arrive in JSON, so
-  /// the decoder of [schema] reads it like a received value. A schema writes a
-  /// date-time default as an ISO 8601 string, also when the value travels as a
-  /// timestamp.
-  String _defaultJsonLiteral(Object? value, SchemaObject? declared) {
-    final schema = declared == null ? null : _defaultSchema(value, declared);
-    switch (value) {
-      case String():
-        final literal = dartStringLiteral(value);
-        return _dateTimeConverter == DateTimeConverter.timestamp &&
-                schema is PrimitiveSchema &&
-                schema.primitiveType == 'string' &&
-                schema.format == 'date-time'
-            ? 'DateTime.parse($literal).millisecondsSinceEpoch'
-            : literal;
-      case List():
-        final items = schema is ArraySchema ? schema.items : null;
-        return '<dynamic>[${value.map((v) => _defaultJsonLiteral(v, items)).join(', ')}]';
-      case Map():
-        final entries = value.entries.map((entry) {
-          final key = entry.key.toString();
-          final member = _memberSchema(schema, key);
-          return '${dartStringLiteral(key)}: ${_defaultJsonLiteral(entry.value, member)}';
-        });
-        return '<String, dynamic>{${entries.join(', ')}}';
-      case double() when value.isNaN:
-        return 'double.nan';
-      case double() when value == double.infinity:
-        return 'double.infinity';
-      case double() when value == double.negativeInfinity:
-        return 'double.negativeInfinity';
-      default:
-        return '$value';
-    }
-  }
-
-  /// The variant holding the date-time default [value] of an undiscriminated
-  /// union, built directly: the union decoder would hand its timestamp to any
-  /// earlier variant that also takes a number.
-  String? _unionDateTimeDefault(Object value, SchemaObject? schema) {
-    if (_dateTimeConverter != DateTimeConverter.timestamp ||
-        value is! String ||
-        schema == null) {
-      return null;
-    }
-    final union = aliasTarget(schema);
-    if (union is! OneOfSchema ||
-        union.name == null ||
-        union.discriminatorPropertyName != null ||
-        !_isDateTime(_defaultSchema(value, union))) {
-      return null;
-    }
-    for (final branch in _layout.oneOfPlan.branchesOf(union.name!)) {
-      if (branch is ValueBranch && _isDateTime(aliasTarget(branch.schema))) {
-        final variant = _registry.dartClassName(branch.specName);
-        return '$variant(DateTime.parse(${dartStringLiteral(value)}))';
-      }
-    }
-    return null;
-  }
-
-  /// Whether the default [value] holds a date-time that a union nested in it
-  /// could read as a plain number once written as a timestamp. Such a default
-  /// is not applied: the decoders only take the JSON form.
-  bool _isUndecodableDefault(Object? value, SchemaObject? declared) {
-    if (_dateTimeConverter != DateTimeConverter.timestamp || declared == null) {
-      return false;
-    }
-    final target = aliasTarget(declared);
-    final schema = _defaultSchema(value, target);
-    return switch (value) {
-      String() =>
-        target is OneOfSchema &&
-            _isDateTime(schema) &&
-            // Only an arm tried before the date-time one can take its number.
-            target.variants
-                .map(aliasTarget)
-                .takeWhile((v) => !_isDateTime(v))
-                .any(_takesNumber),
-      // No arm is known to be the one decoded: a date-time of any of them
-      // would stay in ISO text.
-      List() || Map() when schema is OneOfSchema => schema.variants.any(
-        (variant) => _holdsDateTime(value, variant),
-      ),
-      List() => value.any(
-        (v) => _isUndecodableDefault(
-          v,
-          schema is ArraySchema ? schema.items : null,
-        ),
-      ),
-      Map() => value.entries.any(
-        (e) => _isUndecodableDefault(
-          e.value,
-          _memberSchema(schema, e.key.toString()),
-        ),
-      ),
-      _ => false,
-    };
-  }
-
-  /// Whether [value], read as [declared], has a date-time anywhere in it.
-  bool _holdsDateTime(Object? value, SchemaObject? declared) {
-    if (declared == null) return false;
-    final schema = aliasTarget(declared);
-    return switch (value) {
-      String() => _isDateTime(schema),
-      List() =>
-        schema is ArraySchema &&
-            value.any((v) => _holdsDateTime(v, schema.items)),
-      Map() => value.entries.any(
-        (e) => _holdsDateTime(e.value, _memberSchema(schema, e.key.toString())),
-      ),
-      _ => false,
-    };
-  }
-
-  /// Whether decoding the default [value] would apply the same default again,
-  /// without end: an object that leaves out a property whose default leads back
-  /// to it. [expanding] holds the default values being applied: they come from a
-  /// finite document, so only a loop meets one of them twice.
-  bool _defaultRecurses(
-    Object? value,
-    SchemaObject? declared,
-    Set<Object> expanding, [
-    Set<(SchemaObject, Object)>? visited,
-  ]) {
-    if (declared == null) return false;
-    // A value is walked once per schema: the first loop found ends the whole
-    // check, so a later visit has nothing to add. This also stops a union that
-    // lists itself, and repeats of a shape shared by several arms.
-    final walked = visited ?? <(SchemaObject, Object)>{};
-    var schema = aliasTarget(declared);
-    final seen = <String>{};
-    while (isCyclicRef(schema)) {
-      final name = cyclicRefTargetName(schema);
-      final target = _schemas[name];
-      if (target == null || !seen.add(name)) return false;
-      schema = aliasTarget(target);
-    }
-    schema = _defaultSchema(value, schema);
-    if (value is List) {
-      final items = schema is ArraySchema ? schema.items : null;
-      return value.any((v) => _defaultRecurses(v, items, expanding, walked));
-    }
-    if (value is! Map || !walked.add((schema, value))) return false;
-    // The decoder of an unresolved union tries every arm on the value.
-    if (schema is OneOfSchema) {
-      return schema.variants.any(
-        (variant) => _defaultRecurses(value, variant, expanding, walked),
-      );
-    }
-    final properties = switch (schema) {
-      ObjectSchema(:final properties) => properties,
-      AllOfSchema() => flattenAllOf(schema).properties.values,
-      _ => const <SchemaProperty>[],
-    };
-    for (final entry in value.entries) {
-      final member = _memberSchema(schema, entry.key.toString());
-      if (_defaultRecurses(entry.value, member, expanding, walked)) return true;
-    }
-    for (final property in properties) {
-      final fallback = property.constraints['default'];
-      if (fallback == null ||
-          property.isRequired ||
-          property.isWriteOnly ||
-          value.containsKey(property.specName)) {
-        continue;
-      }
-      if (!expanding.add(fallback)) return true;
-      final recurses = _defaultRecurses(
-        fallback,
-        property.schema,
-        expanding,
-        walked,
-      );
-      expanding.remove(fallback);
-      if (recurses) return true;
-    }
-    return false;
-  }
-
-  static bool _takesNumber(SchemaObject schema) =>
-      isUntypedSchema(schema) ||
-      switch (schema) {
-        PrimitiveSchema(:final primitiveType) =>
-          primitiveType == 'integer' ||
-              primitiveType == 'number' ||
-              primitiveType == numericPrimitiveType,
-        EnumSchema(:final enumType) =>
-          enumType == 'integer' || enumType == 'number',
-        _ => false,
-      };
-
-  static bool _isDateTime(SchemaObject schema) =>
-      schema is PrimitiveSchema &&
-      schema.primitiveType == 'string' &&
-      schema.format == 'date-time';
-
-  /// The schema that reads [value] where [schema] is declared: the target of
-  /// an alias, or the one variant of a union that takes this kind of value.
-  static SchemaObject _defaultSchema(Object? value, SchemaObject schema) {
-    final target = aliasTarget(schema);
-    if (target is! OneOfSchema) return target;
-    // A discriminated object names its variant, as the decoder reads it.
-    if (target.discriminatorPropertyName case final property?
-        when value is Map) {
-      final wire = value[property]?.toString();
-      final name =
-          wire == null
-              ? target.discriminatorDefaultMapping
-              : target.discriminatorMapping == null
-              ? wire
-              // The decoder sends a value the mapping lacks to the default.
-              : target.discriminatorMapping![wire]?.split('/').last ??
-                  target.discriminatorDefaultMapping;
-      // A tag no variant takes goes to the default, mapping table or not.
-      for (final candidate in [name, target.discriminatorDefaultMapping]) {
-        for (final variant in target.variants) {
-          if (variant.name == candidate) return aliasTarget(variant);
-        }
-      }
-    }
-    final variants = [
-      for (final variant in target.variants) aliasTarget(variant),
-    ];
-    final candidates = [
-      for (final variant in variants)
-        if (switch (value) {
-          String() =>
-            variant is PrimitiveSchema && variant.primitiveType == 'string' ||
-                variant is EnumSchema && variant.enumType == 'string',
-          List() => variant is ArraySchema,
-          Map() => variant is ObjectSchema || variant is AllOfSchema,
-          _ => false,
-        })
-          variant,
-    ];
-    if (candidates.length == 1) return candidates.single;
-    // A date-time string no enum arm lists can only be a date-time, unless an
-    // arm takes any string.
-    if (value is String &&
-        DateTime.tryParse(value) != null &&
-        candidates.every(
-          (c) => _isDateTime(c) || c is EnumSchema && !c.values.contains(value),
-        )) {
-      return candidates.where(_isDateTime).firstOrNull ?? target;
-    }
-    return target;
-  }
-
-  /// The schema of the member [key] of an object of [schema], if it declares
-  /// one. A property declared by any `allOf` member wins over the
-  /// `additionalProperties`, as in the generated model.
-  static SchemaObject? _memberSchema(SchemaObject? schema, String key) {
-    final (property, additionalProperties) = switch (schema) {
-      ObjectSchema(:final properties, :final additionalProperties) => (
-        properties.where((p) => p.specName == key).firstOrNull,
-        additionalProperties,
-      ),
-      AllOfSchema() => () {
-        final flat = flattenAllOf(schema);
-        return (flat.properties[key], flat.additionalProperties);
-      }(),
-      _ => (null, null),
-    };
-    if (property != null) return property.schema;
-    return additionalProperties is SchemaObject ? additionalProperties : null;
-  }
-
   static String _escapeLineTerminators(String s) => s
       .replaceAll('\r', r'\r')
       .replaceAll('\n', r'\n')
@@ -852,6 +603,7 @@ final class ModelGenerator {
   static String _lowerFirst(String s) => s[0].toLowerCase() + s.substring(1);
 
   Class _buildObjectClass({
+    required String specName,
     required String className,
     required List<_ResolvedProp> props,
     required bool inlineMapValue,
@@ -953,6 +705,7 @@ final class ModelGenerator {
       // fromJson factory
       c.constructors.add(
         _buildFromJsonConstructor(
+          specName,
           className,
           props,
           inlineMapValue: inlineMapValue,
@@ -985,10 +738,22 @@ final class ModelGenerator {
       props.any((p) => p.isRequiredToBuild) ? '$className._' : className;
 
   Constructor _buildFromJsonConstructor(
+    String specName,
     String className,
     List<_ResolvedProp> props, {
     required bool inlineMapValue,
   }) {
+    for (final p in props) {
+      if (p.constraints['default'] != null &&
+          !p.isRequired &&
+          !p.isWriteOnly &&
+          _defaults.defaultOf(specName, p.specName) == null) {
+        onWarning?.call(
+          'The default of "$specName.${p.specName}" is not applied: fromJson '
+          'cannot decode it, or decoding it applies the same default again.',
+        );
+      }
+    }
     final argLines = props
         .map((p) {
           if (p.specName == r'$additionalProperties') {
@@ -1008,23 +773,15 @@ final class ModelGenerator {
             } else {
               return "  ${p.fieldName}: $extras,";
             }
-          } else if (p.constraints['default'] case final value?
-              when !p.isRequired &&
-                  !p.isWriteOnly &&
-                  (_unionDateTimeDefault(value, p.schema) != null ||
-                      !_isUndecodableDefault(value, p.schema) &&
-                          !_defaultRecurses(
-                            value,
-                            p.schema,
-                            Set<Object>.identity()..add(value),
-                          ))) {
+          } else if (_defaults.defaultOf(specName, p.specName)
+              case final fallback?) {
             final key = dartStringLiteral(p.specName);
-            if (_unionDateTimeDefault(value, p.schema) case final direct?) {
+            if (!fallback.isJson) {
               final decode = _fromJsonExpr(p, 'json[$key]', nullable: false);
-              return '  ${p.fieldName}: json.containsKey($key) ? (json[$key] == null ? null : $decode) : $direct,';
+              return '  ${p.fieldName}: json.containsKey($key) ? (json[$key] == null ? null : $decode) : ${fallback.source},';
             }
             final access =
-                '(json.containsKey($key) ? json[$key] : ${_defaultJsonLiteral(value, p.schema)})';
+                '(json.containsKey($key) ? json[$key] : ${fallback.source})';
             final decode =
                 p.isAny ? access : _fromJsonExpr(p, access, nullable: false);
             return '  ${p.fieldName}: $access == null ? null : $decode,';
@@ -1556,26 +1313,20 @@ final class ModelGenerator {
           onWarning?.call(branch.reason);
         case ReusedRefBranch():
           _addImportForName(selfFile, branch.specName, imports);
-          final shape = _schemaShape(branch.schema);
           arms.add((
             specName: branch.specName,
             className: _registry.dartClassName(branch.specName),
             isMapShaped: true,
-            requiredCount: shape.required,
-            propertyCount: shape.total,
           ));
         case InlineObjectBranch():
           inlineVariants.add((
             specName: branch.specName,
             schema: branch.schema,
           ));
-          final shape = _schemaShape(branch.schema);
           arms.add((
             specName: branch.specName,
             className: _registry.dartClassName(branch.specName),
             isMapShaped: true,
-            requiredCount: shape.required,
-            propertyCount: shape.total,
           ));
         case ValueBranch():
           valueVariants.add((specName: branch.specName, schema: branch.schema));
@@ -1583,8 +1334,6 @@ final class ModelGenerator {
             specName: branch.specName,
             className: _registry.dartClassName(branch.specName),
             isMapShaped: false,
-            requiredCount: 0,
-            propertyCount: 0,
           ));
       }
     }
@@ -1666,7 +1415,7 @@ final class ModelGenerator {
         v.schema,
         selfFile,
         extendsClause: className,
-        includeExplicitExtras: false,
+        isInlineVariant: true,
       );
       body.addAll(
         specs.body.map((spec) => _withDescription(spec as Class, v.schema)),
@@ -1800,47 +1549,6 @@ final class ModelGenerator {
         }),
       );
     });
-  }
-
-  /// Number of required and declared properties of a schema, used to order
-  /// the variants a discriminator-less `fromJson` tries.
-  ({int required, int total}) _schemaShape(SchemaObject schema) {
-    if (schema is ObjectSchema) {
-      return (
-        required: schema.required.length,
-        total: schema.properties.length,
-      );
-    }
-    if (schema is AllOfSchema) {
-      var req = 0;
-      var total = 0;
-      for (final member in schema.schemas) {
-        final shape = _schemaShape(member);
-        req += shape.required;
-        total += shape.total;
-      }
-      return (required: req, total: total);
-    }
-    if (schema is OneOfSchema) {
-      // A union accepts any of its branches, so the payload it is guaranteed
-      // to require is the narrowest one: the minimum required count across
-      // branches. The total is the widest branch, since that is the most a
-      // payload of this union can carry. Without this a nested union scored
-      // (0, 0) and was always tried last among the class-shaped branches.
-      int? req;
-      var total = 0;
-      for (final variant in schema.variants) {
-        if (isCyclicRef(variant)) continue;
-        final shape = _schemaShape(variant);
-        req =
-            req == null
-                ? shape.required
-                : (shape.required < req ? shape.required : req);
-        if (shape.total > total) total = shape.total;
-      }
-      return (required: req ?? 0, total: total);
-    }
-    return (required: 0, total: 0);
   }
 
   /// Resolves a whole schema as a single `value` field — used by the classes
@@ -2949,9 +2657,12 @@ final class ModelGenerator {
       // then most declared properties, then spec order. A payload that
       // satisfies both a narrow and a wide variant belongs to the wide one:
       // trying the narrow one first would swallow every superset of it.
-      // See [_sortArmsByShape].
-      final ordered = [...arms];
-      _sortArmsByShape(ordered);
+      // See [OneOfPlan.decodeOrder].
+      final armBySpec = {for (final a in arms) a.specName: a};
+      final ordered = [
+        for (final name in _layout.oneOfPlan.decodeOrder(specName))
+          armBySpec[name]!,
+      ];
       // The consumer of the generated client never reads this file, so the
       // heuristic and its failure mode have to travel with the code.
       ctor.docs.addAll([
@@ -3001,61 +2712,11 @@ final class ModelGenerator {
   }
 }
 
-/// Sorts [arms] into the order a discriminator-less `fromJson` should try them:
-/// most specific first.
-///
-/// "Specificity" is the shape of the variant's JSON object: first its number of
-/// **required** properties, then its number of declared properties. Value-held
-/// branches (arrays, primitives, enums) count as zero on both and therefore
-/// sort last, which is what we want — they accept the payloads no object
-/// variant claimed.
-///
-/// The order must be **descending** because the generated dispatch keeps the
-/// first variant that decodes without throwing, and a narrow variant accepts
-/// every payload of a wider one: `Customer{id}` ⊂ `Driver{id, license}`, so
-/// trying `Customer` first would swallow every `Driver`. Descending order makes
-/// the wider variant win, which is the only choice that can ever be right when
-/// one variant's required set is a subset of another's.
-///
-/// The tie-break is the arm's original index, i.e. the order the variants are
-/// declared in the spec. It has to be explicit: [List.sort] is not stable, so
-/// without it two same-shaped variants could swap between runs and change the
-/// generated file for an unchanged spec.
-///
-/// Cases that stay ambiguous by design: two variants with the same required
-/// set and the same property count are decided by declaration order alone, and
-/// a payload carrying extra unknown keys still matches whichever variant
-/// tolerates it first. Both are unresolvable from the shape of the schema — the
-/// spec-level fix is `discriminator.propertyName`, and the generated dartdoc
-/// says so.
-void _sortArmsByShape(List<_OneOfArm> arms) {
-  final indexed = [
-    for (var i = 0; i < arms.length; i++) (index: i, arm: arms[i]),
-  ];
-  indexed.sort((a, b) {
-    final byRequired = b.arm.requiredCount.compareTo(a.arm.requiredCount);
-    if (byRequired != 0) return byRequired;
-    final byTotal = b.arm.propertyCount.compareTo(a.arm.propertyCount);
-    if (byTotal != 0) return byTotal;
-    return a.index.compareTo(b.index);
-  });
-  for (var i = 0; i < arms.length; i++) {
-    arms[i] = indexed[i].arm;
-  }
-}
-
 /// One branch of a `oneOf`, as seen by the generated `fromJson` dispatch.
 ///
 /// [isMapShaped] is false for branches held by a generated value class
 /// (arrays, primitives, enums) — those decode from a non-object payload.
-typedef _OneOfArm =
-    ({
-      String specName,
-      String className,
-      bool isMapShaped,
-      int requiredCount,
-      int propertyCount,
-    });
+typedef _OneOfArm = ({String specName, String className, bool isMapShaped});
 
 /// Everything one schema contributes to the file it is emitted in.
 ///

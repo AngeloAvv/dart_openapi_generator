@@ -247,6 +247,57 @@ final class OneOfPlan {
   String? unknownVariantOf(String wrapperSpecName) =>
       _unknownVariants[wrapperSpecName];
 
+  /// The variants of [wrapperSpecName] a payload can decode into, by spec name,
+  /// in the order a discriminator-less `fromJson` tries them:
+  /// most specific first.
+  ///
+  /// "Specificity" is the shape of the variant's JSON object: first its number of
+  /// **required** properties, then its number of declared properties. Value-held
+  /// branches (arrays, primitives, enums) count as zero on both and therefore
+  /// sort last, which is what we want — they accept the payloads no object
+  /// variant claimed.
+  ///
+  /// The order must be **descending** because the generated dispatch keeps the
+  /// first variant that decodes without throwing, and a narrow variant accepts
+  /// every payload of a wider one: `Customer{id}` ⊂ `Driver{id, license}`, so
+  /// trying `Customer` first would swallow every `Driver`. Descending order makes
+  /// the wider variant win, which is the only choice that can ever be right when
+  /// one variant's required set is a subset of another's.
+  ///
+  /// The tie-break is the variant's original index, i.e. the order the variants are
+  /// declared in the spec. It has to be explicit: [List.sort] is not stable, so
+  /// without it two same-shaped variants could swap between runs and change the
+  /// generated file for an unchanged spec.
+  ///
+  /// Cases that stay ambiguous by design: two variants with the same required
+  /// set and the same property count are decided by declaration order alone, and
+  /// a payload carrying extra unknown keys still matches whichever variant
+  /// tolerates it first. Both are unresolvable from the shape of the schema — the
+  /// spec-level fix is `discriminator.propertyName`, and the generated dartdoc
+  /// says so.
+  List<String> decodeOrder(String wrapperSpecName) {
+    final variants = [
+      for (final branch in branchesOf(wrapperSpecName))
+        ...switch (branch) {
+          ReusedRefBranch(:final specName, :final SchemaObject schema) ||
+          InlineObjectBranch(
+            :final specName,
+            :final SchemaObject schema,
+          ) => [(specName, branch.index, _schemaShape(schema))],
+          ValueBranch(:final specName) => [
+            (specName, branch.index, (required: 0, total: 0)),
+          ],
+          SkippedBranch() => const <(String, int, _Shape)>[],
+        },
+    ]..sort((a, b) {
+      final byRequired = b.$3.required.compareTo(a.$3.required);
+      if (byRequired != 0) return byRequired;
+      final byTotal = b.$3.total.compareTo(a.$3.total);
+      return byTotal != 0 ? byTotal : a.$2.compareTo(b.$2);
+    });
+    return [for (final (specName, _, _) in variants) specName];
+  }
+
   /// Whether [wrapperSpecName] has a branch that is not a JSON object.
   ///
   /// Such a union cannot promise `Map<String, dynamic>` from `toJson`, so the
@@ -288,4 +339,44 @@ String _typeSuffix(SchemaObject schema, int index) {
     },
     _ => 'Variant$index',
   };
+}
+
+typedef _Shape = ({int required, int total});
+
+/// Number of required and declared properties of a schema, used to order
+/// the variants a discriminator-less `fromJson` tries.
+_Shape _schemaShape(SchemaObject schema) {
+  if (schema is ObjectSchema) {
+    return (required: schema.required.length, total: schema.properties.length);
+  }
+  if (schema is AllOfSchema) {
+    var req = 0;
+    var total = 0;
+    for (final member in schema.schemas) {
+      final shape = _schemaShape(member);
+      req += shape.required;
+      total += shape.total;
+    }
+    return (required: req, total: total);
+  }
+  if (schema is OneOfSchema) {
+    // A union accepts any of its branches, so the payload it is guaranteed
+    // to require is the narrowest one: the minimum required count across
+    // branches. The total is the widest branch, since that is the most a
+    // payload of this union can carry. Without this a nested union scored
+    // (0, 0) and was always tried last among the class-shaped branches.
+    int? req;
+    var total = 0;
+    for (final variant in schema.variants) {
+      if (isCyclicRef(variant)) continue;
+      final shape = _schemaShape(variant);
+      req =
+          req == null
+              ? shape.required
+              : (shape.required < req ? shape.required : req);
+      if (shape.total > total) total = shape.total;
+    }
+    return (required: req ?? 0, total: total);
+  }
+  return (required: 0, total: 0);
 }
