@@ -29,6 +29,15 @@
       "Whens": {"type": "array", "items": {"$ref": "#/components/schemas/When"}},
       "ByName": {"type": "object", "additionalProperties": {"$ref": "#/components/schemas/When"}},
       "Slot": {"type": "object", "properties": {"at": {"$ref": "#/components/schemas/When"}}},
+      "WhenAlias": {"allOf": [{"$ref": "#/components/schemas/When"}]},
+      "WhensAlias": {"allOf": [{"$ref": "#/components/schemas/Whens"}]},
+      "Either": {"oneOf": [{"$ref": "#/components/schemas/When"}, {"type": "boolean"}]},
+      "Labelled": {
+        "allOf": [
+          {"type": "object", "additionalProperties": {"$ref": "#/components/schemas/When"}},
+          {"type": "object", "properties": {"label": {"type": "string"}}}
+        ]
+      },
       "Event": {
         "type": "object",
         "properties": {
@@ -47,6 +56,22 @@
           "slot": {
             "$ref": "#/components/schemas/Slot",
             "default": {"at": "2020-01-04T00:00:00Z"}
+          },
+          "aliased": {
+            "$ref": "#/components/schemas/WhenAlias",
+            "default": "2020-01-05T00:00:00Z"
+          },
+          "aliasedList": {
+            "$ref": "#/components/schemas/WhensAlias",
+            "default": ["2020-01-06T00:00:00Z"]
+          },
+          "either": {
+            "$ref": "#/components/schemas/Either",
+            "default": "2020-01-07T00:00:00Z"
+          },
+          "labelled": {
+            "$ref": "#/components/schemas/Labelled",
+            "default": {"label": "2020-01-08T00:00:00Z"}
           }
         }
       }

@@ -573,7 +573,8 @@ final class ModelGenerator {
   /// the decoder of [schema] reads it like a received value. A schema writes a
   /// date-time default as an ISO 8601 string, also when the value travels as a
   /// timestamp.
-  String _defaultJsonLiteral(Object? value, SchemaObject? schema) {
+  String _defaultJsonLiteral(Object? value, SchemaObject? declared) {
+    final schema = declared == null ? null : _defaultSchema(value, declared);
     switch (value) {
       case String():
         final literal = dartStringLiteral(value);
@@ -604,25 +605,53 @@ final class ModelGenerator {
     }
   }
 
+  /// The schema that reads [value] where [schema] is declared: the target of
+  /// an alias, or the one variant of a union that takes this kind of value.
+  static SchemaObject _defaultSchema(Object? value, SchemaObject schema) {
+    final target = aliasTarget(schema);
+    if (target is! OneOfSchema) return target;
+    final variants = [
+      for (final variant in target.variants) aliasTarget(variant),
+    ];
+    final candidates = [
+      for (final variant in variants)
+        if (switch (value) {
+          String() =>
+            variant is PrimitiveSchema && variant.primitiveType == 'string' ||
+                variant is EnumSchema && variant.enumType == 'string',
+          List() => variant is ArraySchema,
+          Map() => variant is ObjectSchema || variant is AllOfSchema,
+          _ => false,
+        })
+          variant,
+    ];
+    // Strings that are all date-times decode alike, whichever one is guessed.
+    final unambiguous =
+        candidates.length == 1 ||
+        value is String &&
+            candidates.every(
+              (c) => c is PrimitiveSchema && c.format == 'date-time',
+            );
+    return unambiguous && candidates.isNotEmpty ? candidates.first : target;
+  }
+
   /// The schema of the member [key] of an object of [schema], if it declares
-  /// one.
+  /// one. A property declared by any `allOf` member wins over the
+  /// `additionalProperties`, as in the generated model.
   static SchemaObject? _memberSchema(SchemaObject? schema, String key) {
-    switch (schema) {
-      case ObjectSchema(:final properties, :final additionalProperties):
-        for (final property in properties) {
-          if (property.specName == key) return property.schema;
-        }
-        return additionalProperties is SchemaObject
-            ? additionalProperties
-            : null;
-      case AllOfSchema(:final schemas):
-        for (final member in schemas) {
-          if (_memberSchema(member, key) case final found?) return found;
-        }
-        return null;
-      default:
-        return null;
-    }
+    final (property, additionalProperties) = switch (schema) {
+      ObjectSchema(:final properties, :final additionalProperties) => (
+        properties.where((p) => p.specName == key).firstOrNull,
+        additionalProperties,
+      ),
+      AllOfSchema() => () {
+        final flat = flattenAllOf(schema);
+        return (flat.properties[key], flat.additionalProperties);
+      }(),
+      _ => (null, null),
+    };
+    if (property != null) return property.schema;
+    return additionalProperties is SchemaObject ? additionalProperties : null;
   }
 
   static String _escapeLineTerminators(String s) => s
