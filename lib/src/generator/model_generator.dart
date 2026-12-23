@@ -750,7 +750,8 @@ final class ModelGenerator {
           _defaults.defaultOf(specName, p.specName) == null) {
         onWarning?.call(
           'The default of "$specName.${p.specName}" is not applied: fromJson '
-          'cannot decode it, or decoding it applies the same default again.',
+          'cannot decode it, decoding it applies the same default again, or it '
+          'expands into more than ${DefaultDecoder.maxObjects} objects.',
         );
       }
     }

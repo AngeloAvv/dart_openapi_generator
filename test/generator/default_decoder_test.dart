@@ -68,6 +68,25 @@ void main() {
     expect(await dropped(reversed), {'A.b', 'B.a'});
   });
 
+  test('a decimal too large to build is left out', () async {
+    Map<String, Object?> amount(String value) => {
+      'type': 'string',
+      'format': 'decimal',
+      'default': value,
+    };
+    expect(
+      await dropped({
+        'Money': {'type': 'string', 'format': 'decimal'},
+        'Holder': object({
+          'huge': ref('Money', '1e9223372036854775808'),
+          'fine': ref('Money', '1e3'),
+          'inline': amount('1.5'),
+        }),
+      }),
+      {'Holder.huge'},
+    );
+  });
+
   test('variants that share their defaults are read once', () async {
     const depth = 40;
     Object? value = 'not an object';

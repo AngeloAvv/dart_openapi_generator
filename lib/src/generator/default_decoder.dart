@@ -716,7 +716,7 @@ final class DefaultDecoder {
 
   /// What `Decimal.parse` accepts.
   static final _decimal = RegExp(
-    r'^(?=[+-]?\.?\d)[+-]?\d*(\.\d*)?([eE][+-]?\d+)?$',
+    r'^(?=[+-]?\.?\d)[+-]?\d*(\.\d*)?([eE][+-]?\d{1,4})?$',
   );
 
   /// [value] as JSON: YAML maps may have keys that are not strings. Every map
