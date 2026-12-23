@@ -18,7 +18,7 @@ void main() {
             .singleWhere((e) => e.key.startsWith('services/'))
             .value;
     final get = methodSource(service, 'getThing');
-    expect(get, contains('Future<List<Object?>> getThing('));
+    expect(get, contains('Future<List<GetThingResponseItem>> getThing('));
     expect(get, contains('Object id, {'));
     expect(get, contains('List<Object>? ids,'));
     // An inline body keeps its own class.

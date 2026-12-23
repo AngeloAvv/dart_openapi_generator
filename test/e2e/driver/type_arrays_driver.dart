@@ -8,6 +8,12 @@ Future<void> main(List<String> args, SendPort port) async {
   Object? roundTrip(Map<String, dynamic> json) =>
       jsonDecode(jsonEncode(Thing.fromJson(json).toJson()));
   port.send({
+    'items': jsonDecode(
+      jsonEncode([
+        for (final item in [1, 'a'])
+          GetThingResponseItem.fromJson(item).toJson(),
+      ]),
+    ),
     'first': roundTrip({
       'any': ['a'],
       'list': 'a',

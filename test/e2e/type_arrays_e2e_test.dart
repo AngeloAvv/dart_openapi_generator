@@ -15,6 +15,10 @@ void main() {
     found = Map<String, Object?>.from(message as Map);
   });
 
+  test('a multi-type response list item decodes each of its types', () {
+    expect(found['items'], [1, 'a']);
+  });
+
   test('every type of a type array and every const round-trip', () {
     expect(found['first'], {
       'any': ['a'],
