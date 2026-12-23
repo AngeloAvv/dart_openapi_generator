@@ -13,6 +13,12 @@ Future<void> main(List<String> args, SendPort port) async {
     'counted': empty.counted.runtimeType.toString(),
     'countedAt': empty.counted?.toJson(),
     'sentCount': Event.fromJson({'counted': 5}).counted?.toJson(),
+    'counts': empty.counts,
+    'sentCounts':
+        Event.fromJson({
+          'counts': [5],
+        }).counts?.map((e) => e.toJson()).toList(),
+    'fallback': empty.fallback?.toJson(),
     'tagged': empty.tagged?.toJson(),
     'aliased': empty.aliased?.toUtc().day,
     'aliasedList': empty.aliasedList?.single.toUtc().day,

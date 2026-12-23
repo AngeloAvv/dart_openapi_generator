@@ -630,6 +630,47 @@ final class ModelGenerator {
     return null;
   }
 
+  /// Whether the default [value] holds a date-time that a union nested in it
+  /// could read as a plain number once written as a timestamp. Such a default
+  /// is not applied: the decoders only take the JSON form.
+  bool _isUndecodableDefault(Object? value, SchemaObject? declared) {
+    if (_dateTimeConverter != DateTimeConverter.timestamp || declared == null) {
+      return false;
+    }
+    final target = aliasTarget(declared);
+    final schema = _defaultSchema(value, target);
+    return switch (value) {
+      String() =>
+        target is OneOfSchema &&
+            _isDateTime(schema) &&
+            target.variants.map(aliasTarget).any(_takesNumber),
+      List() => value.any(
+        (v) => _isUndecodableDefault(
+          v,
+          schema is ArraySchema ? schema.items : null,
+        ),
+      ),
+      Map() => value.entries.any(
+        (e) => _isUndecodableDefault(
+          e.value,
+          _memberSchema(schema, e.key.toString()),
+        ),
+      ),
+      _ => false,
+    };
+  }
+
+  static bool _takesNumber(SchemaObject schema) =>
+      isUntypedSchema(schema) ||
+      switch (schema) {
+        PrimitiveSchema(:final primitiveType) =>
+          primitiveType == 'integer' ||
+              primitiveType == 'number' ||
+              primitiveType == numericPrimitiveType,
+        EnumSchema(:final enumType) => enumType != 'string',
+        _ => false,
+      };
+
   static bool _isDateTime(SchemaObject schema) =>
       schema is PrimitiveSchema &&
       schema.primitiveType == 'string' &&
@@ -647,7 +688,11 @@ final class ModelGenerator {
       final name =
           wire == null
               ? target.discriminatorDefaultMapping
-              : target.discriminatorMapping?[wire]?.split('/').last ?? wire;
+              : target.discriminatorMapping == null
+              ? wire
+              // The decoder sends a value the mapping lacks to the default.
+              : target.discriminatorMapping![wire]?.split('/').last ??
+                  target.discriminatorDefaultMapping;
       for (final variant in target.variants) {
         if (variant.name == name) return aliasTarget(variant);
       }
@@ -863,7 +908,10 @@ final class ModelGenerator {
               return "  ${p.fieldName}: $extras,";
             }
           } else if (p.constraints['default'] case final value?
-              when !p.isRequired && !p.isWriteOnly) {
+              when !p.isRequired &&
+                  !p.isWriteOnly &&
+                  (_unionDateTimeDefault(value, p.schema) != null ||
+                      !_isUndecodableDefault(value, p.schema))) {
             final key = dartStringLiteral(p.specName);
             if (_unionDateTimeDefault(value, p.schema) case final direct?) {
               final decode = _fromJsonExpr(p, 'json[$key]', nullable: false);

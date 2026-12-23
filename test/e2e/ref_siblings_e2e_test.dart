@@ -91,7 +91,10 @@ void main() {
       'history': 2,
       'named': 3,
       'slot': 4,
-      'counted': startsWith('CountOrWhen'),
+      'counted': 'CountOrWhenWhen',
+      'counts': null,
+      'sentCounts': [5],
+      'fallback': containsPair('kind', 'Timed'),
       'countedAt': DateTime.utc(2020, 1, 9).millisecondsSinceEpoch,
       'sentCount': 5,
       'tagged': {
