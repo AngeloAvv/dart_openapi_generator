@@ -59,7 +59,6 @@ OperationItem _post({
   requestBody: requestBody,
   responses: responses,
   security: const [],
-  additionalMethods: const [],
 );
 
 const _str = PrimitiveSchema(primitiveType: 'string');
@@ -951,7 +950,6 @@ void main() {
         '204': ResponseObject(statusCode: '204', mediaType: null),
       },
       security: security,
-      additionalMethods: const [],
     );
 
     String method(List<SecurityRequirement> security) =>

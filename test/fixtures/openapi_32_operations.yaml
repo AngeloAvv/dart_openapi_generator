@@ -1,0 +1,122 @@
+openapi: 3.2.0
+info: {title: T, version: "1"}
+paths:
+  /docs:
+    x-internal: true
+    query:
+      operationId: queryDocs
+      requestBody: {content: {application/json: {schema: {type: object, properties: {q: {type: string}}}}}}
+      responses: {'200': {description: ok, content: {application/json: {schema: {type: object, properties: {n: {type: integer}}}}}}}
+    additionalOperations:
+      COPY:
+        operationId: copyDoc
+        responses: {'204': {description: ok}}
+      PropFind:
+        responses: {'204': {description: ok}}
+  /search:
+    get:
+      operationId: search
+      parameters:
+        - name: qs
+          in: querystring
+          content:
+            application/x-www-form-urlencoded:
+              schema: {$ref: '#/components/schemas/Filter'}
+      responses: {'204': {description: ok}}
+  /search-inline:
+    get:
+      operationId: searchInline
+      parameters:
+        - name: qs
+          in: querystring
+          content:
+            application/x-www-form-urlencoded:
+              schema: {type: object, properties: {a: {type: string}, b: {type: integer}}}
+      responses: {'204': {description: ok}}
+  /search-json:
+    get:
+      operationId: searchJson
+      parameters:
+        - name: qs
+          in: querystring
+          content: {application/json: {schema: {$ref: '#/components/schemas/Filter'}}}
+      responses: {'204': {description: ok}}
+  /search-text:
+    get:
+      operationId: searchText
+      parameters:
+        - name: qs
+          in: querystring
+          content: {text/plain: {schema: {type: string}}}
+      responses: {'204': {description: ok}}
+  /search-any:
+    get:
+      operationId: searchAny
+      parameters:
+        - name: qs
+          in: querystring
+          content: {application/x-www-form-urlencoded: {schema: {}}}
+      responses: {'204': {description: ok}}
+  /clash:
+    query:
+      operationId: clash_item
+      responses: {'204': {description: ok}}
+    get:
+      operationId: listClash
+      responses: {'204': {description: ok}}
+  /clash-other:
+    get:
+      operationId: clashItem
+      responses: {'204': {description: ok}}
+  /final-query:
+    query:
+      operationId: find_item
+      responses: {'204': {description: ok}}
+  /final-first:
+    get:
+      operationId: findItem
+      responses: {'204': {description: ok}}
+  /final-second:
+    get:
+      operationId: findItem2
+      responses: {'204': {description: ok}}
+  /item-query:
+    query:
+      operationId: get_item
+      responses: {'204': {description: ok}}
+  /item:
+    post:
+      operationId: getItem
+      requestBody: {content: {application/json: {schema: {type: object, properties: {x: {type: string}}}}}}
+      responses: {'204': {description: ok}}
+  /mirror-a: {$ref: '#/components/pathItems/Mirror'}
+  /mirror-b: {$ref: '#/components/pathItems/Mirror'}
+  /upload-query:
+    query:
+      operationId: uploadForm
+      responses: {'204': {description: ok}}
+  /upload:
+    post:
+      operationId: upload
+      requestBody:
+        content:
+          application/json: {schema: {type: object, properties: {x: {type: string}}}}
+          application/x-www-form-urlencoded: {schema: {type: object, properties: {x: {type: string}}}}
+      responses: {'204': {description: ok}}
+components:
+  pathItems:
+    Mirror:
+      get:
+        responses: {'204': {description: ok}}
+  schemas:
+    GetItem:
+      type: object
+      properties:
+        request: {type: string, enum: [on-hold]}
+    Color: {type: string, enum: [red, dark-blue]}
+    Filter:
+      type: object
+      properties:
+        a: {type: string}
+        colors: {type: array, items: {$ref: '#/components/schemas/Color'}}
+        nested: {type: object, additionalProperties: {type: integer}}

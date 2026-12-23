@@ -44,7 +44,6 @@ OperationItem _op(String tag, {String path = '/test', String method = 'get'}) =>
       parameters: const [],
       responses: const {},
       security: const [],
-      additionalMethods: const [],
     );
 
 /// Calls AggregatorGenerator.generate() and returns the api_client.dart source.
@@ -138,7 +137,6 @@ void main() {
             parameters: [],
             responses: {},
             security: [],
-            additionalMethods: [],
           ),
         ],
       );

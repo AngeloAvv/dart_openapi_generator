@@ -32,7 +32,7 @@ final class ServiceGenerator {
 
   /// Optional warning sink for cookie-param skips, no-2xx operations,
   /// non-200 2xx fallbacks, untyped request bodies and responses, form
-  /// encodings that cannot be honoured, and 3.2 additionalMethod stubs.
+  /// encodings that cannot be honoured.
   /// Callers should route this to `log.warning` in the builder context.
   final void Function(String)? onWarning;
 
@@ -143,7 +143,14 @@ final class ServiceGenerator {
     final imports = _collectImports(methodOps, bodyPlans);
     final dartImports = {
       if (bodyPlans.values.any((p) => p.needsJsonEncode) ||
-          ops.any((op) => op.parameters.any(_isJsonParam)))
+          ops.any(
+            (op) => op.parameters.any(
+              (p) =>
+                  _isJsonParam(p) ||
+                  _isQuerystringForm(p) ||
+                  _isUntypedQuerystringForm(p),
+            ),
+          ))
         'dart:convert',
       if (ops.any((op) => _responseKind(op) == _ResponseKind.bytes))
         'dart:typed_data',
@@ -152,10 +159,8 @@ final class ServiceGenerator {
     // Sort ops alphabetically by derived method name
     final methodNames = _allocateMethodNames(methodOps);
     final sortedOps =
-        methodOps.toList()..sort(
-          (a, b) =>
-              methodNames.operations[a]!.compareTo(methodNames.operations[b]!),
-        );
+        methodOps.toList()
+          ..sort((a, b) => methodNames[a]!.compareTo(methodNames[b]!));
 
     final library = Library((lib) {
       for (final imp in dartImports.toList()..sort()) {
@@ -204,23 +209,13 @@ final class ServiceGenerator {
             c.methods.add(
               _buildMethod(
                 op,
-                methodNames.operations[op]!,
+                methodNames[op]!,
                 bodyPlans[op]!,
                 non200Primary,
                 untypedPrimary,
               ),
             );
           }
-
-          // Emit additionalMethod stubs after all standard methods
-          c.methods.addAll(
-            _buildAdditionalMethods(
-              sortedOps
-                  .where((op) => op.requestBody?.suffix.isEmpty ?? true)
-                  .toList(),
-              methodNames.additional,
-            ),
-          );
         }),
       );
     });
@@ -643,108 +638,6 @@ final class ServiceGenerator {
   }
 
   // ---------------------------------------------------------------------------
-  // Additional method stubs (3.2)
-  // ---------------------------------------------------------------------------
-
-  List<Method> _buildAdditionalMethods(
-    List<OperationItem> ops,
-    Map<String, String> methodNames,
-  ) {
-    final methods = <Method>[];
-    final emitted = <String>{};
-
-    for (final op in ops) {
-      for (final verb in op.additionalMethods) {
-        final key = '${op.path}::$verb';
-        if (!emitted.add(key)) continue;
-
-        onWarning?.call(
-          'Generated 3.2 non-standard verb stub: "$verb ${op.path}"',
-        );
-
-        final methodName = methodNames[key]!;
-        final pathExpr = _requestPath(
-          op,
-          op.parameters.where((p) => p.location == 'path').toList(),
-          _parameterNames(op),
-          servers: op.additionalMethodServers[verb] ?? const [],
-        );
-
-        methods.add(
-          Method((m) {
-            m.docs.add(
-              '/// ${verb.toUpperCase()} ${op.path} (OpenAPI 3.2 additional operation)',
-            );
-            m.docs.add('///');
-            m.docs.add(
-              '/// Throws [${dioRef('DioException')}] on non-2xx response.',
-            );
-            m.name = methodName;
-            m.returns = refer('Future<void>');
-            m.modifier = MethodModifier.async;
-            m.optionalParameters.addAll([
-              Parameter((p) {
-                p.name = 'cancelToken';
-                p.type = refer('${dioRef('CancelToken')}?');
-                p.named = true;
-              }),
-              Parameter((p) {
-                p.name = 'headers';
-                p.type = refer('Map<String, dynamic>?');
-                p.named = true;
-              }),
-              Parameter((p) {
-                p.name = 'extra';
-                p.type = refer('Map<String, dynamic>?');
-                p.named = true;
-              }),
-              Parameter((p) {
-                p.name = 'validateStatus';
-                p.type = refer('${dioRef('ValidateStatus')}?');
-                p.named = true;
-              }),
-              Parameter((p) {
-                p.name = 'onSendProgress';
-                p.type = refer('${dioRef('ProgressCallback')}?');
-                p.named = true;
-              }),
-              Parameter((p) {
-                p.name = 'onReceiveProgress';
-                p.type = refer('${dioRef('ProgressCallback')}?');
-                p.named = true;
-              }),
-            ]);
-            m.body = Block.of([
-              refer('_dio')
-                  .property('request')
-                  .call(
-                    [CodeExpression(Code(pathExpr))],
-                    {
-                      'options': refer(dioRef('Options')).call([], {
-                        'method': literalString(verb.toUpperCase()),
-                        'headers': refer('headers'),
-                        'extra': _buildExtraExpr(
-                          op.additionalMethodSecurity[verb] ?? const [],
-                        ),
-                        'validateStatus': refer('validateStatus'),
-                      }),
-                      'cancelToken': refer('cancelToken'),
-                      'onReceiveProgress': refer('onReceiveProgress'),
-                    },
-                    [refer('void')],
-                  )
-                  .awaited
-                  .statement,
-            ]);
-          }),
-        );
-      }
-    }
-
-    return methods;
-  }
-
-  // ---------------------------------------------------------------------------
   // Method body builder
   // ---------------------------------------------------------------------------
 
@@ -990,7 +883,7 @@ final class ServiceGenerator {
   }
 
   bool _isReserved(ParameterObject p) =>
-      p.location == 'query' && p.allowReserved;
+      p.location == 'querystring' || (p.location == 'query' && p.allowReserved);
 
   /// The Dart source of a wire value turned into text, for the scalar [dart]
   /// of [schema].
@@ -1119,6 +1012,7 @@ final class ServiceGenerator {
 
   String _reservedStatement(ParameterObject p, _ParameterNames names) {
     final dart = names[p]!;
+    if (p.location == 'querystring') return _querystringStatement(p, names);
     final key = Uri.encodeQueryComponent(p.name);
     final eq = dartStringLiteral('$key=');
     if (p.contentMediaType != null) {
@@ -1163,6 +1057,78 @@ final class ServiceGenerator {
         return 'reservedQuery.add($eq + [for (final e in $entries) '
             "if (e.value != null) ...[${_reserved('e.key')}, $value]].join(','));";
     }
+  }
+
+  /// Whether the `querystring` parameter [p] is percent-encoded as a whole.
+  bool _isWholeQuerystring(ParameterObject p) {
+    final mediaType = p.contentMediaType;
+    return p.location == 'querystring' &&
+        mediaType != null &&
+        classifyMediaType(mediaType) != MediaTypeKind.formUrlEncoded;
+  }
+
+  /// Whether the `querystring` parameter [p] is sent as one pair per property.
+  bool _isQuerystringForm(ParameterObject p) =>
+      p.location == 'querystring' &&
+      !_isJsonParam(p) &&
+      _parameterKind(p.schema) == ParameterValueKind.object;
+
+  /// Whether [p] is a url-encoded `querystring` of no declared type, whose
+  /// value is only known to be a map or a string at run time.
+  bool _isUntypedQuerystringForm(ParameterObject p) {
+    final mediaType = p.contentMediaType;
+    return p.location == 'querystring' &&
+        mediaType != null &&
+        classifyMediaType(mediaType) == MediaTypeKind.formUrlEncoded &&
+        _effectiveSchema(p.schema) is AnySchema;
+  }
+
+  /// The list of pairs of a url-encoded form made of the map [entries], whose
+  /// names are read with [key]. An array repeats its name; an object, also
+  /// inside an array, is sent as JSON, the default content type of a complex
+  /// form value.
+  String _formPairs(String entries, {String key = 'e.key'}) =>
+      '[for (final e in $entries) '
+      'for (final value in <Object?>[e.value]) '
+      'for (final item in value is Iterable ? value : <Object?>[value]) '
+      'if (item != null) Uri.encodeQueryComponent($key) + "=" + '
+      'Uri.encodeQueryComponent(item is Map ? jsonEncode(item) : '
+      'item is DateTime ? item.toIso8601String() : item.toString())]';
+
+  /// The statement adding the `querystring` parameter [p] to `reservedQuery`,
+  /// serialized as its media type requires.
+  String _querystringStatement(ParameterObject p, _ParameterNames names) {
+    final dart = names[p]!;
+    if (_isQuerystringForm(p)) {
+      return 'reservedQuery.addAll('
+          '${_formPairs(_entriesText(dart, p.schema))});';
+    }
+    // The statement runs only when the value is not null: it is encoded as a
+    // required one.
+    final present = ParameterObject(
+      name: p.name,
+      location: p.location,
+      required: true,
+      schema: p.schema,
+      contentMediaType: p.contentMediaType,
+    );
+    final value = _styledValueText(
+      present,
+      Map.identity()..[present] = dart,
+      encode: false,
+    );
+    final mediaType = p.contentMediaType;
+    // A url-encoded string already is a query string.
+    if (mediaType == null ||
+        classifyMediaType(mediaType) == MediaTypeKind.formUrlEncoded) {
+      final parts =
+          "$value.replaceAll('#', '%23')"
+          ".split('&').where((part) => part.isNotEmpty)";
+      if (!_isUntypedQuerystringForm(p)) return 'reservedQuery.addAll($parts);';
+      final pairs = _formPairs('$dart.entries', key: 'e.key.toString()');
+      return 'reservedQuery.addAll($dart is Map ? $pairs : $parts);';
+    }
+    return 'reservedQuery.add(Uri.encodeComponent($value));';
   }
 
   String _emit(Expression e) => e.accept(DartEmitter()).toString();
@@ -1333,12 +1299,14 @@ final class ServiceGenerator {
           const Code('final queryParameters = <String, dynamic>{};'),
         // An empty multi list overrides a Dio default without emitting a pair.
         // Each name is encoded, so the first '=' is the name/value separator.
-        Code(
-          "for (final pair in reservedQuery) { "
-          "final key = Uri.decodeQueryComponent(pair.substring(0, pair.indexOf('='))); "
-          "queryParameters.putIfAbsent(key, () => const "
-          "${dioRef('ListParam')}(<String>[], ${dioRef('ListFormat')}.multi)); }",
-        ),
+        // A querystring sent as one value has no names.
+        if (!queryParams.where(_isReserved).every(_isWholeQuerystring))
+          Code(
+            "for (final pair in reservedQuery) { "
+            "final key = Uri.decodeQueryComponent(pair.split('=').first); "
+            "queryParameters.putIfAbsent(key, () => const "
+            "${dioRef('ListParam')}(<String>[], ${dioRef('ListFormat')}.multi)); }",
+          ),
         Code('var requestPath = $pathExpr;'),
         // Let Dio resolve and clean the path before appending the raw query.
         // An absolute path bypasses Dio's relative URL cleanup on dispatch.
@@ -1612,6 +1580,10 @@ final class ServiceGenerator {
   ParameterObject _supportedContent(ParameterObject p, {String? operation}) {
     final mediaType = p.contentMediaType;
     if (mediaType == null || _isJsonParam(p)) return p;
+    if (p.location == 'querystring' &&
+        classifyMediaType(mediaType) == MediaTypeKind.formUrlEncoded) {
+      return p;
+    }
     if (classifyMediaType(mediaType) == MediaTypeKind.text &&
         _effectiveSchema(p.schema) is PrimitiveSchema) {
       return p;
@@ -2776,16 +2748,6 @@ final class ServiceGenerator {
   /// default converter) even when models use the `timestamp` converter.
   String _dateTimeToWire(String dartName) => '$dartName.toIso8601String()';
 
-  String _pathToMethodSuffix(String path) {
-    return path
-        .split('/')
-        .where((s) => s.isNotEmpty)
-        .map((s) => s.replaceAll(RegExp(r'[{}]'), ''))
-        .where((s) => s.isNotEmpty)
-        .map(toPascalCase)
-        .join();
-  }
-
   List<ParameterObject> _extractPathParamOrder(
     String path,
     List<ParameterObject> pathParams,
@@ -2884,50 +2846,43 @@ final class ServiceGenerator {
       ..addAll({for (var i = 0; i < params.length; i++) params[i]: names[i]});
   }
 
-  /// The Dart method name of each operation of one service, and of each
-  /// additional-method stub (keyed `path::verb`): unique within the service.
+  static const _standardMethods = {
+    'get',
+    'put',
+    'post',
+    'delete',
+    'options',
+    'head',
+    'patch',
+    'trace',
+  };
+
+  /// The Dart method name of each operation of one service: unique within the
+  /// service.
   ///
   /// Two operations whose ids convert to the same name keep both: the later
   /// one gets a numeric suffix.
-  ({Map<OperationItem, String> operations, Map<String, String> additional})
-  _allocateMethodNames(List<OperationItem> ops) {
-    final bases = <String>[];
-    final keys = <Object>[];
-    // The operations come first, then the additional-method stubs, and the
-    // methods of the further media types last: those are numbered around the
-    // names the spec's own operations have.
-    for (final variants in [false, true]) {
-      for (final op in ops) {
-        if ((op.requestBody?.suffix.isNotEmpty ?? false) != variants) continue;
-        bases.add(
-          toMemberIdentifier(
-            '${_methodBaseName(op)}${op.requestBody?.suffix ?? ''}',
-          ),
-        );
-        keys.add(op);
-      }
-      if (variants) break;
-      final seen = <String>{};
-      for (final op in ops) {
-        for (final verb in op.additionalMethods) {
-          final key = '${op.path}::$verb';
-          if (!seen.add(key)) continue;
-          bases.add(toMemberIdentifier('$verb${_pathToMethodSuffix(op.path)}'));
-          keys.add(key);
-        }
-      }
-    }
-    final names = allocateUniqueNames(bases, reserved: _reservedFunctionNames);
-    return (
-      operations: {
-        for (var i = 0; i < keys.length; i++)
-          if (keys[i] is OperationItem) keys[i] as OperationItem: names[i],
-      },
-      additional: {
-        for (var i = 0; i < keys.length; i++)
-          if (keys[i] is String) keys[i] as String: names[i],
-      },
-    );
+  Map<OperationItem, String> _allocateMethodNames(List<OperationItem> ops) {
+    // The standard operations are named before the 3.2 ones, their further
+    // media types included: different base names can still convert to the
+    // same member name. In each group the methods of the further media types
+    // come last, numbered around the names the spec's own operations have.
+    int rank(OperationItem op) =>
+        (_standardMethods.contains(op.method.toLowerCase()) ? 0 : 2) +
+        ((op.requestBody?.suffix.isNotEmpty ?? false) ? 1 : 0);
+
+    final ordered = [
+      for (var r = 0; r < 4; r++)
+        for (final op in ops)
+          if (rank(op) == r) op,
+    ];
+    final names = allocateUniqueNames([
+      for (final op in ordered)
+        toMemberIdentifier(
+          '${_methodBaseName(op)}${op.requestBody?.suffix ?? ''}',
+        ),
+    ], reserved: _reservedFunctionNames);
+    return {for (var i = 0; i < ordered.length; i++) ordered[i]: names[i]};
   }
 
   /// Reports every `operationId` used by more than one operation, once per id.

@@ -234,7 +234,6 @@ void main() {
             responses: const {},
             tags: const [],
             security: const [],
-            additionalMethods: const [],
           ),
         ],
         securitySchemes: const {},

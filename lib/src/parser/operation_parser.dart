@@ -23,29 +23,11 @@ const _kStandardMethods = {
 /// Methods whose request body is never sent: they get no alternative bodies.
 const _kBodylessMethods = {'get', 'head', 'options'};
 
-/// PathItem metadata keys that are not operations.
-const _kPathItemMetadataKeys = {
-  'summary',
-  'description',
-  'parameters',
-  'servers',
-  r'$ref',
-  'get',
-  'post',
-  'put',
-  'patch',
-  'delete',
-  'head',
-  'options',
-  'trace',
-};
-
 /// Parses the `paths` object from a raw spec map into a list of [OperationItem]s.
 ///
 /// Handles:
 ///   - All standard HTTP methods (GET/POST/PUT/PATCH/DELETE/HEAD/OPTIONS/TRACE)
-///   - OpenAPI 3.2 `additionalOperations` (PARSE-08): non-standard verb strings
-///     stored in [OperationItem.additionalMethods]
+///   - OpenAPI 3.2 QUERY and the methods declared in `additionalOperations`
 ///   - `in: querystring` parameter location (PARSE-08)
 ///   - Inline request body and response schemas (named via operationId or path)
 ///
@@ -71,8 +53,8 @@ final class OperationParser {
   /// before anything is parsed, so that nothing else is given one of them.
   ///
   /// Errors are left to [parseOperations], which reports them.
-  Set<String> inlineModelNames(Map<String, dynamic> paths) {
-    final (:primary, :variants) = _scanInlineNames(paths);
+  Set<String> inlineModelNames(Map<String, dynamic> paths, String specVersion) {
+    final (:primary, :variants) = _scanInlineNames(paths, specVersion);
     return {...primary, ...variants};
   }
 
@@ -81,10 +63,10 @@ final class OperationParser {
   /// further media types, which are numbered around the first ones.
   ({Set<String> primary, Set<String> variants}) _scanInlineNames(
     Map<String, dynamic> paths,
+    String specVersion,
   ) {
     final names = <String>{};
     final variantNames = <String>{};
-    final baseNames = <String>{};
     final pending = <(String, Map)>[];
 
     // Whether the media type of [content] that would be typed carries an
@@ -98,23 +80,20 @@ final class OperationParser {
     }
 
     try {
+      final baseNames = _allocateBaseNames(paths, specVersion);
       paths.forEach((pathKey, pathItemRaw) {
         if (pathItemRaw is! Map) return;
         final (pathItem, sources) = _resolvePathItem(
           Map<String, dynamic>.from(pathItemRaw),
           '#/paths/${_encodePointerSegment(pathKey.toString())}',
         );
-        for (final method in _kStandardMethods) {
-          final op = pathItem[method];
-          if (op is! Map) continue;
-          final natural = operationBaseName(
-            op['operationId'] as String?,
-            method,
-            pathKey.toString(),
-          );
-          if (natural.isEmpty) continue;
-          final base = _uniqueBaseName(natural, baseNames);
-          final pointer = '${sources[method]}/$method';
+        for (final (method, op, pointer) in _pathOperations(
+          pathItem,
+          sources,
+          specVersion,
+        )) {
+          final base = baseNames[(pathKey.toString(), pointer)]!;
+          if (base.isEmpty) continue;
           if (op['requestBody'] case final Map body) {
             final (resolved, _) = _followRefs(
               Map<String, dynamic>.from(body),
@@ -207,13 +186,14 @@ final class OperationParser {
     List<SecurityRequirement> documentSecurity = const [],
   }) {
     final operations = <OperationItem>[];
-    // Base names handed out so far: two operations that convert to the same
-    // one would share their inline schema names.
-    final baseNames = <String>{};
+    final baseNames = _allocateBaseNames(paths, specVersion);
     // Model names of the primary bodies and responses of every operation,
     // and then of the further media types as they are handed out: a model of
     // one request body never takes the name of another.
-    final modelNames = {..._scanInlineNames(paths).primary, ..._componentNames};
+    final modelNames = {
+      ..._scanInlineNames(paths, specVersion).primary,
+      ..._componentNames,
+    };
 
     paths.forEach((pathKey, pathItemRaw) {
       if (pathItemRaw is! Map) return;
@@ -228,39 +208,13 @@ final class OperationParser {
         sources['parameters'] ?? '',
       );
 
-      // 3.2: additionalOperations (any string key not in the standard method set
-      // and not a PathItem metadata key)
-      final additionalMethods = <String>[];
-      final additionalMethodSecurity = <String, List<SecurityRequirement>>{};
       final pathServers = parseServers(pathItem['servers']);
-      final additionalMethodServers = <String, List<ServerObject>>{};
-      if (specVersion.startsWith('3.2')) {
-        for (final key in pathItem.keys) {
-          if (!_kPathItemMetadataKeys.contains(key)) {
-            additionalMethods.add(key.toString());
-            final raw = pathItem[key];
-            additionalMethodSecurity[key.toString()] =
-                (raw is Map ? parseSecurity(raw['security']) : null) ??
-                documentSecurity;
-            final own =
-                raw is Map
-                    ? parseServers(raw['servers'])
-                    : const <ServerObject>[];
-            additionalMethodServers[key.toString()] =
-                own.isNotEmpty ? own : pathServers;
-          }
-        }
-      }
-
-      // Parse each standard method present in this path item
-      for (final method in _kStandardMethods) {
-        final operationRaw = pathItem[method];
-        if (operationRaw == null) continue;
-        if (operationRaw is! Map) continue;
-
-        final operation = Map<String, dynamic>.from(operationRaw);
-        final opPointer = '${sources[method]}/$method';
-
+      for (final (method, raw, opPointer) in _pathOperations(
+        pathItem,
+        sources,
+        specVersion,
+      )) {
+        final operation = Map<String, dynamic>.from(raw);
         operations.add(
           _parseOperation(
             operation,
@@ -268,12 +222,9 @@ final class OperationParser {
             pathKey.toString(),
             opPointer,
             pathLevelParams,
-            additionalMethods,
-            additionalMethodSecurity,
-            additionalMethodServers,
             pathServers,
             documentSecurity,
-            baseNames,
+            baseNames[(pathKey.toString(), opPointer)]!,
             modelNames,
           ),
         );
@@ -281,6 +232,75 @@ final class OperationParser {
     });
 
     return operations;
+  }
+
+  Iterable<(String, Map, String)> _pathOperations(
+    Map<String, dynamic> pathItem,
+    Map<String, String> sources,
+    String specVersion,
+  ) sync* {
+    final is32 = specVersion.startsWith('3.2');
+    for (final method in [..._kStandardMethods, if (is32) 'query']) {
+      if (pathItem[method] case final Map operation) {
+        yield (method, operation, '${sources[method]}/$method');
+      }
+    }
+    if (pathItem['additionalOperations'] case final Map additional when is32) {
+      for (final MapEntry(:key, :value) in additional.entries) {
+        if (key is String && value is Map) {
+          yield (
+            key.toLowerCase(),
+            value,
+            '${sources['additionalOperations']}/additionalOperations/${_encodePointerSegment(key)}',
+          );
+        }
+      }
+    }
+  }
+
+  /// The base name of every operation of [paths], keyed by the path it is
+  /// mounted on and its pointer: paths referencing one Path Item share the
+  /// pointer.
+  ///
+  /// Two operations that convert to the same one would share their inline
+  /// schema names, so the later one is numbered. The standard operations are
+  /// named first: a 3.2 `query` or additional operation never takes over a
+  /// name one of them already had.
+  Map<(String, String), String> _allocateBaseNames(
+    Map<String, dynamic> paths,
+    String specVersion,
+  ) {
+    final operations = <(bool, (String, String), String)>[];
+    paths.forEach((pathKey, pathItemRaw) {
+      if (pathItemRaw is! Map) return;
+      final (pathItem, sources) = _resolvePathItem(
+        Map<String, dynamic>.from(pathItemRaw),
+        '#/paths/${_encodePointerSegment(pathKey.toString())}',
+      );
+      for (final (method, op, pointer) in _pathOperations(
+        pathItem,
+        sources,
+        specVersion,
+      )) {
+        operations.add((
+          _kStandardMethods.contains(method),
+          (pathKey.toString(), pointer),
+          operationBaseName(
+            op['operationId'] as String?,
+            method,
+            pathKey.toString(),
+          ),
+        ));
+      }
+    });
+    final taken = <String>{};
+    return {
+      for (final first in [true, false])
+        for (final (standard, key, natural) in operations)
+          if (standard == first)
+            // An empty base is left alone: the name registry reports it.
+            key: natural.isEmpty ? natural : _uniqueBaseName(natural, taken),
+    };
   }
 
   /// [natural] if no operation took it yet, else `<natural>_<n>_` for the
@@ -307,21 +327,12 @@ final class OperationParser {
     String path,
     String pointer,
     List<ParameterObject> pathLevelParams,
-    List<String> additionalMethods,
-    Map<String, List<SecurityRequirement>> additionalMethodSecurity,
-    Map<String, List<ServerObject>> additionalMethodServers,
     List<ServerObject> pathServers,
     List<SecurityRequirement> documentSecurity,
-    Set<String> baseNames,
+    String baseName,
     Set<String> modelNames,
   ) {
     final operationId = op['operationId'] as String?;
-    final naturalBase = operationBaseName(operationId, method, path);
-    // An empty base is left alone: the name registry reports it.
-    final baseName =
-        naturalBase.isEmpty
-            ? naturalBase
-            : _uniqueBaseName(naturalBase, baseNames);
     final summary = op['summary'] as String?;
     final description = op['description'] as String?;
     final tags = (op['tags'] as List? ?? []).cast<String>();
@@ -381,9 +392,6 @@ final class OperationParser {
       requestBody: requestBody,
       responses: responses,
       security: security,
-      additionalMethods: additionalMethods,
-      additionalMethodSecurity: additionalMethodSecurity,
-      additionalMethodServers: additionalMethodServers,
       servers: opServers.isNotEmpty ? opServers : pathServers,
       baseName: baseName,
     );
