@@ -75,6 +75,9 @@ final class ModelGenerator {
     ModelClassModifier.none => null,
   };
 
+  /// The component schemas of the document being generated.
+  late Map<String, SchemaObject> _schemas;
+
   /// Generates one Dart source file per model file in [document].
   ///
   /// Most schemas get a file of their own. `oneOf` wrappers and the component
@@ -86,6 +89,7 @@ final class ModelGenerator {
   /// Returns `Map<String, String>` where keys are `'models/<name>.dart'`
   /// and values are formatted Dart source strings.
   Map<String, String> generate(SpecDocument document) {
+    _schemas = document.schemas;
     _arrayComponents = {
       for (final entry in document.schemas.entries)
         if (isArrayComponent(entry.value, document.schemas)) entry.key,
@@ -654,6 +658,11 @@ final class ModelGenerator {
           schema is ArraySchema ? schema.items : null,
         ),
       ),
+      // No arm is known to be the one decoded: a date-time of any of them
+      // would stay in ISO text.
+      Map() when schema is OneOfSchema => schema.variants.any(
+        (variant) => _holdsDateTime(value, variant),
+      ),
       Map() => value.entries.any(
         (e) => _isUndecodableDefault(
           e.value,
@@ -662,6 +671,70 @@ final class ModelGenerator {
       ),
       _ => false,
     };
+  }
+
+  /// Whether [value], read as [declared], has a date-time anywhere in it.
+  bool _holdsDateTime(Object? value, SchemaObject? declared) {
+    if (declared == null) return false;
+    final schema = aliasTarget(declared);
+    return switch (value) {
+      String() => _isDateTime(schema),
+      List() =>
+        schema is ArraySchema &&
+            value.any((v) => _holdsDateTime(v, schema.items)),
+      Map() => value.entries.any(
+        (e) => _holdsDateTime(e.value, _memberSchema(schema, e.key.toString())),
+      ),
+      _ => false,
+    };
+  }
+
+  /// Whether decoding the default [value] would apply the same default again,
+  /// without end: an object that leaves out a property whose default leads back
+  /// to it. [expanding] holds the schemas of the defaults being applied.
+  bool _defaultRecurses(
+    Object? value,
+    SchemaObject? declared,
+    Set<SchemaObject> expanding,
+  ) {
+    if (declared == null) return false;
+    var schema = aliasTarget(declared);
+    final seen = <String>{};
+    while (isCyclicRef(schema)) {
+      final name = cyclicRefTargetName(schema);
+      final target = _schemas[name];
+      if (target == null || !seen.add(name)) return false;
+      schema = aliasTarget(target);
+    }
+    schema = _defaultSchema(value, schema);
+    if (value is List) {
+      final items = schema is ArraySchema ? schema.items : null;
+      return value.any((v) => _defaultRecurses(v, items, expanding));
+    }
+    if (value is! Map) return false;
+    final properties = switch (schema) {
+      ObjectSchema(:final properties) => properties,
+      AllOfSchema() => flattenAllOf(schema).properties.values,
+      _ => const <SchemaProperty>[],
+    };
+    for (final entry in value.entries) {
+      final member = _memberSchema(schema, entry.key.toString());
+      if (_defaultRecurses(entry.value, member, expanding)) return true;
+    }
+    for (final property in properties) {
+      final fallback = property.constraints['default'];
+      if (fallback == null ||
+          property.isRequired ||
+          property.isWriteOnly ||
+          value.containsKey(property.specName)) {
+        continue;
+      }
+      if (!expanding.add(property.schema)) return true;
+      final recurses = _defaultRecurses(fallback, property.schema, expanding);
+      expanding.remove(property.schema);
+      if (recurses) return true;
+    }
+    return false;
   }
 
   static bool _takesNumber(SchemaObject schema) =>
@@ -919,7 +992,12 @@ final class ModelGenerator {
               when !p.isRequired &&
                   !p.isWriteOnly &&
                   (_unionDateTimeDefault(value, p.schema) != null ||
-                      !_isUndecodableDefault(value, p.schema))) {
+                      !_isUndecodableDefault(value, p.schema) &&
+                          !_defaultRecurses(
+                            value,
+                            p.schema,
+                            Set<SchemaObject>.identity()..add(p.schema!),
+                          ))) {
             final key = dartStringLiteral(p.specName);
             if (_unionDateTimeDefault(value, p.schema) case final direct?) {
               final decode = _fromJsonExpr(p, 'json[$key]', nullable: false);

@@ -51,6 +51,9 @@
       "WhensOrCount": {"type": "array", "items": {"$ref": "#/components/schemas/WhenOrCount"}},
       "FlagsOrWhen": {"type": "array", "items": {"$ref": "#/components/schemas/FlagOrWhen"}},
       "NeverOrWhen": {"oneOf": [{"type": "string", "enum": ["never"]}, {"$ref": "#/components/schemas/When"}]},
+      "Node": {"type": "object", "properties": {"name": {"type": "string"}, "child": {"$ref": "#/components/schemas/Node", "default": {}}}},
+      "Leaf": {"type": "object", "properties": {"name": {"type": "string"}, "next": {"$ref": "#/components/schemas/Leaf", "default": {"next": null}}}},
+      "Shape": {"oneOf": [{"$ref": "#/components/schemas/Slot"}, {"$ref": "#/components/schemas/Untimed"}]},
       "Tagged": {
         "oneOf": [{"$ref": "#/components/schemas/Untimed"}, {"$ref": "#/components/schemas/Timed"}],
         "discriminator": {"propertyName": "kind", "mapping": {"timed": "#/components/schemas/Timed", "untimed": "#/components/schemas/Untimed"}}
@@ -98,6 +101,12 @@
           "never": {
             "$ref": "#/components/schemas/NeverOrWhen",
             "default": "2020-01-15T00:00:00Z"
+          },
+          "node": {"$ref": "#/components/schemas/Node"},
+          "leaf": {"$ref": "#/components/schemas/Leaf"},
+          "shape": {
+            "$ref": "#/components/schemas/Shape",
+            "default": {"at": "2020-01-16T00:00:00Z"}
           },
           "tagged": {
             "$ref": "#/components/schemas/Tagged",
