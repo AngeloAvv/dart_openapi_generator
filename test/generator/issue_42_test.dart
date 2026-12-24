@@ -38,11 +38,16 @@ void main() {
 
   test('keeps the codec the elements share', () {
     expect(sources, contains('final List<DateTime>? constDates'));
+    expect(sources, contains('final List<DateTime>? unreachablePosition'));
+    expect(sources, contains('final List<List<DateTime>>? nestedDates'));
+    expect(sources, contains('final List<String>? plainFormat'));
   });
 
   test('does not read an object with prefixItems as an array', () {
-    expect(sources, contains('implicitObject'));
-    expect(sources, isNot(matches(r'List<[^>]*>\?? implicitObject')));
+    for (final name in ['implicitObject', 'patternObject', 'requiredObject']) {
+      expect(sources, contains(name));
+      expect(sources, isNot(matches('List<[^>]*>\\?? $name')));
+    }
     expect(sources, contains('final Map<String, String>? implicitMap'));
   });
 

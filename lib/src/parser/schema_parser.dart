@@ -268,8 +268,7 @@ final class SchemaParser {
         (effectiveType == null &&
             (raw.containsKey('items') ||
                 raw.containsKey('prefixItems') &&
-                    !raw.containsKey('properties') &&
-                    !raw.containsKey('additionalProperties')))) {
+                    !_objectKeywords.any(raw.containsKey)))) {
       // An array `const` needs no `items`, even where OpenAPI 3.0 requires it.
       return _parseArray(
         raw.containsKey('const') && !raw.containsKey('items')
@@ -1091,10 +1090,34 @@ final class SchemaParser {
     final maxItems = raw['maxItems'];
     final closed =
         raw['items'] == false || (maxItems is num && maxItems <= tuple.length);
-    final elements = [...tuple, if (!closed) raw['items']];
+    // Positions beyond `maxItems` never hold an element.
+    final elements = [
+      ...tuple.take(
+        maxItems is num && maxItems >= 1 ? maxItems.toInt() : tuple.length,
+      ),
+      if (!closed) raw['items'],
+    ];
     final shapes = {for (final element in elements) _shapeOf(element)};
     return shapes.length == 1 ? elements.first : null;
   }
+
+  /// Keywords that make an untyped schema an object.
+  static const _objectKeywords = [
+    'properties',
+    'additionalProperties',
+    'patternProperties',
+    'required',
+  ];
+
+  /// The `format` values that pick the Dart type of a schema.
+  static const _typedFormats = {
+    'date-time',
+    'date',
+    'uri',
+    'uri-reference',
+    'uuid',
+    'decimal',
+  };
 
   /// Keywords that never change the Dart type of a schema.
   static const _annotationKeywords = {
@@ -1123,7 +1146,8 @@ final class SchemaParser {
     'maxProperties',
   };
 
-  /// A comparable form of [schema] without what leaves its Dart type alone.
+  /// A comparable form of [schema] and of its subschemas without what leaves
+  /// their Dart type alone.
   ///
   /// `const` only types a schema with no `type`, and counts there as the type
   /// of its value; `maxItems` only matters where it closes a tuple.
@@ -1135,6 +1159,23 @@ final class SchemaParser {
           '$key': value,
     };
     if (!entries.containsKey('prefixItems')) entries.remove('maxItems');
+    if (!_typedFormats.contains(entries['format'])) entries.remove('format');
+    for (final key in ['items', 'additionalProperties']) {
+      if (entries[key] is Map) entries[key] = _shapeOf(entries[key]);
+    }
+    for (final key in ['prefixItems', 'oneOf', 'anyOf', 'allOf']) {
+      if (entries[key] case final List<dynamic> schemas) {
+        entries[key] = schemas.map(_shapeOf).toList();
+      }
+    }
+    for (final key in ['properties', 'patternProperties']) {
+      if (entries[key] case final Map<dynamic, dynamic> schemas) {
+        final names = schemas.keys.map((name) => '$name').toList()..sort();
+        entries[key] = [
+          for (final name in names) [name, _shapeOf(schemas[name])],
+        ];
+      }
+    }
     final constType = switch (entries['const']) {
       bool() => 'boolean',
       int() => 'integer',
