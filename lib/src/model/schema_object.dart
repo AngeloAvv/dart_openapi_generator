@@ -361,6 +361,35 @@ bool _isValueBranch(SchemaObject variant) {
       target is! _CyclicRefSchema;
 }
 
+/// Whether a value of [schema], a union, may be a JSON list, a JSON map or a
+/// single value.
+({bool list, bool map, bool scalar}) unionShapes(SchemaObject schema) {
+  final seen = Set<SchemaObject>.identity();
+  var list = false;
+  var map = false;
+  var scalar = false;
+  void visit(SchemaObject schema) {
+    switch (aliasTarget(schema)) {
+      case final OneOfSchema union:
+        if (seen.add(union)) union.variants.forEach(visit);
+      case ArraySchema():
+        list = true;
+      case ObjectSchema() || AllOfSchema():
+        map = true;
+      // Anything the target of the cycle is.
+      case _CyclicRefSchema():
+        list = map = scalar = true;
+      case NullSchema():
+        break;
+      case PrimitiveSchema() || EnumSchema() || AnySchema():
+        scalar = true;
+    }
+  }
+
+  visit(schema);
+  return (list: list, map: map, scalar: scalar);
+}
+
 /// Follow single-member aliases without flattening object compositions.
 SchemaObject aliasTarget(SchemaObject schema) => switch (schema) {
   AllOfSchema(schemas: [final member]) => aliasTarget(member),

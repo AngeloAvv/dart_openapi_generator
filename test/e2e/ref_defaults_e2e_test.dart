@@ -22,6 +22,8 @@ void main() {
     'slot': ['Slot', instant],
     'tagged': ['Tagged', 'k', null],
     'inner': ['InnerWhen', instant],
+    // A nested union takes the values the variants of its own do not.
+    'outer': ['InnerWhen', instant],
     'outerCount': ['OuterInt', 5],
     'countOrWhen': ['CountOrWhenWhen', instant],
     'countsOrWhensCount': [
@@ -57,8 +59,6 @@ void main() {
     'slotList',
     'taggedIncomplete',
     'rowsText',
-    // A nested union is only tried on an object.
-    'outer',
     'shapeText',
     'petUnknown',
     'petUntagged',

@@ -148,7 +148,17 @@ final class OneOfPlan {
       final branches = <OneOfBranch>[];
 
       for (var i = 0; i < schema.variants.length; i++) {
-        final variant = schema.variants[i];
+        final declared = schema.variants[i];
+        // Keywords beside a `$ref` wrap it in a one-member `allOf`: around a
+        // value, that is the value, not a class of its own.
+        final variant = switch (aliasTarget(declared)) {
+          final target
+              when target is EnumSchema ||
+                  target is PrimitiveSchema ||
+                  target is ArraySchema =>
+            target,
+          _ => declared,
+        };
         final sourceIndex = schema.sourceIndices?[i] ?? i;
 
         if (isCyclicRef(variant)) {
@@ -303,12 +313,33 @@ final class OneOfPlan {
   /// Such a union cannot promise `Map<String, dynamic>` from `toJson`, so the
   /// generated wrapper and the service call sites widen to `Object?`.
   bool isPolymorphic(String wrapperSpecName) =>
-      branchesOf(wrapperSpecName).any((b) => b is ValueBranch);
+      _anyValueBranch(wrapperSpecName, (_) => true);
 
   /// Whether [wrapperSpecName] has an untyped branch, which holds `null`.
-  bool admitsNull(String wrapperSpecName) => branchesOf(
-    wrapperSpecName,
-  ).any((b) => b is ValueBranch && isUntypedSchema(b.schema));
+  bool admitsNull(String wrapperSpecName) =>
+      _anyValueBranch(wrapperSpecName, (b) => isUntypedSchema(b.schema));
+
+  /// Whether a value branch of [wrapperSpecName], or of the unions among its
+  /// branches, passes [test].
+  bool _anyValueBranch(
+    String wrapperSpecName,
+    bool Function(ValueBranch) test, [
+    Set<String>? seen,
+  ]) {
+    final visited = seen ?? <String>{};
+    if (!visited.add(wrapperSpecName)) return false;
+    return branchesOf(wrapperSpecName).any(
+      (branch) => switch (branch) {
+        ValueBranch() => test(branch),
+        ReusedRefBranch(:final specName) => _anyValueBranch(
+          specName,
+          test,
+          visited,
+        ),
+        _ => false,
+      },
+    );
+  }
 }
 
 /// Whether [schema] can be declared as a Dart class that `implements` a sealed

@@ -461,7 +461,9 @@ final class ModelGenerator {
     return (
       kept:
           declared != false &&
-          (!isInlineVariant && declared != null || isMapValue),
+          (isMapValue ||
+              // An inline variant that is nothing but a map keeps its entries.
+              (isInlineVariant ? schema.properties.isEmpty : declared != null)),
       values: isMapValue ? _inlineMapValue(schema) : declared,
     );
   }
@@ -2728,6 +2730,19 @@ final class ModelGenerator {
             'try {\n'
             '  return ${arm.className}.fromJson(json);\n'
             '} catch (_) {}',
+          );
+        }
+      }
+      // A union among the variants takes values that are not objects too. They
+      // are offered to it last: the variants of this one go first.
+      for (final arm in ordered) {
+        if (arm.isMapShaped && _layout.oneOfPlan.isPolymorphic(arm.specName)) {
+          buffer.writeln(
+            'if (json is! Map<String, dynamic>) {\n'
+            '  try {\n'
+            '    return ${arm.className}.fromJson(json);\n'
+            '  } catch (_) {}\n'
+            '}',
           );
         }
       }

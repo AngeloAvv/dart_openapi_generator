@@ -133,7 +133,8 @@ final class FormBodyEncoder {
         );
       }
 
-      if (_isObjectLike(schema)) {
+      final shapes = unionShapes(schema);
+      if (schema is OneOfSchema ? shapes.map : _isObjectLike(schema)) {
         if (style != 'deepObject') {
           _warn(
             'form property "${p.wireName}" is an object; it is sent in bracket '
@@ -141,8 +142,13 @@ final class FormBodyEncoder {
             'in the "$style" style the spec declares.',
           );
         }
-      } else if (schema is ArraySchema) {
-        if (_isObjectLike(_effective(schema.items))) {
+      }
+      // Which of its branches a union holds is only known at run time: its
+      // list is formatted when it is one.
+      if (schema is ArraySchema || schema is OneOfSchema && shapes.list) {
+        if (schema is ArraySchema &&
+            _isObjectLike(_effective(schema.items)) &&
+            !isClasslessValueUnion(_effective(schema.items))) {
           _warn(
             'form property "${p.wireName}" is an array of objects, which '
             'OpenAPI does not define for forms; it is sent in bracket '
@@ -204,7 +210,12 @@ final class FormBodyEncoder {
               : null;
       final List<String> adds;
       if (schema is ArraySchema && !isBinarySchema(schema)) {
-        final itemAdd = _partAdd(p, _effective(schema.items), 'item');
+        final itemAdd = _partAdd(
+          p,
+          _effective(schema.items),
+          'item',
+          isItem: true,
+        );
         final items = wire == null ? value : '$wire as List<dynamic>';
         adds = ['for (final item in $items) {', itemAdd, '}'];
       } else if (schema is ArraySchema) {
@@ -238,23 +249,32 @@ final class FormBodyEncoder {
 
   /// The statement adding the part [value] (one property, or one item of an
   /// array property) of [property], whose schema is [schema].
-  String _partAdd(FormProperty property, SchemaObject schema, String value) {
+  String _partAdd(
+    FormProperty property,
+    SchemaObject schema,
+    String value, {
+    bool isItem = false,
+  }) {
     final name = dartStringLiteral(property.wireName);
 
     if (isBinarySchema(schema)) {
       return 'formData.files.add(MapEntry($name, $value.clone()));';
     }
 
+    if (schema is OneOfSchema) {
+      final shapes = unionShapes(schema);
+      if (shapes.list || shapes.scalar) {
+        return _unionAdds(
+          property,
+          _hasToJson(schema) ? '$value.toJson()' : value,
+          isItem: isItem,
+        );
+      }
+    }
+
     final contentType = _partContentType(property);
     final String? text = _textValue(schema, value);
-    if (text != null) {
-      if (contentType == null) {
-        return 'formData.fields.add(MapEntry($name, $text));';
-      }
-      return 'formData.files.add(MapEntry($name, '
-          '${dioRef('MultipartFile')}.fromString($text, '
-          'contentType: ${dioRef('DioMediaType')}.parse(${dartStringLiteral(contentType)}))));';
-    }
+    if (text != null) return _textPart(name, text, contentType);
 
     // An object (or anything else without a text form): a JSON part.
     if (schema is ArraySchema) {
@@ -264,19 +284,57 @@ final class FormBodyEncoder {
       );
     }
     final json = _hasToJson(schema) ? '$value.toJson()' : value;
-    var partType = "${dioRef('DioMediaType')}('application', 'json')";
-    if (contentType != null) {
-      if (classifyMediaType(contentType) == MediaTypeKind.json) {
-        partType =
-            '${dioRef('DioMediaType')}.parse(${dartStringLiteral(contentType)})';
-      } else {
-        _warn(
-          'multipart property "${property.wireName}" is an object declared as '
-          '"$contentType"; only JSON is generated for object parts, so it is '
-          'sent as application/json.',
-        );
-      }
+    if (contentType != null &&
+        classifyMediaType(contentType) != MediaTypeKind.json) {
+      _warn(
+        'multipart property "${property.wireName}" is an object declared as '
+        '"$contentType"; only JSON is generated for object parts, so it is '
+        'sent as application/json.',
+      );
     }
+    return _jsonPart(name, json, contentType);
+  }
+
+  /// The statement adding [json], the JSON value of a union: a scalar is sent
+  /// as text, a list as one part per item and a map as a JSON part, like a
+  /// property of the type it holds. A list that is itself an item ([isItem]) is
+  /// a JSON part.
+  String _unionAdds(
+    FormProperty property,
+    String json, {
+    required bool isItem,
+  }) {
+    final name = dartStringLiteral(property.wireName);
+    final contentType = _partContentType(property);
+    final isScalar = 'is String || value is num || value is bool';
+    final text = _textPart(name, 'value.toString()', contentType);
+    final part = _jsonPart(name, 'value', contentType);
+    final values =
+        isItem
+            ? '[$json]'
+            : 'switch ($json) { final List<Object?> items => items, '
+                'final item => [item] }';
+    return 'for (final value in $values) { '
+        'if (value $isScalar) { $text } else if (value != null) { $part } }';
+  }
+
+  /// The statement adding the text field [text], or a part of the declared
+  /// [contentType].
+  String _textPart(String name, String text, String? contentType) =>
+      contentType == null
+          ? 'formData.fields.add(MapEntry($name, $text));'
+          : 'formData.files.add(MapEntry($name, '
+              '${dioRef('MultipartFile')}.fromString($text, '
+              'contentType: ${dioRef('DioMediaType')}.parse(${dartStringLiteral(contentType)}))));';
+
+  /// The statement adding the JSON part [json], as [contentType] when that is
+  /// a JSON type.
+  String _jsonPart(String name, String json, String? contentType) {
+    final partType =
+        contentType != null &&
+                classifyMediaType(contentType) == MediaTypeKind.json
+            ? '${dioRef('DioMediaType')}.parse(${dartStringLiteral(contentType)})'
+            : "${dioRef('DioMediaType')}('application', 'json')";
     return 'formData.files.add(MapEntry($name, '
         '${dioRef('MultipartFile')}.fromString(jsonEncode($json), contentType: $partType)));';
   }

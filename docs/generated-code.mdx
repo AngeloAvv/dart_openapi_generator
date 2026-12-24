@@ -285,8 +285,10 @@ appended (`TicketKind2`). An inline enum that no property can name (a parameter,
 `additionalProperties` value) is typed with its wire type: `String`, `int` or `double`
 (`num` in an [inline map](#inline-maps)).
 The same positions have no class for an inline union: unless every branch is an object, the
-value is typed `Object?` and passed through unchanged. A non-null parameter value or parameter
-list item is an `Object`.
+value is typed `Object?` and passed through unchanged. A non-null parameter value, parameter
+list item or body list item is an `Object`: give it a value of the Dart type of any branch
+(`DateTime`, an enum, a model, a list or a map of them), and it is sent as a parameter of that
+type would be. In a model such a list item or map value stays raw JSON, both ways.
 
 ### Inline maps
 

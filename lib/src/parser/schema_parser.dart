@@ -1142,6 +1142,19 @@ final class SchemaParser {
     }
   }
 
+  /// The inline union an inline `allOf` only wraps, which has a class where the
+  /// `allOf` would have one with no fields; any other [schema] as it is.
+  SchemaObject unwrapInlineUnion(SchemaObject schema) {
+    if (schema is! AllOfSchema || schema.name != null) return schema;
+    final target = aliasTarget(schema);
+    if (target is! OneOfSchema || target.name != null) return schema;
+    return _rebuild(
+      target,
+      description: schema.description ?? target.description,
+      isNullable: isNullableThroughAliases(schema),
+    );
+  }
+
   /// Names the inline items of the inline array response [schema] after
   /// [owner], so that they get a model. A component array is left as it is:
   /// it is shared, and its typedef already declares the item type.
@@ -1160,7 +1173,7 @@ final class SchemaParser {
           );
     }
     if (schema is! ArraySchema || schema.name != null) return schema;
-    final item = schema.items;
+    final item = unwrapInlineUnion(schema.items);
     final named = switch (item) {
       ObjectSchema(name: null, properties: [_, ...]) ||
       EnumSchema(name: null) ||
@@ -1174,7 +1187,7 @@ final class SchemaParser {
       AllOfSchema(name: null) => nameResponseItems(item, '${owner}Item'),
       _ => item,
     };
-    return identical(item, named)
+    return identical(schema.items, named)
         ? schema
         : ArraySchema(
           description: schema.description,
