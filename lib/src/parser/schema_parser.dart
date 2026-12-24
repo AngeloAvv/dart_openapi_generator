@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import '../model/openapi_parse_exception.dart';
 import '../model/schema_object.dart';
 import '../name_registry/name_converter.dart';
@@ -47,12 +49,14 @@ final class SchemaParser {
   /// be the same Dart class.
   final Set<String> _takenClassNames;
 
-  /// [reservedNames] are the spec names a hoisted schema must not take: the
-  /// component schemas.
+  final String specVersion;
+
+  /// [reservedNames] are the component names a hoisted schema must avoid.
   SchemaParser(
     this._sourceMap,
     this._refResolver, {
     Set<String> reservedNames = const {},
+    this.specVersion = '3.0',
   }) : _takenClassNames = {...reservedNames.map(toPascalCase)} {
     // Wire the mutual dependency
     _refResolver.bindParser(this);
@@ -257,10 +261,11 @@ final class SchemaParser {
       return NullSchema(name: name, description: _descriptionOf(raw, name));
     }
 
-    // 7. type: array OR items key present → ArraySchema
+    // 7. type: array OR items key present → ArraySchema. `prefixItems` alone
+    // does not make an untyped schema an array: it allows other values.
     if (effectiveType == 'array' ||
         (effectiveType == null && raw.containsKey('items'))) {
-      // An array `const` needs no `items` to be typed.
+      // An array `const` needs no `items`, even where OpenAPI 3.0 requires it.
       return _parseArray(
         raw.containsKey('const') && !raw.containsKey('items')
             ? {...raw, 'items': <String, dynamic>{}}
@@ -775,11 +780,13 @@ final class SchemaParser {
 
   Map<String, Object> _constraintsOf(Object? rawSchema) {
     if (rawSchema is! Map) return const {};
+    final tuple = _tupleOf(rawSchema);
     return {
       for (final e in rawSchema.entries)
         if (_constraintKeywords.contains(e.key) &&
             (e.value != null || e.key == 'const'))
           e.key as String: e.value ?? 'null',
+      if (tuple != null) 'prefixItems': _describePositions(tuple),
     };
   }
 
@@ -1023,24 +1030,215 @@ final class SchemaParser {
     bool isNullable,
   ) {
     final itemsRaw = raw['items'];
-    if (itemsRaw == null) {
+    if (itemsRaw is! Map && specVersion.startsWith('3.0')) {
       throw OpenApiParseException(
         'Array schema is missing required "items" field.',
         jsonPointer: '$pointer/items',
         sourceSpan: _sourceMap.spanAt('$pointer/items'),
       );
     }
-    final items = parseWithName(
-      Map<String, dynamic>.from(itemsRaw as Map),
-      '$pointer/items',
-      null,
-    );
+    // From 3.1 `items` can be omitted or a boolean, but nothing else.
+    if (raw.containsKey('items') && itemsRaw is! Map && itemsRaw is! bool) {
+      throw OpenApiParseException(
+        'Array "items" must be a schema.',
+        jsonPointer: '$pointer/items',
+        sourceSpan: _sourceMap.spanAt('$pointer/items'),
+      );
+    }
+    // `prefixItems` (3.1+) describes a tuple. Dart has no type for it, so it
+    // is a list of the type every element shares, or of `Object?`.
+    final tuple = _tupleOf(raw);
+    var itemPointer = '$pointer/items';
+    Object? itemSchema = itemsRaw;
+    if (tuple != null) {
+      itemSchema = _commonElement(raw, tuple);
+      itemPointer = '$pointer/prefixItems/0';
+    }
+    final items =
+        itemSchema is Map
+            ? parseWithName(
+              Map<String, dynamic>.from(itemSchema),
+              itemPointer,
+              null,
+            )
+            : const AnySchema();
+    var description = _descriptionOf(raw, name);
+    if (tuple != null) {
+      description = [
+        if (description != null) description,
+        'Tuple positions: ${_describePositions(tuple)}.',
+      ].join('\n\n');
+    }
     return ArraySchema(
       name: name,
-      description: _descriptionOf(raw, name),
+      description: description,
       items: items,
       isNullable: isNullable,
     );
+  }
+
+  /// The `prefixItems` of the array [raw], or `null` when it is not a tuple.
+  /// OpenAPI 3.0 has no such keyword.
+  List<dynamic>? _tupleOf(Map<dynamic, dynamic> raw) {
+    final tuple = raw['prefixItems'];
+    return tuple is List && !specVersion.startsWith('3.0') ? tuple : null;
+  }
+
+  /// The schema every element of the [tuple] array [raw] has, or `null` when
+  /// they differ.
+  ///
+  /// `items` describes the elements after the positions. There are none with
+  /// `items: false`, or when `maxItems` allows no more than the positions;
+  /// without `items` they can be anything. The result is `items` itself where
+  /// it has the shared shape, so a schema typed by `items` alone does not
+  /// change with what the comparison ignores.
+  Object? _commonElement(Map<dynamic, dynamic> raw, List<dynamic> tuple) {
+    final maxItems = raw['maxItems'];
+    final closed =
+        raw['items'] == false || (maxItems is num && maxItems <= tuple.length);
+    // Positions beyond `maxItems` never hold an element.
+    final elements = [
+      ...tuple.take(
+        maxItems is num && maxItems >= 1 ? maxItems.toInt() : tuple.length,
+      ),
+      if (!closed) raw['items'],
+    ];
+    final shapes = {for (final element in elements) _shapeOf(element)};
+    // `prefixItems` alone also allows non-arrays, yet on its own such a schema
+    // is read as an object, which would fail to decode an array element.
+    if (shapes.length != 1 || elements.any(_isUntypedTuple)) return null;
+    final items = raw['items'];
+    return items is Map && shapes.contains(_shapeOf(items))
+        ? items
+        : elements.first;
+  }
+
+  static bool _isUntypedTuple(Object? schema) =>
+      schema is Map &&
+      schema.containsKey('prefixItems') &&
+      !const [
+        'type',
+        'items',
+        r'$ref',
+        'properties',
+        'additionalProperties',
+      ].any(schema.containsKey);
+
+  /// The `format` values that pick the Dart type of a schema.
+  static const _typedFormats = {
+    'date-time',
+    'date',
+    'uri',
+    'uri-reference',
+    'uuid',
+    'decimal',
+  };
+
+  /// Keywords that never change the Dart type of a schema.
+  static const _annotationKeywords = {
+    'title',
+    'description',
+    'default',
+    'example',
+    'examples',
+    'deprecated',
+    r'$comment',
+    'readOnly',
+    'writeOnly',
+    'externalDocs',
+    'xml',
+    'minimum',
+    'maximum',
+    'exclusiveMinimum',
+    'exclusiveMaximum',
+    'multipleOf',
+    'minLength',
+    'maxLength',
+    'pattern',
+    'minItems',
+    'uniqueItems',
+    'minProperties',
+    'maxProperties',
+  };
+
+  /// A comparable form of [schema] and of its subschemas without what leaves
+  /// their Dart type alone.
+  ///
+  /// `const` only types a schema with no `type`, and counts there as the type
+  /// of its value. A tuple counts as the list of its common element.
+  String _shapeOf(Object? schema) {
+    if (schema is! Map) return jsonEncode(schema);
+    final entries = {
+      for (final MapEntry(:key, :value) in schema.entries)
+        if (!_annotationKeywords.contains(key) && !'$key'.startsWith('x-'))
+          '$key': value,
+    };
+    // Only what is parsed as an array is compared as a tuple.
+    final isArray = switch (entries['type']) {
+      null => entries.containsKey('items'),
+      final List<dynamic> types => types.contains('array'),
+      final type => type == 'array',
+    };
+    final tuple = isArray ? _tupleOf(schema) : null;
+    if (tuple != null) {
+      entries
+        ..remove('prefixItems')
+        ..['items'] = _commonElement(schema, tuple) ?? const <String, Object>{};
+    }
+    entries.remove('maxItems');
+    if (!_typedFormats.contains(entries['format'])) entries.remove('format');
+    for (final key in ['items', 'additionalProperties']) {
+      if (entries[key] is Map) entries[key] = _shapeOf(entries[key]);
+    }
+    for (final key in ['oneOf', 'anyOf', 'allOf']) {
+      if (entries[key] case final List<dynamic> schemas) {
+        entries[key] = schemas.map(_shapeOf).toList();
+      }
+    }
+    for (final key in ['properties', 'patternProperties']) {
+      if (entries[key] case final Map<dynamic, dynamic> schemas) {
+        final names = schemas.keys.map((name) => '$name').toList()..sort();
+        entries[key] = [
+          for (final name in names) [name, _shapeOf(schemas[name])],
+        ];
+      }
+    }
+    final constType = switch (entries['const']) {
+      bool() => 'boolean',
+      int() => 'integer',
+      num() => 'number',
+      String() => 'string',
+      _ => null,
+    };
+    if (entries.containsKey('type')) {
+      entries.remove('const');
+    } else if (constType != null) {
+      entries
+        ..remove('const')
+        ..['type'] = constType;
+    }
+    final keys = entries.keys.toList()..sort();
+    return jsonEncode([
+      for (final key in keys) [key, entries[key]],
+    ]);
+  }
+
+  /// The types of the tuple positions, for documentation.
+  static String _describePositions(List<dynamic> tuple) =>
+      tuple.map(_describeType).join(', ');
+
+  static String _describeType(Object? schema) {
+    if (schema is! Map) return schema == false ? 'never' : 'any';
+    final ref = schema[r'$ref'];
+    if (ref is String) return ref.split('/').last;
+    final union = schema['oneOf'] ?? schema['anyOf'];
+    if (union is List) return union.map(_describeType).join(' | ');
+    final type = schema['type'];
+    if (type is List) return type.join(' | ');
+    if (type is String) return type;
+    if (schema.containsKey('enum')) return 'enum';
+    if (schema.containsKey('properties')) return 'object';
+    return 'any';
   }
 
   ObjectSchema _parseObject(

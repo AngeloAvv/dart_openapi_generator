@@ -1,0 +1,117 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Regression",
+    "version": "1"
+  },
+  "paths": {},
+  "components": {
+    "schemas": {
+      "Example": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array"
+          },
+          "tuple": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "items": false
+          },
+          "closed": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number",
+                "minimum": -90
+              },
+              {
+                "type": "number",
+                "minimum": -180
+              }
+            ],
+            "items": false
+          },
+          "bounded": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "maxItems": 2
+          },
+          "open": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ]
+          },
+          "trailing": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "string"
+              }
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "constOpen": {"type": "array", "prefixItems": [{"const": 1}], "items": {}},
+          "boundedPositions": {"type": "array", "items": false, "prefixItems": [{"type": "array", "prefixItems": [{"type": "integer"}], "maxItems": 1}, {"type": "array", "prefixItems": [{"type": "integer"}]}]},
+          "constDates": {"type": "array", "prefixItems": [{"type": "string", "format": "date-time", "const": "2026-01-01T00:00:00Z"}], "items": {"type": "string", "format": "date-time", "x-note": "n"}},
+          "implicitObject": {"properties": {"a": {"type": "string"}}, "prefixItems": [{"type": "string"}]},
+          "implicitMap": {"additionalProperties": {"type": "string"}, "prefixItems": [{"type": "string"}]},
+          "unreachablePosition": {"type": "array", "maxItems": 1, "prefixItems": [{"type": "string", "format": "date-time"}, {"type": "integer"}], "items": {"type": "string", "format": "date-time"}},
+          "nestedDates": {"type": "array", "prefixItems": [{"type": "array", "items": {"type": "string", "format": "date-time", "const": "2026-01-01T00:00:00Z"}}], "items": {"type": "array", "items": {"type": "string", "format": "date-time"}}},
+          "plainFormat": {"type": "array", "prefixItems": [{"type": "string", "format": "password"}], "items": {"type": "string"}},
+          "patternObject": {"patternProperties": {"^x": {"type": "string"}}, "prefixItems": [{"type": "string"}]},
+          "requiredObject": {"required": ["a"], "prefixItems": [{"type": "string"}]},
+          "nestedBounded": {"type": "array", "prefixItems": [{"type": "array", "maxItems": 1, "prefixItems": [{"type": "string", "format": "date-time"}, {"type": "integer"}], "items": {"type": "string", "format": "date-time"}}], "items": {"type": "array", "items": {"type": "string", "format": "date-time"}}},
+          "implicitTuple": {"prefixItems": [{"type": "string"}]},
+          "untypedPosition": {"type": "array", "prefixItems": [{"prefixItems": [{"type": "string"}]}], "items": false},
+          "mixedTrailing": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "string"
+              }
+            ],
+            "items": {
+              "type": "integer"
+            }
+          }
+        }
+      },
+      "Point": {
+        "type": "array",
+        "description": "A point.",
+        "prefixItems": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "number"
+          }
+        ],
+        "items": false
+      }
+    }
+  }
+}

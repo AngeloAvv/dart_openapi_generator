@@ -586,6 +586,8 @@ final class ModelGenerator {
           }
         case 'default' || 'const':
           parts.add('$key `${_escapeLineTerminators('$value')}`');
+        case 'prefixItems':
+          parts.add('tuple positions ${_escapeLineTerminators('$value')}');
         case 'multipleOf':
           parts.add('multiple of $value');
         case 'minLength' || 'maxLength':
