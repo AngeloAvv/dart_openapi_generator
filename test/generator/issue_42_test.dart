@@ -32,6 +32,8 @@ void main() {
   test('keeps a tuple untyped when trailing elements can differ', () {
     expect(sources, contains('final List<Object?>? open'));
     expect(sources, contains('final List<Object?>? mixedTrailing'));
+    expect(sources, contains('final List<Object?>? constOpen'));
+    expect(sources, contains('final List<Object?>? boundedPositions'));
   });
 
   test('rejects an array without items in OpenAPI 3.0', () {

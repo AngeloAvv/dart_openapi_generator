@@ -73,6 +73,8 @@
               "type": "string"
             }
           },
+          "constOpen": {"type": "array", "prefixItems": [{"const": 1}], "items": {}},
+          "boundedPositions": {"type": "array", "items": false, "prefixItems": [{"type": "array", "prefixItems": [{"type": "integer"}], "maxItems": 1}, {"type": "array", "prefixItems": [{"type": "integer"}]}]},
           "mixedTrailing": {
             "type": "array",
             "prefixItems": [

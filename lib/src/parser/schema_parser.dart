@@ -1092,7 +1092,8 @@ final class SchemaParser {
     return shapes.length == 1 ? elements.first : null;
   }
 
-  /// Keywords that do not change the Dart type of a schema.
+  /// Keywords that do not change the Dart type of a schema. `const` (which
+  /// types a schema with no `type`) and `maxItems` (which closes a tuple) do.
   static const _annotationKeywords = {
     'title',
     'description',
@@ -1101,7 +1102,18 @@ final class SchemaParser {
     'examples',
     'deprecated',
     r'$comment',
-    ..._constraintKeywords,
+    'minimum',
+    'maximum',
+    'exclusiveMinimum',
+    'exclusiveMaximum',
+    'multipleOf',
+    'minLength',
+    'maxLength',
+    'pattern',
+    'minItems',
+    'uniqueItems',
+    'minProperties',
+    'maxProperties',
   };
 
   /// A comparable form of [schema] without its annotations.
