@@ -1,0 +1,53 @@
+openapi: 3.1.0
+info: {title: T, version: "1"}
+paths:
+  /events:
+    get:
+      operationId: listEvents
+      tags: [events]
+      parameters:
+        - name: X-Dates
+          in: header
+          schema: {type: object, additionalProperties: {type: string, format: date-time}}
+        - name: nested
+          in: query
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: {type: array, items: {type: object, additionalProperties: {type: string, format: date-time}}}}
+        - name: dates
+          in: query
+          schema: {type: object, additionalProperties: {type: string, format: date-time}}
+        - name: colors
+          in: query
+          schema: {type: object, additionalProperties: {$ref: '#/components/schemas/Color'}}
+        - name: filter
+          in: query
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: {type: string, format: date-time}}
+      responses: {'204': {description: ok}}
+    post:
+      operationId: addEvents
+      tags: [events]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items: {type: object, additionalProperties: {type: string, format: date-time}}
+      responses: {'204': {description: ok}}
+  /pets:
+    post:
+      operationId: addPets
+      tags: [pets]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: array, items: {$ref: '#/components/schemas/Pet'}}
+      responses: {'204': {description: ok}}
+components:
+  schemas:
+    Color: {type: string, enum: [dark-red, blue]}
+    Pet: {type: object, required: [name], properties: {name: {type: string}}}
