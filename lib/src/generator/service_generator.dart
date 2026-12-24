@@ -1254,6 +1254,14 @@ final class ServiceGenerator {
       if (convert == null) return null;
       return '$value${dot}map(($inner) => $convert).toList()';
     }
+    // An item of a union with no class is converted after its runtime type.
+    if (_classlessUnion(schema) case final union?) {
+      return _unionWire(
+        value,
+        _branches(union).where((v) => v is! ObjectSchema && v is! AllOfSchema),
+        depth,
+      );
+    }
     if (_strongText(schema, '$value${nullable ? '?' : ''}') case final text?) {
       return text;
     }

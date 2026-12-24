@@ -422,6 +422,80 @@
           }
         }
       }
+    },
+    "/items/{at}": {
+      "get": {
+        "operationId": "getItems",
+        "parameters": [
+          {
+            "name": "at",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": [
+                  "string",
+                  "integer"
+                ],
+                "format": "date-time"
+              }
+            }
+          },
+          {
+            "name": "ids",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": [
+                  "string",
+                  "integer"
+                ],
+                "format": "date-time"
+              }
+            }
+          },
+          {
+            "name": "raw",
+            "in": "query",
+            "allowReserved": true,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": [
+                  "string",
+                  "integer"
+                ],
+                "format": "date-time"
+              }
+            }
+          },
+          {
+            "name": "json",
+            "in": "query",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": [
+                      "string",
+                      "integer"
+                    ],
+                    "format": "date-time"
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "ok"
+          }
+        }
+      }
     }
   },
   "components": {
