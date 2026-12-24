@@ -287,9 +287,13 @@ final class DefaultDecoder {
     final property = union.discriminatorPropertyName;
     if (property == null) {
       for (final name in variants) {
-        // A variant that is not a value of its own is only tried on an object,
-        // even when it is a union that takes other values too.
+        // A variant that is not a value of its own is only tried on an object
+        // here: a union that takes other values too gets them last.
         if (value is! Map && _variants[name] is! ValueBranch) continue;
+        if (variant(name) case final reading?) return reading;
+      }
+      for (final name in variants) {
+        if (value is Map || !_plan.isPolymorphic(name)) continue;
         if (variant(name) case final reading?) return reading;
       }
       return null;

@@ -39,6 +39,7 @@ final class ModelGenerator {
   /// raw before those maps were typed, so they hold on to what a plain model
   /// drops or rounds: undeclared keys, and numbers a `double` cannot represent.
   Set<String> _inlineMapValueModels = {};
+  Map<String, SchemaObject> _schemas = const {};
 
   /// Components emitted as a `List` typedef, aliases included: a cyclic
   /// reference to one has no `fromJson` and `toJson` to call.
@@ -99,6 +100,7 @@ final class ModelGenerator {
         if (isNullableThroughAliases(entry.value, document.schemas)) entry.key,
     };
     _inlineMapValueModels = _layout.inlineMapValueModels;
+    _schemas = document.schemas;
     final multipartBodies = multipartBodySchemaNames(document);
     _warnSharedMultipartModels(document, multipartBodies);
     _defaults = DefaultDecoder(
@@ -459,7 +461,9 @@ final class ModelGenerator {
     return (
       kept:
           declared != false &&
-          (!isInlineVariant && declared != null || isMapValue),
+          (isMapValue ||
+              // An inline variant that is nothing but a map keeps its entries.
+              (isInlineVariant ? schema.properties.isEmpty : declared != null)),
       values: isMapValue ? _inlineMapValue(schema) : declared,
     );
   }
@@ -552,6 +556,20 @@ final class ModelGenerator {
     );
   }
 
+  bool _admitsNull(SchemaObject schema, [Set<SchemaObject>? seen]) {
+    if (unionAdmitsNull(schema) || isNullableThroughAliases(schema, _schemas)) {
+      return true;
+    }
+    final visited = seen ?? Set<SchemaObject>.identity();
+    return switch (aliasTarget(schema)) {
+      NullSchema() => true,
+      final OneOfSchema union when visited.add(union) => union.variants.any(
+        (v) => _admitsNull(v, visited),
+      ),
+      _ => false,
+    };
+  }
+
   /// The `///` line documenting the validation keywords of a property, or
   /// `null` when it declares none. The keywords are documented, not enforced.
   String? _constraintsDoc(Map<String, Object> constraints) {
@@ -566,7 +584,7 @@ final class ModelGenerator {
           if (value is num) {
             parts.add('exclusive ${_lowerFirst(key.substring(9))} $value');
           }
-        case 'default':
+        case 'default' || 'const':
           parts.add('$key `${_escapeLineTerminators('$value')}`');
         case 'multipleOf':
           parts.add('multiple of $value');
@@ -791,6 +809,12 @@ final class ModelGenerator {
             // A required untyped value may be null, but its key must be
             // there (a writeOnly one is omitted from responses).
             if (p.isRequired && !p.isWriteOnly) {
+              // A union of values has no class, but its types may still
+              // exclude null.
+              if (p.schema case final union?
+                  when isClasslessValueUnion(union) && !_admitsNull(union)) {
+                return "  ${p.fieldName}: json[$key] ?? (throw ArgumentError.notNull(${dartStringLiteral('$className.${p.specName}')})),";
+              }
               return "  ${p.fieldName}: json.containsKey($key)\n      ? json[$key]\n      : (throw ArgumentError.notNull(${dartStringLiteral('$className.${p.specName}')})),";
             }
             return "  ${p.fieldName}: json[$key],";
@@ -810,7 +834,9 @@ final class ModelGenerator {
             // A union with an untyped branch decodes an explicit null: only a
             // missing key is rejected.
             final schema = p.schema;
-            if (schema != null && unionAdmitsNull(schema)) {
+            // So does the null schema (`const: null`), whose only value it is.
+            if (schema is NullSchema ||
+                (schema != null && unionAdmitsNull(schema))) {
               final key = dartStringLiteral(p.specName);
               return "  ${p.fieldName}: json.containsKey($key)\n      ? $decode\n      : (throw ArgumentError.notNull(${dartStringLiteral('$className.${p.specName}')})),";
             }
@@ -1688,7 +1714,8 @@ final class ModelGenerator {
       // A readOnly property is absent from what the caller builds, and a
       // writeOnly one from what the server answers: `required` only holds in
       // the other direction, so the one class has to accept both.
-      final isAny = isUntypedSchema(prop.schema);
+      final isAny =
+          isUntypedSchema(prop.schema) || isClasslessValueUnion(prop.schema);
       // An untyped value may be null: `Object?`, with no wrapper nullability.
       final isNullable =
           isAny ||
@@ -1902,6 +1929,7 @@ final class ModelGenerator {
       OneOfSchema() when schema.name != null => _registry.dartClassName(
         schema.name!,
       ),
+      OneOfSchema() when isClasslessValueUnion(schema) => 'Object?',
       AnySchema() => 'Object?',
       NullSchema() => 'dynamic',
       _ => 'dynamic',
@@ -2702,6 +2730,19 @@ final class ModelGenerator {
             'try {\n'
             '  return ${arm.className}.fromJson(json);\n'
             '} catch (_) {}',
+          );
+        }
+      }
+      // A union among the variants takes values that are not objects too. They
+      // are offered to it last: the variants of this one go first.
+      for (final arm in ordered) {
+        if (arm.isMapShaped && _layout.oneOfPlan.isPolymorphic(arm.specName)) {
+          buffer.writeln(
+            'if (json is! Map<String, dynamic>) {\n'
+            '  try {\n'
+            '    return ${arm.className}.fromJson(json);\n'
+            '  } catch (_) {}\n'
+            '}',
           );
         }
       }

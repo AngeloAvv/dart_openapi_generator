@@ -719,10 +719,12 @@ final class OperationParser {
   ) {
     final schemaRaw = mediaTypeObject?['schema'];
     if (schemaRaw is! Map) return null;
-    return _schemaParser.parse(
-      Map<String, dynamic>.from(schemaRaw),
-      '$pointer/content/${_encodePointerSegment(mediaType)}/schema',
-      owner: owner,
+    return _schemaParser.unwrapInlineUnion(
+      _schemaParser.parse(
+        Map<String, dynamic>.from(schemaRaw),
+        '$pointer/content/${_encodePointerSegment(mediaType)}/schema',
+        owner: owner,
+      ),
     );
   }
 

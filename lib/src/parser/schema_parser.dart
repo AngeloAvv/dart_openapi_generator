@@ -21,6 +21,9 @@ import 'source_map.dart';
 ///   - 3.0: `nullable: true` → `isNullable: true`
 ///   - 3.1/3.2: `type: [T, 'null']` → `isNullable: true`, extract T as effective type
 ///   - Both present simultaneously → throw [OpenApiParseException]
+///   - `type: [A, B]` without `enum` → an `anyOf` of the schema once per type
+///
+/// A schema without `type` but with `const` is typed after its value.
 ///
 /// Inline enums and unions:
 ///   Inline property enums and unions are named `<Owner><Property>` and
@@ -147,7 +150,20 @@ final class SchemaParser {
       return _parseOneOf(raw, jsonPointer, name);
     }
 
-    final type = raw['type'];
+    final type =
+        raw['type'] ??
+        (raw.containsKey('const')
+            ? switch (raw['const']) {
+              null => 'null',
+              bool() => 'boolean',
+              int() => 'integer',
+              num() => 'number',
+              String() => 'string',
+              List() => 'array',
+              Map() => 'object',
+              _ => null,
+            }
+            : null);
 
     // Handle 3.1/3.2 type arrays: type: [T, 'null'] — extract effective type for dispatch
     // NOTE: normalise BEFORE the enum branch so that nullable 3.1 enums
@@ -157,7 +173,40 @@ final class SchemaParser {
     if (type is List) {
       final normalized = _normalizeTypeArray(type, raw, jsonPointer);
       effectiveType = normalized.$1;
-      isNullable = normalized.$2;
+      isNullable = normalized.$2 || raw['nullable'] == true;
+      final types = type.where((value) => value != 'null').toSet().toList();
+      if (types.length > 1 &&
+          _numericTypeOf(types) == null &&
+          !raw.containsKey('enum')) {
+        return _parseAnyOf(
+          {
+            'description': _descriptionOf(raw, name),
+            'anyOf': [
+              for (final member in types)
+                {
+                  ...raw,
+                  'type': member,
+                  'nullable': false,
+                  // `items` is optional in JSON Schema: without it the array
+                  // member holds any value.
+                  if (member == 'array' && !raw.containsKey('items'))
+                    'items': <String, dynamic>{},
+                },
+              if (isNullable) {'type': 'null'},
+            ],
+          },
+          jsonPointer,
+          name,
+        );
+      }
+      if (types.isEmpty && type.contains('null')) effectiveType = 'null';
+      // Only an enum gets here with several types: its values say which one
+      // its constants have.
+      if (types.length > 1 &&
+          _numericTypeOf(types) == null &&
+          (raw['enum'] as List?)?.any((v) => v != null) == true) {
+        effectiveType = null;
+      }
     } else {
       effectiveType = type as String?;
       isNullable = raw['nullable'] == true;
@@ -178,7 +227,15 @@ final class SchemaParser {
             description: raw['description'] as String?,
           );
         }
-        return _parseEnum(raw, jsonPointer, name, effectiveType, isNullable);
+        return _parseEnum(
+          raw,
+          jsonPointer,
+          name,
+          effectiveType,
+          isNullable,
+          // Several types leave no effective one, yet may still exclude null.
+          excludesNull: type is List && !isNullable,
+        );
       }
       // `type: integer, enum: [null]`: the type excludes the only member, so
       // the enum constrains nothing satisfiable. Parse the type on its own.
@@ -201,8 +258,17 @@ final class SchemaParser {
     }
 
     // 7. type: array OR items key present → ArraySchema
-    if (effectiveType == 'array' || raw.containsKey('items')) {
-      return _parseArray(raw, jsonPointer, name, isNullable);
+    if (effectiveType == 'array' ||
+        (effectiveType == null && raw.containsKey('items'))) {
+      // An array `const` needs no `items` to be typed.
+      return _parseArray(
+        raw.containsKey('const') && !raw.containsKey('items')
+            ? {...raw, 'items': <String, dynamic>{}}
+            : raw,
+        jsonPointer,
+        name,
+        isNullable,
+      );
     }
 
     // 8a. nothing constrains the type → AnySchema (`Object?`)
@@ -213,7 +279,6 @@ final class SchemaParser {
     // 8. type: object OR properties present OR no type (implicit object) → ObjectSchema
     // IMPORTANT: type==null with no enum/array/oneOf/allOf = implicit object (Pitfall 6)
     if (effectiveType == 'object' ||
-        raw.containsKey('properties') ||
         (effectiveType == null &&
             !raw.containsKey('enum') &&
             !raw.containsKey('oneOf') &&
@@ -694,6 +759,7 @@ final class SchemaParser {
   static const _constraintKeywords = {
     'minimum',
     'maximum',
+    'const',
     'exclusiveMinimum',
     'exclusiveMaximum',
     'multipleOf',
@@ -711,8 +777,9 @@ final class SchemaParser {
     if (rawSchema is! Map) return const {};
     return {
       for (final e in rawSchema.entries)
-        if (_constraintKeywords.contains(e.key) && e.value != null)
-          e.key as String: e.value as Object,
+        if (_constraintKeywords.contains(e.key) &&
+            (e.value != null || e.key == 'const'))
+          e.key as String: e.value ?? 'null',
     };
   }
 
@@ -887,8 +954,9 @@ final class SchemaParser {
     String pointer,
     String? name,
     String? declaredType,
-    bool isNullable,
-  ) {
+    bool isNullable, {
+    bool excludesNull = false,
+  }) {
     final all = (raw['enum'] as List? ?? []).cast<dynamic>();
     // `null` is the absence of a value, not a constant: it makes the enum
     // nullable instead.
@@ -915,6 +983,7 @@ final class SchemaParser {
       isNullable:
           isNullable ||
           (values.length != all.length &&
+              !excludesNull &&
               _typeAllowsNull(declaredType, isNullable: isNullable)),
     );
   }
@@ -1073,6 +1142,19 @@ final class SchemaParser {
     }
   }
 
+  /// The inline union an inline `allOf` only wraps, which has a class where the
+  /// `allOf` would have one with no fields; any other [schema] as it is.
+  SchemaObject unwrapInlineUnion(SchemaObject schema) {
+    if (schema is! AllOfSchema || schema.name != null) return schema;
+    final target = aliasTarget(schema);
+    if (target is! OneOfSchema || target.name != null) return schema;
+    return _rebuild(
+      target,
+      description: schema.description ?? target.description,
+      isNullable: isNullableThroughAliases(schema),
+    );
+  }
+
   /// Names the inline items of the inline array response [schema] after
   /// [owner], so that they get a model. A component array is left as it is:
   /// it is shared, and its typedef already declares the item type.
@@ -1091,7 +1173,7 @@ final class SchemaParser {
           );
     }
     if (schema is! ArraySchema || schema.name != null) return schema;
-    final item = schema.items;
+    final item = unwrapInlineUnion(schema.items);
     final named = switch (item) {
       ObjectSchema(name: null, properties: [_, ...]) ||
       EnumSchema(name: null) ||
@@ -1105,7 +1187,7 @@ final class SchemaParser {
       AllOfSchema(name: null) => nameResponseItems(item, '${owner}Item'),
       _ => item,
     };
-    return identical(item, named)
+    return identical(schema.items, named)
         ? schema
         : ArraySchema(
           description: schema.description,

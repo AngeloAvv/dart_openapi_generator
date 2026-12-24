@@ -63,12 +63,25 @@ Future<Object?> runGeneratedDriver(
     p.join(folder, key): value,
 }, driver);
 
+/// [runGeneratedDriver] for a driver given as its [source], such as one whose
+/// calls are generated along with the specification.
+Future<Object?> runGeneratedSource(Map<String, String> files, String source) =>
+    _runInIsolate({
+      for (final MapEntry(:key, :value) in files.entries)
+        p.join('generated', key): value,
+      'main.dart': source,
+    });
+
 /// Writes [files], keyed by path relative to a temporary directory, next to
-/// the driver [driver], copies it as `main.dart`, runs it and returns the one
-/// message it sends back. The directory is deleted when the driver is done.
-Future<Object?> _runInIsolate(Map<String, String> files, String driver) async {
+/// the driver [driver], copied as `main.dart` ([files] holds that one when there
+/// is no [driver]), runs it and returns the one message it sends back. The
+/// directory is deleted when the driver is done.
+Future<Object?> _runInIsolate(
+  Map<String, String> files, [
+  String? driver,
+]) async {
   final dir = await Directory.systemTemp.createTemp(
-    p.basenameWithoutExtension(driver),
+    driver == null ? 'driver' : p.basenameWithoutExtension(driver),
   );
   try {
     for (final MapEntry(:key, :value) in files.entries) {
@@ -76,10 +89,11 @@ Future<Object?> _runInIsolate(Map<String, String> files, String driver) async {
         ..createSync(recursive: true)
         ..writeAsStringSync(value);
     }
-    final drivers = p.join(p.dirname(await fixturePath('')), 'e2e', 'driver');
-    final main = File(
-      p.join(drivers, driver),
-    ).copySync(p.join(dir.path, 'main.dart'));
+    final main = File(p.join(dir.path, 'main.dart'));
+    if (driver != null) {
+      final drivers = p.join(p.dirname(await fixturePath('')), 'e2e', 'driver');
+      File(p.join(drivers, driver)).copySync(main.path);
+    }
 
     final port = ReceivePort();
     final errors = ReceivePort();

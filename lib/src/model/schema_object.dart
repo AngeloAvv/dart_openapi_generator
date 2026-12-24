@@ -340,6 +340,56 @@ bool _isUntypedSchema(SchemaObject schema, Map<SchemaObject, bool> memo) {
   return result;
 }
 
+/// Whether [schema] is an inline union with a branch that is not an object.
+///
+/// Where such a union has no class to decode into (a parameter, a list item, a
+/// map value), it is an `Object?`: the value may not be a `Map`. An inline
+/// request or response body is different: it gets a class of its own.
+bool isClasslessValueUnion(SchemaObject schema) =>
+    schema is OneOfSchema &&
+    schema.name == null &&
+    schema.variants.any(_isValueBranch);
+
+bool _isValueBranch(SchemaObject variant) {
+  if (variant is ObjectSchema || variant is NullSchema) return false;
+  if (variant is! AllOfSchema) return true;
+  // A one-member `allOf` around a value is that value.
+  final target = aliasTarget(variant);
+  return target is! ObjectSchema &&
+      target is! AllOfSchema &&
+      target is! NullSchema &&
+      target is! _CyclicRefSchema;
+}
+
+/// Whether a value of [schema], a union, may be a JSON list, a JSON map or a
+/// single value.
+({bool list, bool map, bool scalar}) unionShapes(SchemaObject schema) {
+  final seen = Set<SchemaObject>.identity();
+  var list = false;
+  var map = false;
+  var scalar = false;
+  void visit(SchemaObject schema) {
+    switch (aliasTarget(schema)) {
+      case final OneOfSchema union:
+        if (seen.add(union)) union.variants.forEach(visit);
+      case ArraySchema():
+        list = true;
+      case ObjectSchema() || AllOfSchema():
+        map = true;
+      // Anything the target of the cycle is.
+      case _CyclicRefSchema():
+        list = map = scalar = true;
+      case NullSchema():
+        break;
+      case PrimitiveSchema() || EnumSchema() || AnySchema():
+        scalar = true;
+    }
+  }
+
+  visit(schema);
+  return (list: list, map: map, scalar: scalar);
+}
+
 /// Follow single-member aliases without flattening object compositions.
 SchemaObject aliasTarget(SchemaObject schema) => switch (schema) {
   AllOfSchema(schemas: [final member]) => aliasTarget(member),

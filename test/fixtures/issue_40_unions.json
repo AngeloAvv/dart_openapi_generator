@@ -1,0 +1,651 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Regression",
+    "version": "1"
+  },
+  "paths": {
+    "/files/{keys}": {
+      "get": {
+        "operationId": "getFile",
+        "parameters": [
+          {
+            "name": "keys",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": [
+                "array",
+                "string"
+              ],
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "wrapped",
+            "in": "query",
+            "schema": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "type": "string"
+                    }
+                  ]
+                },
+                {
+                  "allOf": [
+                    {
+                      "type": "integer"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "ok"
+          }
+        }
+      }
+    },
+    "/tags/{tags}": {
+      "get": {
+        "operationId": "getTag",
+        "parameters": [
+          {
+            "name": "tags",
+            "in": "path",
+            "required": true,
+            "style": "matrix",
+            "explode": true,
+            "schema": {
+              "type": [
+                "object",
+                "string"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "ok"
+          }
+        }
+      }
+    },
+    "/batch": {
+      "post": {
+        "operationId": "postBatch",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": [
+                    "string",
+                    "integer"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "ok"
+          }
+        }
+      }
+    },
+    "/since/{when}": {
+      "get": {
+        "operationId": "getSince",
+        "parameters": [
+          {
+            "name": "when",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": [
+                "array",
+                "string"
+              ],
+              "items": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          },
+          {
+            "name": "ids",
+            "in": "query",
+            "style": "pipeDelimited",
+            "explode": false,
+            "schema": {
+              "type": [
+                "array",
+                "string"
+              ],
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "raw",
+            "in": "query",
+            "allowReserved": true,
+            "schema": {
+              "type": [
+                "array",
+                "string"
+              ],
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "schema": {
+              "type": [
+                "array",
+                "string"
+              ],
+              "items": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "ok"
+          }
+        }
+      }
+    },
+    "/mixed/{at}": {
+      "get": {
+        "operationId": "getMixed",
+        "parameters": [
+          {
+            "name": "at",
+            "in": "path",
+            "schema": {
+              "type": [
+                "string",
+                "integer"
+              ],
+              "format": "date-time"
+            },
+            "required": true
+          },
+          {
+            "name": "filter",
+            "in": "query",
+            "schema": {
+              "type": [
+                "object",
+                "string"
+              ]
+            }
+          },
+          {
+            "name": "deep",
+            "in": "query",
+            "schema": {
+              "type": [
+                "object",
+                "string"
+              ]
+            },
+            "style": "deepObject"
+          },
+          {
+            "name": "raw",
+            "in": "query",
+            "schema": {
+              "type": [
+                "object",
+                "string"
+              ]
+            },
+            "allowReserved": true
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "schema": {
+              "type": [
+                "string",
+                "integer"
+              ],
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "either",
+            "in": "query",
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "ok"
+          }
+        }
+      }
+    },
+    "/deep": {
+      "get": {
+        "operationId": "getDeep",
+        "parameters": [
+          {
+            "name": "ids",
+            "in": "query",
+            "schema": {
+              "anyOf": [
+                {
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "format": "date-time"
+                      }
+                    },
+                    {
+                      "type": "integer"
+                    }
+                  ]
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          {
+            "name": "grid",
+            "in": "query",
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          {
+            "name": "json",
+            "in": "query",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {},
+                    {
+                      "$ref": "#/components/schemas/Color"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "ok"
+          }
+        }
+      }
+    },
+    "/search": {
+      "get": {
+        "operationId": "search",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "querystring",
+            "content": {
+              "application/x-www-form-urlencoded": {
+                "schema": {
+                  "type": [
+                    "object",
+                    "string"
+                  ]
+                }
+              }
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "ok"
+          }
+        }
+      }
+    },
+    "/nested": {
+      "get": {
+        "operationId": "getNested",
+        "parameters": [
+          {
+            "name": "mix",
+            "in": "query",
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "name": "json",
+            "in": "query",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "format": "date-time"
+                      }
+                    },
+                    {
+                      "type": "string"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "ok"
+          }
+        }
+      }
+    },
+    "/items/{at}": {
+      "get": {
+        "operationId": "getItems",
+        "parameters": [
+          {
+            "name": "at",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": [
+                  "string",
+                  "integer"
+                ],
+                "format": "date-time"
+              }
+            }
+          },
+          {
+            "name": "ids",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": [
+                  "string",
+                  "integer"
+                ],
+                "format": "date-time"
+              }
+            }
+          },
+          {
+            "name": "raw",
+            "in": "query",
+            "allowReserved": true,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": [
+                  "string",
+                  "integer"
+                ],
+                "format": "date-time"
+              }
+            }
+          },
+          {
+            "name": "json",
+            "in": "query",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": [
+                      "string",
+                      "integer"
+                    ],
+                    "format": "date-time"
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "ok"
+          }
+        }
+      }
+    },
+    "/dates": {
+      "post": {
+        "operationId": "postDates",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": [
+                    "string",
+                    "integer"
+                  ],
+                  "format": "date-time"
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "ok"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Strict": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": [
+              "string",
+              "integer"
+            ]
+          },
+          "code": {
+            "type": [
+              "string",
+              "integer"
+            ],
+            "enum": [
+              1,
+              2,
+              null
+            ]
+          }
+        },
+        "required": [
+          "value",
+          "code"
+        ]
+      },
+      "Loose": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": [
+              "string",
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "value"
+        ]
+      },
+      "Nothing": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "Aliased": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "value": {
+                "anyOf": [
+                  {
+                    "allOf": [
+                      {
+                        "$ref": "#/components/schemas/Nothing"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ]
+              },
+              "wrapped": {
+                "anyOf": [
+                  {
+                    "allOf": [
+                      {
+                        "const": null
+                      }
+                    ]
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ]
+              },
+              "deep": {
+                "anyOf": [
+                  {
+                    "anyOf": [
+                      {
+                        "allOf": [
+                          {
+                            "$ref": "#/components/schemas/Nothing"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "value",
+              "wrapped",
+              "deep"
+            ]
+          },
+          {
+            "type": "boolean"
+          }
+        ]
+      },
+      "Color": {
+        "type": "string",
+        "enum": [
+          "red"
+        ]
+      }
+    }
+  }
+}

@@ -519,7 +519,12 @@ void main() {
       );
       final source = _source(doc, 'models/choice.dart');
       expect(source, contains('final String label;'));
-      expect(source, isNot(contains('additionalProperties')));
+      // Only the variant that is nothing but a map keeps its entries.
+      expect(
+        'final Map<String, dynamic> additionalProperties;'.allMatches(source),
+        hasLength(1),
+      );
+      expect(source, isNot(contains('Map<String, int>')));
     });
 
     test(
