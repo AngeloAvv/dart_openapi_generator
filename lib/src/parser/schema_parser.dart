@@ -262,10 +262,14 @@ final class SchemaParser {
       return NullSchema(name: name, description: _descriptionOf(raw, name));
     }
 
-    // 7. type: array OR items key present → ArraySchema
+    // 7. type: array OR items key present → ArraySchema. `prefixItems` alone
+    // does not make an untyped schema with object keywords an array.
     if (effectiveType == 'array' ||
         (effectiveType == null &&
-            (raw.containsKey('items') || raw.containsKey('prefixItems')))) {
+            (raw.containsKey('items') ||
+                raw.containsKey('prefixItems') &&
+                    !raw.containsKey('properties') &&
+                    !raw.containsKey('additionalProperties')))) {
       // An array `const` needs no `items`, even where OpenAPI 3.0 requires it.
       return _parseArray(
         raw.containsKey('const') && !raw.containsKey('items')
@@ -1092,8 +1096,7 @@ final class SchemaParser {
     return shapes.length == 1 ? elements.first : null;
   }
 
-  /// Keywords that do not change the Dart type of a schema. `const` (which
-  /// types a schema with no `type`) and `maxItems` (which closes a tuple) do.
+  /// Keywords that never change the Dart type of a schema.
   static const _annotationKeywords = {
     'title',
     'description',
@@ -1102,6 +1105,10 @@ final class SchemaParser {
     'examples',
     'deprecated',
     r'$comment',
+    'readOnly',
+    'writeOnly',
+    'externalDocs',
+    'xml',
     'minimum',
     'maximum',
     'exclusiveMinimum',
@@ -1116,13 +1123,32 @@ final class SchemaParser {
     'maxProperties',
   };
 
-  /// A comparable form of [schema] without its annotations.
+  /// A comparable form of [schema] without what leaves its Dart type alone.
+  ///
+  /// `const` only types a schema with no `type`, and counts there as the type
+  /// of its value; `maxItems` only matters where it closes a tuple.
   String _shapeOf(Object? schema) {
     if (schema is! Map) return jsonEncode(schema);
     final entries = {
       for (final MapEntry(:key, :value) in schema.entries)
-        if (!_annotationKeywords.contains(key)) '$key': value,
+        if (!_annotationKeywords.contains(key) && !'$key'.startsWith('x-'))
+          '$key': value,
     };
+    if (!entries.containsKey('prefixItems')) entries.remove('maxItems');
+    final constType = switch (entries['const']) {
+      bool() => 'boolean',
+      int() => 'integer',
+      num() => 'number',
+      String() => 'string',
+      _ => null,
+    };
+    if (entries.containsKey('type')) {
+      entries.remove('const');
+    } else if (constType != null) {
+      entries
+        ..remove('const')
+        ..['type'] = constType;
+    }
     final keys = entries.keys.toList()..sort();
     return jsonEncode([
       for (final key in keys) [key, entries[key]],

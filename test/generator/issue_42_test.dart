@@ -36,6 +36,16 @@ void main() {
     expect(sources, contains('final List<Object?>? boundedPositions'));
   });
 
+  test('keeps the codec the elements share', () {
+    expect(sources, contains('final List<DateTime>? constDates'));
+  });
+
+  test('does not read an object with prefixItems as an array', () {
+    expect(sources, contains('implicitObject'));
+    expect(sources, isNot(matches(r'List<[^>]*>\?? implicitObject')));
+    expect(sources, contains('final Map<String, String>? implicitMap'));
+  });
+
   test('rejects an array without items in OpenAPI 3.0', () {
     expect(
       generateFixture('issue_42_openapi30.json'),
