@@ -37,3 +37,5 @@ components:
       required: [id]
       properties:
         id: {type: integer}
+    Settings: {type: object}
+    Closed: {type: object, additionalProperties: false}

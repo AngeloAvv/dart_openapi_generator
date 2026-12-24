@@ -453,17 +453,14 @@ final class ModelGenerator {
   /// declare, and their schema: a [SchemaObject], a `bool` or null.
   ({bool kept, Object? values}) _extrasOf(
     String specName,
-    ObjectSchema schema, {
-    required bool isInlineVariant,
-  }) {
+    ObjectSchema schema,
+  ) {
     final isMapValue = _inlineMapValueModels.contains(specName);
     final declared = schema.additionalProperties;
     return (
       kept:
           declared != false &&
-          (isMapValue ||
-              // An inline variant that is nothing but a map keeps its entries.
-              (isInlineVariant ? schema.properties.isEmpty : declared != null)),
+          (isMapValue || schema.properties.isEmpty || declared != null),
       values: isMapValue ? _inlineMapValue(schema) : declared,
     );
   }
@@ -475,7 +472,6 @@ final class ModelGenerator {
     String? extendsClause,
     List<String> implementsClauses = const [],
     bool multipartBody = false,
-    bool isInlineVariant = false,
   }) {
     final className = _registry.dartClassName(specName);
 
@@ -489,7 +485,6 @@ final class ModelGenerator {
     final (kept: hasAdditionalProps, values: extras) = _extrasOf(
       specName,
       schema,
-      isInlineVariant: isInlineVariant,
     );
 
     // Build the additional props entry if needed.
@@ -1444,7 +1439,6 @@ final class ModelGenerator {
         v.schema,
         selfFile,
         extendsClause: className,
-        isInlineVariant: true,
       );
       body.addAll(
         specs.body.map((spec) => _withDescription(spec as Class, v.schema)),
