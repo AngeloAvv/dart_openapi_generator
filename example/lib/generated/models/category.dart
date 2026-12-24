@@ -7,28 +7,38 @@ class _Undefined {
 }
 
 const _Undefined _undefined = _Undefined();
-bool _listEquals<T>(
-  List<T>? a,
-  List<T>? b,
+bool _deepEquals(
+  Object? a,
+  Object? b,
 ) {
-  if (identical(
-    a,
-    b,
-  )) {
+  if (identical(a, b)) return true;
+  if (a is Map && b is Map) {
+    if (a.length != b.length) return false;
+    for (final key in a.keys) {
+      if (!b.containsKey(key) || !_deepEquals(a[key], b[key])) return false;
+    }
     return true;
   }
-  if (a == null || b == null) {
-    return false;
-  }
-  if (a.length != b.length) {
-    return false;
-  }
-  for (var i = 0; i < a.length; i++) {
-    if (a[i] != b[i]) {
-      return false;
+  if (a is List && b is List) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!_deepEquals(a[i], b[i])) return false;
     }
+    return true;
   }
-  return true;
+  return a == b;
+}
+
+int _deepHash(Object? value) {
+  if (value is Map) {
+    var hash = 0;
+    for (final entry in value.entries) {
+      hash += Object.hash(_deepHash(entry.key), _deepHash(entry.value));
+    }
+    return hash;
+  }
+  if (value is List) return Object.hashAll(value.map(_deepHash));
+  return value.hashCode;
 }
 
 final class Category {
@@ -91,14 +101,14 @@ final class Category {
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is Category &&
-          _listEquals(children, other.children) &&
+          _deepEquals(children, other.children) &&
           id == other.id &&
           name == other.name &&
           parentId == other.parentId;
 
   @override
   int get hashCode => Object.hash(
-        Object.hashAll(children ?? []),
+        _deepHash(children),
         id,
         name,
         parentId,
