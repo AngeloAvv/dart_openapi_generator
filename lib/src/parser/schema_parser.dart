@@ -1353,6 +1353,13 @@ final class SchemaParser {
     );
   }
 
+  /// A multi-member parameter needs the merged model, while single-member
+  /// wrappers keep the type of the referenced component.
+  SchemaObject nameParameter(SchemaObject schema, String owner, String name) =>
+      schema is AllOfSchema && schema.name == null && schema.schemas.length > 1
+          ? _registerHoisted(schema, '$owner${toPascalCase(name)}Parameter')
+          : schema;
+
   /// Names the inline items of the inline array response [schema] after
   /// [owner], so that they get a model. A component array is left as it is:
   /// it is shared, and its typedef already declares the item type.

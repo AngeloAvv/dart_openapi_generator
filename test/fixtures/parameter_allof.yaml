@@ -1,0 +1,20 @@
+openapi: 3.0.3
+info: {title: T, version: "1"}
+paths:
+  /search:
+    get:
+      operationId: search
+      tags: [items]
+      parameters:
+        - name: filter
+          in: query
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Item'
+              - $ref: '#/components/schemas/Extra'
+      responses:
+        '204': {description: ok}
+components:
+  schemas:
+    Item: {type: object, properties: {id: {type: string}}}
+    Extra: {type: object, properties: {page: {type: integer}}}
