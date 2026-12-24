@@ -1085,8 +1085,10 @@ final class SchemaParser {
   ///
   /// `items` describes the elements after the positions. There are none with
   /// `items: false`, or when `maxItems` allows no more than the positions;
-  /// without `items` they can be anything.
-  Object? _commonElement(Map<String, dynamic> raw, List<dynamic> tuple) {
+  /// without `items` they can be anything. The result is `items` itself where
+  /// it has the shared shape, so a schema typed by `items` alone does not
+  /// change with what the comparison ignores.
+  Object? _commonElement(Map<dynamic, dynamic> raw, List<dynamic> tuple) {
     final maxItems = raw['maxItems'];
     final closed =
         raw['items'] == false || (maxItems is num && maxItems <= tuple.length);
@@ -1098,7 +1100,11 @@ final class SchemaParser {
       if (!closed) raw['items'],
     ];
     final shapes = {for (final element in elements) _shapeOf(element)};
-    return shapes.length == 1 ? elements.first : null;
+    if (shapes.length != 1) return null;
+    final items = raw['items'];
+    return items is Map && shapes.contains(_shapeOf(items))
+        ? items
+        : elements.first;
   }
 
   /// Keywords that make an untyped schema an object.
@@ -1150,7 +1156,7 @@ final class SchemaParser {
   /// their Dart type alone.
   ///
   /// `const` only types a schema with no `type`, and counts there as the type
-  /// of its value; `maxItems` only matters where it closes a tuple.
+  /// of its value. A tuple counts as the list of its common element.
   String _shapeOf(Object? schema) {
     if (schema is! Map) return jsonEncode(schema);
     final entries = {
@@ -1158,12 +1164,18 @@ final class SchemaParser {
         if (!_annotationKeywords.contains(key) && !'$key'.startsWith('x-'))
           '$key': value,
     };
-    if (!entries.containsKey('prefixItems')) entries.remove('maxItems');
+    final tuple = _tupleOf(schema);
+    if (tuple != null) {
+      entries
+        ..remove('prefixItems')
+        ..['items'] = _commonElement(schema, tuple) ?? const <String, Object>{};
+    }
+    entries.remove('maxItems');
     if (!_typedFormats.contains(entries['format'])) entries.remove('format');
     for (final key in ['items', 'additionalProperties']) {
       if (entries[key] is Map) entries[key] = _shapeOf(entries[key]);
     }
-    for (final key in ['prefixItems', 'oneOf', 'anyOf', 'allOf']) {
+    for (final key in ['oneOf', 'anyOf', 'allOf']) {
       if (entries[key] case final List<dynamic> schemas) {
         entries[key] = schemas.map(_shapeOf).toList();
       }

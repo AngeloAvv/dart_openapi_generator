@@ -41,6 +41,7 @@ void main() {
     expect(sources, contains('final List<DateTime>? unreachablePosition'));
     expect(sources, contains('final List<List<DateTime>>? nestedDates'));
     expect(sources, contains('final List<String>? plainFormat'));
+    expect(sources, contains('final List<List<DateTime>>? nestedBounded'));
   });
 
   test('does not read an object with prefixItems as an array', () {
