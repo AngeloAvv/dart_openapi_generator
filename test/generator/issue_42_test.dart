@@ -44,8 +44,13 @@ void main() {
     expect(sources, contains('final List<List<DateTime>>? nestedBounded'));
   });
 
-  test('does not read an object with prefixItems as an array', () {
-    for (final name in ['implicitObject', 'patternObject', 'requiredObject']) {
+  test('does not read an untyped schema with only prefixItems as an array', () {
+    for (final name in [
+      'implicitObject',
+      'patternObject',
+      'requiredObject',
+      'implicitTuple',
+    ]) {
       expect(sources, contains(name));
       expect(sources, isNot(matches('List<[^>]*>\\?? $name')));
     }

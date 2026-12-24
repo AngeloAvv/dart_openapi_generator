@@ -15,8 +15,7 @@ import 'source_map.dart';
 ///   4. `oneOf` key → [OneOfSchema] (with optional discriminator validation)
 ///   5. `enum` key → [EnumSchema]
 ///   6. `type == 'null'` → [NullSchema] (3.1+ only)
-///   7. `type == 'array'` or `items` key (or `prefixItems` without a `type`) →
-///      [ArraySchema]
+///   7. `type == 'array'` or `items` key → [ArraySchema]
 ///   8. `type == 'object'` or `properties` key or type absent (not enum) → [ObjectSchema]
 ///   9. Primitive types (`string`, `integer`, `number`, `boolean`) → [PrimitiveSchema]
 ///
@@ -263,12 +262,9 @@ final class SchemaParser {
     }
 
     // 7. type: array OR items key present → ArraySchema. `prefixItems` alone
-    // does not make an untyped schema with object keywords an array.
+    // does not make an untyped schema an array: it allows other values.
     if (effectiveType == 'array' ||
-        (effectiveType == null &&
-            (raw.containsKey('items') ||
-                raw.containsKey('prefixItems') &&
-                    !_objectKeywords.any(raw.containsKey)))) {
+        (effectiveType == null && raw.containsKey('items'))) {
       // An array `const` needs no `items`, even where OpenAPI 3.0 requires it.
       return _parseArray(
         raw.containsKey('const') && !raw.containsKey('items')
@@ -1107,14 +1103,6 @@ final class SchemaParser {
         : elements.first;
   }
 
-  /// Keywords that make an untyped schema an object.
-  static const _objectKeywords = [
-    'properties',
-    'additionalProperties',
-    'patternProperties',
-    'required',
-  ];
-
   /// The `format` values that pick the Dart type of a schema.
   static const _typedFormats = {
     'date-time',
@@ -1164,7 +1152,13 @@ final class SchemaParser {
         if (!_annotationKeywords.contains(key) && !'$key'.startsWith('x-'))
           '$key': value,
     };
-    final tuple = _tupleOf(schema);
+    // Only what is parsed as an array is compared as a tuple.
+    final isArray = switch (entries['type']) {
+      null => entries.containsKey('items'),
+      final List<dynamic> types => types.contains('array'),
+      final type => type == 'array',
+    };
+    final tuple = isArray ? _tupleOf(schema) : null;
     if (tuple != null) {
       entries
         ..remove('prefixItems')
