@@ -1290,7 +1290,12 @@ final class ServiceGenerator {
 
   /// The expression turning the local [value], holding any of [branches], into
   /// its wire value, chosen by its runtime type; null when it already is one.
-  String? _unionWire(String value, Iterable<SchemaObject> branches) {
+  String? _unionWire(
+    String value,
+    Iterable<SchemaObject> branches, [
+    int depth = 0,
+  ]) {
+    final items = <SchemaObject>[];
     final arms = <String, String>{};
     var hasClass = false;
     for (final branch in branches) {
@@ -1301,10 +1306,14 @@ final class ServiceGenerator {
       } else if (_paramIsDateTime(branch)) {
         arms.putIfAbsent('DateTime', () => _dateTimeToWire(value));
       } else if (branch is ArraySchema) {
-        // A list nested in the list the union holds.
-        if (_wireConvert(branch, value, false, 1) case final convert?) {
-          arms.putIfAbsent('List', () => convert);
-        }
+        items.addAll(_flatten(aliasTarget(branch.items)));
+      }
+    }
+    // The items of every list branch are told apart at run time too.
+    if (items.isNotEmpty) {
+      final item = 'e$depth';
+      if (_unionWire(item, items, depth + 1) case final wire?) {
+        arms['List'] = '[for (final $item in $value) $wire]';
       }
     }
     if (arms.isEmpty && !hasClass) return null;
@@ -1800,10 +1809,19 @@ final class ServiceGenerator {
         Code(_jsonText(p.schema, names[p]!, !p.isAlwaysSent && !isArray, 1)),
       );
     }
-    final value =
+    var value =
         _effectiveSchema(p.schema) is ArraySchema
             ? _arrayItemsExpr(dart, p.schema)
             : _qpValueExpr(p, names);
+    // JSON writes a list given to a union as it is, items converted.
+    if (_classlessUnion(p.schema) case final union?) {
+      final branches = _branches(
+        union,
+      ).where((v) => v is! ObjectSchema && v is! AllOfSchema);
+      if (_unionWire(names[p]!, branches) case final wire?) {
+        value = CodeExpression(Code('($wire)'));
+      }
+    }
     return refer('jsonEncode').call([value]);
   }
 

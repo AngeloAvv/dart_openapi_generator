@@ -65,6 +65,13 @@ Future<void> main(List<String> args, SendPort port) async {
   await api.search(q: {'a': 'b c'});
   await api.search(q: 'x=1');
 
+  await api.getNested(
+    mix: [
+      [1],
+    ],
+    json: [day],
+  );
+
   bool rejects(Map<String, dynamic> json) {
     try {
       Strict.fromJson(json);

@@ -31,6 +31,7 @@ void main() {
           '&grid%5B0%5D=2026-01-02T00%3A00%3A00.000Z&json=%5B1%5D',
       '/search?a=b+c',
       '/search?x=1',
+      '/nested?mix%5B0%5D=1&json=%5B%222026-01-02T00%3A00%3A00.000Z%22%5D',
     ]);
     expect(found['bodies'], ['["a",1]']);
   });
