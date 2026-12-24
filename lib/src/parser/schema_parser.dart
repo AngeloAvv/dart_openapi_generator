@@ -1037,6 +1037,14 @@ final class SchemaParser {
         sourceSpan: _sourceMap.spanAt('$pointer/items'),
       );
     }
+    // From 3.1 `items` can be omitted or a boolean, but nothing else.
+    if (raw.containsKey('items') && itemsRaw is! Map && itemsRaw is! bool) {
+      throw OpenApiParseException(
+        'Array "items" must be a schema.',
+        jsonPointer: '$pointer/items',
+        sourceSpan: _sourceMap.spanAt('$pointer/items'),
+      );
+    }
     // `prefixItems` (3.1+) describes a tuple. Dart has no type for it, so it
     // is a list of the type every element shares, or of `Object?`.
     final tuple = _tupleOf(raw);
@@ -1096,12 +1104,25 @@ final class SchemaParser {
       if (!closed) raw['items'],
     ];
     final shapes = {for (final element in elements) _shapeOf(element)};
-    if (shapes.length != 1) return null;
+    // `prefixItems` alone also allows non-arrays, yet on its own such a schema
+    // is read as an object, which would fail to decode an array element.
+    if (shapes.length != 1 || elements.any(_isUntypedTuple)) return null;
     final items = raw['items'];
     return items is Map && shapes.contains(_shapeOf(items))
         ? items
         : elements.first;
   }
+
+  static bool _isUntypedTuple(Object? schema) =>
+      schema is Map &&
+      schema.containsKey('prefixItems') &&
+      !const [
+        'type',
+        'items',
+        r'$ref',
+        'properties',
+        'additionalProperties',
+      ].any(schema.containsKey);
 
   /// The `format` values that pick the Dart type of a schema.
   static const _typedFormats = {

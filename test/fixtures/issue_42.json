@@ -85,6 +85,7 @@
           "requiredObject": {"required": ["a"], "prefixItems": [{"type": "string"}]},
           "nestedBounded": {"type": "array", "prefixItems": [{"type": "array", "maxItems": 1, "prefixItems": [{"type": "string", "format": "date-time"}, {"type": "integer"}], "items": {"type": "string", "format": "date-time"}}], "items": {"type": "array", "items": {"type": "string", "format": "date-time"}}},
           "implicitTuple": {"prefixItems": [{"type": "string"}]},
+          "untypedPosition": {"type": "array", "prefixItems": [{"prefixItems": [{"type": "string"}]}], "items": false},
           "mixedTrailing": {
             "type": "array",
             "prefixItems": [

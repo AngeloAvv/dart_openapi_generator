@@ -34,6 +34,7 @@ void main() {
     expect(sources, contains('final List<Object?>? mixedTrailing'));
     expect(sources, contains('final List<Object?>? constOpen'));
     expect(sources, contains('final List<Object?>? boundedPositions'));
+    expect(sources, contains('final List<Object?>? untypedPosition'));
   });
 
   test('keeps the codec the elements share', () {
@@ -55,6 +56,19 @@ void main() {
       expect(sources, isNot(matches('List<[^>]*>\\?? $name')));
     }
     expect(sources, contains('final Map<String, String>? implicitMap'));
+  });
+
+  test('rejects items that are not a schema', () {
+    expect(
+      generateFixture('issue_42_bad_items.json'),
+      throwsA(
+        isA<OpenApiParseException>().having(
+          (e) => e.toString(),
+          'message',
+          contains('must be a schema'),
+        ),
+      ),
+    );
   });
 
   test('rejects an array without items in OpenAPI 3.0', () {
