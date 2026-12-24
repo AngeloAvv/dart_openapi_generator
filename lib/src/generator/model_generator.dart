@@ -131,8 +131,6 @@ final class ModelGenerator {
       _needsIntFromJson = false;
       _needsDecimalToJson = false;
       var needsUndefined = false;
-      var needsListEquals = false;
-      var needsMapEquals = false;
       var needsDeepEquals = false;
 
       for (final specName in _layout.membersOf(file)) {
@@ -150,8 +148,6 @@ final class ModelGenerator {
         body.addAll(specs.body);
         imports.addAll(specs.imports);
         needsUndefined = needsUndefined || specs.needsUndefined;
-        needsListEquals = needsListEquals || specs.needsListEquals;
-        needsMapEquals = needsMapEquals || specs.needsMapEquals;
         needsDeepEquals = needsDeepEquals || specs.needsDeepEquals;
       }
       if (body.isEmpty) continue;
@@ -179,8 +175,6 @@ final class ModelGenerator {
             lib.body.add(_undefinedSentinelClass);
             lib.body.add(_undefinedSentinelField);
           }
-          if (needsListEquals) lib.body.add(_listEqualsMethod());
-          if (needsMapEquals) lib.body.add(_mapEqualsMethod());
           if (needsDeepEquals) {
             lib.body.add(_deepEqualsMethod());
             lib.body.add(_deepHashMethod());
@@ -303,8 +297,6 @@ final class ModelGenerator {
       body: body,
       imports: specs.imports,
       needsUndefined: specs.needsUndefined,
-      needsListEquals: specs.needsListEquals,
-      needsMapEquals: specs.needsMapEquals,
       needsDeepEquals: specs.needsDeepEquals,
     );
   }
@@ -551,8 +543,7 @@ final class ModelGenerator {
         if (allProps.any((p) => p.isFile)) kDioImport,
       },
       needsUndefined: needsUndefined,
-      needsListEquals: allProps.any((p) => p.isListType),
-      needsMapEquals: allProps.any((p) => p.isMapType),
+      needsDeepEquals: allProps.any((p) => p.isListType || p.isMapType),
     );
   }
 
@@ -966,10 +957,8 @@ final class ModelGenerator {
                 final p = iv.$2;
                 final isLast = iv.$1 == props.length - 1;
                 final suffix = isLast ? '' : ' &&';
-                if (p.isListType) {
-                  return '    _listEquals(${p.fieldName}, other.${p.fieldName})$suffix';
-                } else if (p.isMapType) {
-                  return '    _mapEquals(${p.fieldName}, other.${p.fieldName})$suffix';
+                if (p.isListType || p.isMapType) {
+                  return '    _deepEquals(${p.fieldName}, other.${p.fieldName})$suffix';
                 } else {
                   return '    ${p.fieldName} == other.${p.fieldName}$suffix';
                 }
@@ -1002,29 +991,15 @@ final class ModelGenerator {
       } else if (props.length == 1) {
         final p = props.first;
         if (p.isListType || p.isMapType) {
-          final expr =
-              p.isListType
-                  ? (p.isNullable ? '${p.fieldName} ?? []' : p.fieldName)
-                  : (p.isNullable
-                      ? '(${p.fieldName} ?? {}).entries.map((e) => Object.hash(e.key, e.value))'
-                      : '${p.fieldName}.entries.map((e) => Object.hash(e.key, e.value))');
-          final hash = p.isMapType ? 'hashAllUnordered' : 'hashAll';
-          m.body = Code('Object.$hash($expr)');
+          m.body = Code('_deepHash(${p.fieldName})');
         } else {
           m.body = Code('${p.fieldName}.hashCode');
         }
       } else {
         final hashLines = <String>[];
         for (final p in props) {
-          if (p.isListType) {
-            final v = p.isNullable ? '${p.fieldName} ?? []' : p.fieldName;
-            hashLines.add('  Object.hashAll($v),');
-          } else if (p.isMapType) {
-            final v =
-                p.isNullable
-                    ? '(${p.fieldName} ?? {}).entries.map((e) => Object.hash(e.key, e.value))'
-                    : '${p.fieldName}.entries.map((e) => Object.hash(e.key, e.value))';
-            hashLines.add('  Object.hashAllUnordered($v),');
+          if (p.isListType || p.isMapType) {
+            hashLines.add('  _deepHash(${p.fieldName}),');
           } else {
             hashLines.add('  ${p.fieldName},');
           }
@@ -1318,8 +1293,6 @@ final class ModelGenerator {
     final imports = <String>{};
     final body = <Spec>[];
     var needsUndefined = false;
-    var needsListEquals = false;
-    var needsMapEquals = false;
     var needsDeepEquals = false;
 
     // Branches were classified once, for the whole document, by [OneOfPlan]:
@@ -1451,14 +1424,13 @@ final class ModelGenerator {
       );
       imports.addAll(specs.imports);
       needsUndefined = needsUndefined || specs.needsUndefined;
-      needsListEquals = needsListEquals || specs.needsListEquals;
-      needsMapEquals = needsMapEquals || specs.needsMapEquals;
+      needsDeepEquals = needsDeepEquals || specs.needsDeepEquals;
     }
 
     // Value-holding variants for branches that cannot implement the wrapper.
     for (final v in valueVariants) {
       final valueProp = _resolveValueProp(specName, v.schema);
-      if (valueProp.isListType) needsListEquals = true;
+      if (valueProp.isListType || valueProp.isMapType) needsDeepEquals = true;
       _addImportForSchema(selfFile, v.schema, imports);
       body.add(
         _withDescription(
@@ -1489,8 +1461,6 @@ final class ModelGenerator {
       body: body,
       imports: imports,
       needsUndefined: needsUndefined,
-      needsListEquals: needsListEquals,
-      needsMapEquals: needsMapEquals,
       needsDeepEquals: needsDeepEquals,
     );
   }
@@ -1676,8 +1646,8 @@ final class ModelGenerator {
           );
           m.lambda = true;
           final cmp =
-              valueProp.isListType
-                  ? '_listEquals(value, other.value)'
+              valueProp.isListType || valueProp.isMapType
+                  ? '_deepEquals(value, other.value)'
                   : 'value == other.value';
           m.body = Code(
             'identical(this, other) || other is $className && $cmp',
@@ -1692,7 +1662,9 @@ final class ModelGenerator {
           m.returns = refer('int');
           m.lambda = true;
           m.body = Code(
-            valueProp.isListType ? 'Object.hashAll(value)' : 'value.hashCode',
+            valueProp.isListType || valueProp.isMapType
+                ? '_deepHash(value)'
+                : 'value.hashCode',
           );
         }),
       );
@@ -2770,16 +2742,12 @@ final class _SchemaSpecs {
   final List<Spec> body;
   final Set<String> imports;
   final bool needsUndefined;
-  final bool needsListEquals;
-  final bool needsMapEquals;
   final bool needsDeepEquals;
 
   const _SchemaSpecs({
     this.body = const [],
     this.imports = const {},
     this.needsUndefined = false,
-    this.needsListEquals = false,
-    this.needsMapEquals = false,
     this.needsDeepEquals = false,
   });
 }
@@ -2834,48 +2802,6 @@ final _undefinedSentinelField = Field((f) {
   f.name = '_undefined';
   f.type = refer('_Undefined');
   f.assignment = refer('_Undefined').call([]).code;
-});
-
-/// `_listEquals<T>` helper — compares two nullable lists element-by-element.
-Method _listEqualsMethod() => Method((m) {
-  m.name = '_listEquals';
-  m.returns = refer('bool');
-  m.types.add(refer('T'));
-  m.requiredParameters.addAll([
-    Parameter((p) {
-      p.name = 'a';
-      p.type = refer('List<T>?');
-    }),
-    Parameter((p) {
-      p.name = 'b';
-      p.type = refer('List<T>?');
-    }),
-  ]);
-  m.body = Block.of([
-    ifStatement(
-      refer('identical').call([refer('a'), refer('b')]),
-      then: Block.of([literalTrue.returned.statement]),
-    ),
-    ifStatement(
-      refer('a').equalTo(literalNull).or(refer('b').equalTo(literalNull)),
-      then: Block.of([literalFalse.returned.statement]),
-    ),
-    ifStatement(
-      refer('a').property('length').notEqualTo(refer('b').property('length')),
-      then: Block.of([literalFalse.returned.statement]),
-    ),
-    forIndexStatement(
-      'i',
-      refer('a').property('length'),
-      body: Block.of([
-        ifStatement(
-          refer('a').index(refer('i')).notEqualTo(refer('b').index(refer('i'))),
-          then: Block.of([literalFalse.returned.statement]),
-        ),
-      ]),
-    ),
-    literalTrue.returned.statement,
-  ]);
 });
 
 /// `_deepEquals` helper: structural equality of decoded JSON, which nests
@@ -2933,56 +2859,6 @@ if (value is Map) {
 }
 if (value is List) return Object.hashAll(value.map(_deepHash));
 return value.hashCode;''');
-});
-
-/// `_mapEquals<K, V>` helper — compares two nullable maps key-by-key.
-Method _mapEqualsMethod() => Method((m) {
-  m.name = '_mapEquals';
-  m.returns = refer('bool');
-  m.types.addAll([refer('K'), refer('V')]);
-  m.requiredParameters.addAll([
-    Parameter((p) {
-      p.name = 'a';
-      p.type = refer('Map<K, V>?');
-    }),
-    Parameter((p) {
-      p.name = 'b';
-      p.type = refer('Map<K, V>?');
-    }),
-  ]);
-  m.body = Block.of([
-    ifStatement(
-      refer('identical').call([refer('a'), refer('b')]),
-      then: Block.of([literalTrue.returned.statement]),
-    ),
-    ifStatement(
-      refer('a').equalTo(literalNull).or(refer('b').equalTo(literalNull)),
-      then: Block.of([literalFalse.returned.statement]),
-    ),
-    ifStatement(
-      refer('a').property('length').notEqualTo(refer('b').property('length')),
-      then: Block.of([literalFalse.returned.statement]),
-    ),
-    forEachStatement(
-      'key',
-      refer('a').property('keys'),
-      body: Block.of([
-        ifStatement(
-          refer('b')
-              .property('containsKey')
-              .call([refer('key')])
-              .negate()
-              .or(
-                refer('a')
-                    .index(refer('key'))
-                    .notEqualTo(refer('b').index(refer('key'))),
-              ),
-          then: Block.of([literalFalse.returned.statement]),
-        ),
-      ]),
-    ),
-    literalTrue.returned.statement,
-  ]);
 });
 
 // ---------------------------------------------------------------------------
