@@ -496,6 +496,33 @@
           }
         }
       }
+    },
+    "/dates": {
+      "post": {
+        "operationId": "postDates",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": [
+                    "string",
+                    "integer"
+                  ],
+                  "format": "date-time"
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "ok"
+          }
+        }
+      }
     }
   },
   "components": {

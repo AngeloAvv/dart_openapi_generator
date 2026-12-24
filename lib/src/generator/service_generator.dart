@@ -2689,7 +2689,9 @@ final class ServiceGenerator {
   /// Whether a JSON array body holds `DateTime`s, directly or nested.
   bool _hasWireItems(SchemaObject schema) =>
       schema is ArraySchema &&
-      (schema.items is PrimitiveSchema
+      (_classlessUnion(schema.items) != null
+          ? _wireConvert(schema.items, 'e', false, 1) != null
+          : schema.items is PrimitiveSchema
           ? _paramBaseType(schema.items) == 'DateTime' ||
               _isStrongSchema(schema.items)
           : _hasWireItems(schema.items));
@@ -2722,6 +2724,8 @@ final class ServiceGenerator {
     final inner =
         items is ArraySchema
             ? _wireArrayExpr(items, item, nullableItem, depth + 1)
+            : _classlessUnion(items) != null
+            ? _wireConvert(items, item, nullableItem, depth + 1) ?? item
             : _scalarWire(items, item, nullable: nullableItem);
     return '$value${dot}map(($item) => $inner).toList()';
   }

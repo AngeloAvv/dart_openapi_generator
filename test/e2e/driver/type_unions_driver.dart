@@ -74,6 +74,8 @@ Future<void> main(List<String> args, SendPort port) async {
 
   await api.getItems([day, 1], ids: [day, 1], raw: [day], json: [day, 1]);
 
+  await api.postDates([day, 1]);
+
   bool rejects(Map<String, dynamic> json) {
     try {
       Strict.fromJson(json);
