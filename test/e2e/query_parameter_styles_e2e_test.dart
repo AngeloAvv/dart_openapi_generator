@@ -65,9 +65,9 @@ void main() {
     expect(queries[11], 'page=1&simpleIds=1&simpleIds=2');
   });
 
-  test('nullable items are typed and kept', () {
-    expect(queries[12], startsWith('page=1&maybeIds=1'));
-    expect(queries[13], startsWith('page=1&maybeKinds=a,'));
+  test('null numbers and enums are omitted', () {
+    expect(queries[12], 'page=1&maybeIds=1&maybeIds=3');
+    expect(queries[13], 'page=1&maybeKinds=a');
   });
 
   test('a union of primitives is sent as its value', () {

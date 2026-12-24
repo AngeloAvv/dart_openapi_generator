@@ -1,0 +1,25 @@
+openapi: 3.2.0
+info: {title: T, version: "1"}
+paths:
+  /search:
+    get:
+      operationId: search
+      tags: [search]
+      parameters:
+        - name: q
+          in: querystring
+          content:
+            application/x-www-form-urlencoded:
+              schema: {type: array, items: {type: string}}
+      responses: {'204': {description: ok}}
+  /union:
+    get:
+      operationId: unionSearch
+      tags: [search]
+      parameters:
+        - name: pairs
+          in: querystring
+          content:
+            application/x-www-form-urlencoded:
+              schema: {oneOf: [{type: string}, {type: array, items: {type: string}}]}
+      responses: {'204': {description: ok}}
