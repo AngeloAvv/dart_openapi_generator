@@ -339,7 +339,7 @@ void main() {
   });
 
   group('ModelGenerator — deep equality', () {
-    test('List field uses _listEquals in == operator', () {
+    test('List field uses _deepEquals in == operator', () {
       final doc = _makeDoc(
         schemas: {
           'Tags': const ObjectSchema(
@@ -358,11 +358,11 @@ void main() {
         },
       );
       final src = _source(doc, 'models/tags.dart');
-      expect(src, contains('_listEquals'));
-      expect(src, contains('bool _listEquals<T>'));
+      expect(src, contains('_deepEquals'));
+      expect(src, contains('int _deepHash'));
     });
 
-    test('Map field uses _mapEquals in == operator', () {
+    test('Map field uses _deepEquals in == operator', () {
       final doc = _makeDoc(
         schemas: {
           'Config': const ObjectSchema(
@@ -374,8 +374,8 @@ void main() {
         },
       );
       final src = _source(doc, 'models/config.dart');
-      expect(src, contains('_mapEquals'));
-      expect(src, contains('bool _mapEquals<K, V>'));
+      expect(src, contains('_deepEquals'));
+      expect(src, contains('int _deepHash'));
     });
   });
 

@@ -7,28 +7,38 @@ class _Undefined {
 }
 
 const _Undefined _undefined = _Undefined();
-bool _mapEquals<K, V>(
-  Map<K, V>? a,
-  Map<K, V>? b,
+bool _deepEquals(
+  Object? a,
+  Object? b,
 ) {
-  if (identical(
-    a,
-    b,
-  )) {
+  if (identical(a, b)) return true;
+  if (a is Map && b is Map) {
+    if (a.length != b.length) return false;
+    for (final key in a.keys) {
+      if (!b.containsKey(key) || !_deepEquals(a[key], b[key])) return false;
+    }
     return true;
   }
-  if (a == null || b == null) {
-    return false;
-  }
-  if (a.length != b.length) {
-    return false;
-  }
-  for (final key in a.keys) {
-    if (!b.containsKey(key) || a[key] != b[key]) {
-      return false;
+  if (a is List && b is List) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!_deepEquals(a[i], b[i])) return false;
     }
+    return true;
   }
-  return true;
+  return a == b;
+}
+
+int _deepHash(Object? value) {
+  if (value is Map) {
+    var hash = 0;
+    for (final entry in value.entries) {
+      hash += Object.hash(_deepHash(entry.key), _deepHash(entry.value));
+    }
+    return hash;
+  }
+  if (value is List) return Object.hashAll(value.map(_deepHash));
+  return value.hashCode;
 }
 
 final class Metadata {
@@ -81,14 +91,13 @@ final class Metadata {
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is Metadata &&
-          _mapEquals(additionalProperties, other.additionalProperties) &&
+          _deepEquals(additionalProperties, other.additionalProperties) &&
           createdBy == other.createdBy &&
           version == other.version;
 
   @override
   int get hashCode => Object.hash(
-        Object.hashAllUnordered(additionalProperties.entries
-            .map((e) => Object.hash(e.key, e.value))),
+        _deepHash(additionalProperties),
         createdBy,
         version,
       );
