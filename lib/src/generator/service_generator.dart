@@ -889,7 +889,12 @@ final class ServiceGenerator {
             ? (value: null, spread: sent)
             : (value: sent, spread: null);
       case ParameterValueKind.array:
-        final items = _arrayItemsExpr(dart, p.schema);
+        final array = _effectiveSchema(p.schema);
+        final converted = _arrayItemsExpr(dart, p.schema);
+        final items =
+            array is ArraySchema && _isNullableItem(array.items)
+                ? converted.property('nonNulls').property('toList').call([])
+                : converted;
         // Always an explicit format: a bare list follows the `listFormat` of
         // the Dio the client was given.
         final format = switch (serialization.style) {
@@ -1839,7 +1844,12 @@ final class ServiceGenerator {
     if (mediaType == null || _isJsonParam(p)) return p;
     if (p.location == 'querystring' &&
         classifyMediaType(mediaType) == MediaTypeKind.formUrlEncoded) {
-      return p;
+      // A root array has no field names for form encoding.
+      final schema = aliasTarget(p.schema);
+      if (schema is! ArraySchema &&
+          !(schema is OneOfSchema && unionShapes(schema).list)) {
+        return p;
+      }
     }
     if (classifyMediaType(mediaType) == MediaTypeKind.text &&
         (_effectiveSchema(p.schema) is PrimitiveSchema ||
