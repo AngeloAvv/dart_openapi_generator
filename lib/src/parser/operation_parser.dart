@@ -206,6 +206,7 @@ final class OperationParser {
       final pathLevelParams = _parseParameters(
         pathItem['parameters'] as List? ?? [],
         sources['parameters'] ?? '',
+        operationBaseName(null, '', pathKey.toString()),
       );
 
       final pathServers = parseServers(pathItem['servers']);
@@ -342,7 +343,11 @@ final class OperationParser {
     final opServers = parseServers(op['servers']);
 
     // Operation-level params override path-level params with same name+location
-    final opParams = _parseParameters(op['parameters'] as List? ?? [], pointer);
+    final opParams = _parseParameters(
+      op['parameters'] as List? ?? [],
+      pointer,
+      baseName,
+    );
     final mergedParams = _mergeParameters(pathLevelParams, opParams);
 
     // Request body
@@ -400,6 +405,7 @@ final class OperationParser {
   List<ParameterObject> _parseParameters(
     List<dynamic> rawList,
     String pointer,
+    String owner,
   ) {
     final params = <ParameterObject>[];
     for (var i = 0; i < rawList.length; i++) {
@@ -472,7 +478,7 @@ final class OperationParser {
           location: location,
           description: description ?? _refSiblingDescription(usedSchema),
           required: required,
-          schema: schema,
+          schema: _schemaParser.nameParameter(schema, owner, name),
           style: style,
           explode: explode,
           contentMediaType: contentMediaType,
