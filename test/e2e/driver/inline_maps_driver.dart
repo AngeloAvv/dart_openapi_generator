@@ -32,6 +32,8 @@ void main(List<String> args, SendPort port) {
   final Map<String, Map<String, Item>> groups = config.groups!;
   final List<Map<String, Item>> history = config.history!;
   port.send([
+    Settings.fromJson({"theme": "dark"}).toJson(),
+    Closed.fromJson({"theme": "dark"}).toJson(),
     labels['region'],
     limits['max'],
     dates.single['batch']!['start']!.year,

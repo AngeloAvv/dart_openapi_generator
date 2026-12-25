@@ -495,7 +495,7 @@ void main() {
   });
 
   group('ModelGenerator — additionalProperties', () {
-    test('standalone inline union variants keep declared-only codecs', () {
+    test('inline union variants retain typed and free-form entries', () {
       final doc = _makeDoc(
         schemas: {
           'Choice': const OneOfSchema(
@@ -519,12 +519,11 @@ void main() {
       );
       final source = _source(doc, 'models/choice.dart');
       expect(source, contains('final String label;'));
-      // Only the variant that is nothing but a map keeps its entries.
       expect(
         'final Map<String, dynamic> additionalProperties;'.allMatches(source),
         hasLength(1),
       );
-      expect(source, isNot(contains('Map<String, int>')));
+      expect(source, contains('final Map<String, int> additionalProperties;'));
     });
 
     test(
