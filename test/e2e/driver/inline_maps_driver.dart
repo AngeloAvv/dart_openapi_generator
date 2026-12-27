@@ -34,6 +34,8 @@ void main(List<String> args, SendPort port) {
   port.send([
     Settings.fromJson({"theme": "dark"}).toJson(),
     Closed.fromJson({"theme": "dark"}).toJson(),
+    OpenMerge.fromJson({"theme": "dark"}).toJson(),
+    ClosedMerge.fromJson({"theme": "dark"}).toJson(),
     labels['region'],
     limits['max'],
     dates.single['batch']!['start']!.year,

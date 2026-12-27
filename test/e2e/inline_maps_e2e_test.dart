@@ -13,6 +13,8 @@ void main() {
         [
           {'theme': 'dark'},
           <String, dynamic>{},
+          {'theme': 'dark'},
+          <String, dynamic>{},
           'eu',
           10,
           2026,
