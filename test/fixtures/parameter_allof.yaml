@@ -12,7 +12,9 @@ paths:
             allOf:
               - $ref: '#/components/schemas/Item'
               - $ref: '#/components/schemas/Extra'
-            properties: {limit: {type: integer}}
+            properties:
+              limit: {type: integer}
+              mode: {type: string, enum: [fast, slow]}
         - name: detail
           in: query
           style: deepObject
@@ -39,6 +41,38 @@ paths:
               - {type: array, items: {type: integer}, minItems: 1}
       responses:
         '204': {description: ok}
+  /check:
+    get:
+      operationId: check
+      tags: [items]
+      parameters:
+        - {name: page, in: query, required: true, schema: {type: integer}}
+        - name: filter
+          in: query
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Item'
+              - $ref: '#/components/schemas/Extra'
+        - {name: detail, in: query, style: deepObject, explode: true, schema: {$ref: '#/components/schemas/Paging'}}
+        - {name: 'detail[page]', in: query, schema: {type: integer}}
+        - {name: ids, in: query, schema: {type: array, items: {type: integer}}}
+      responses:
+        '204': {description: ok}
+    post:
+      operationId: reserved
+      tags: [items]
+      parameters:
+        - name: filter
+          in: query
+          allowReserved: true
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Item'
+              - type: object
+                properties:
+                  'detail[page]': {type: integer}
+      responses:
+        '204': {description: ok}
   /nested:
     get:
       operationId: nested
@@ -53,6 +87,7 @@ paths:
       operationId: reversed
       tags: [items]
       parameters:
+        - {name: 'paging[page]', in: query, schema: {type: integer}}
         - {name: filter, in: query, schema: {$ref: '#/components/schemas/Nested'}}
         - {name: paging, in: query, required: true, allowReserved: true, schema: {type: integer}}
       responses:

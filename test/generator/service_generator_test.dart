@@ -1,6 +1,5 @@
 import 'package:dart_openapi_generator/src/generator/service_generator.dart';
 import 'package:dart_openapi_generator/src/layout/model_layout.dart';
-import 'package:dart_openapi_generator/src/model/openapi_parse_exception.dart';
 import 'package:dart_openapi_generator/src/model/schema_object.dart';
 import 'package:dart_openapi_generator/src/model/spec_document.dart';
 import 'package:dart_openapi_generator/src/name_registry/name_registry.dart';
@@ -142,30 +141,15 @@ void main() {
       _makeGen(doc).generate(doc);
     }
 
-    test('rejects a later member overwriting a standalone query key', () {
-      expect(
-        () => generate(),
-        throwsA(
-          isA<OpenApiParseException>().having(
-            (e) => e.message,
-            'message',
-            allOf(contains('page'), contains('filter')),
-          ),
-        ),
-      );
+    test('optional filters can omit a required standalone key', () {
+      generate();
+      generate(reserved: true);
+      generate(reserved: true, explode: false);
     });
 
     test('allows overlapping optional filters at generation time', () {
       generate(twoObjects: true);
       generate(twoObjects: true, reserved: true);
-    });
-
-    test('rejects a reserved query field duplicating an ordinary key', () {
-      expect(
-        () => generate(reserved: true),
-        throwsA(isA<OpenApiParseException>()),
-      );
-      generate(reserved: true, explode: false);
     });
 
     test('allows fields that do not spread into the query map', () {

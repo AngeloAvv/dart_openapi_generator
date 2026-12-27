@@ -2,9 +2,7 @@ import 'package:code_builder/code_builder.dart';
 
 import '../date_time_converter.dart';
 import '../layout/model_layout.dart';
-import '../model/all_of_flattening.dart';
 import '../model/media_type.dart';
-import '../model/openapi_parse_exception.dart';
 import '../model/schema_object.dart';
 import '../model/spec_document.dart';
 import '../name_registry/name_converter.dart';
@@ -685,7 +683,7 @@ final class ServiceGenerator {
     return Block.of([
       ..._buildWarningComments(op),
       ..._buildHeaderStatements(headerParams, names),
-      ..._queryStatements(op, queryParams, names),
+      ..._queryStatements(queryParams, names),
       for (final statement in body.statements) Code(statement),
       ..._buildDioCallStatements(
         op,
@@ -773,60 +771,23 @@ final class ServiceGenerator {
   }
 
   List<Code> _queryStatements(
-    OperationItem op,
     List<ParameterObject> params,
     _ParameterNames names,
   ) {
     final ordinary = params.where((p) => !_isReserved(p)).toList();
-    bool object(ParameterObject p) =>
-        p.contentMediaType == null &&
-        (_parameterKind(p.schema) == ParameterValueKind.object ||
-            _structuredUnion(p.schema) != null);
-    if (params.length < 2 || !params.any(object)) {
-      return [
-        ..._buildReservedQueryStatements(params, names),
-        ..._buildQueryStatements(ordinary, names),
-      ];
-    }
+    final reserved = params.where(_isReserved).toList();
+    final checkKeys = params.any(
+      (p) =>
+          p.location == 'query' &&
+          p.contentMediaType == null &&
+          (_parameterKind(p.schema) == ParameterValueKind.object ||
+              _structuredUnion(p.schema) != null),
+    );
 
-    // A standalone required key cannot be omitted to accommodate a filter.
-    // Nested Dio maps, however, emit bracketed keys on the wire.
-    final required = {
-      for (final p in params)
-        if (p.isAlwaysSent && !object(p)) p.name: p,
-    };
-    for (final p in params.where(object)) {
-      final style = ParameterSerialization.resolve(
-        p,
-        ParameterValueKind.object,
-      );
-      if (!style.explode || style.style == ParameterStyle.deepObject) continue;
-      final fields = switch (_effectiveSchema(p.schema)) {
-        ObjectSchema(:final properties) => properties,
-        final AllOfSchema schema => flattenAllOf(schema).properties.values,
-        _ => const <SchemaProperty>[],
-      };
-      for (final field in fields) {
-        final other = required[field.specName];
-        if (other == null || field.isReadOnly) continue;
-        if (_isReserved(other) &&
-            !_isReserved(p) &&
-            _parameterKind(field.schema) == ParameterValueKind.object) {
-          continue;
-        }
-        throw OpenApiParseException(
-          'Query parameters "${other.name}" and "${p.name}" conflict on key '
-          '"${field.specName}". Use distinct keys or set explode: false on the object parameter.',
-          jsonPointer: '${op.path}:${op.method}',
-        );
-      }
-    }
-
-    // Optional filters may share a declared field. Check only the entries
-    // actually sent, before addAll can overwrite an earlier argument.
-    final checkWire = params.any(_isReserved);
+    // One array can repeat a key. Distinct arguments must not claim the
+    // same key, even when Dio expands a nested map into bracketed names.
     return [
-      if (checkWire)
+      if (checkKeys)
         const Code(r"""
         final queryKeys_ = <String>{};
         void claimKeys_(Iterable<String> pairs) {
@@ -837,12 +798,41 @@ final class ServiceGenerator {
           }
         }
       """),
-      ..._buildReservedQueryStatements(params, names, checkKeys: checkWire),
-      ..._buildQueryStatements(ordinary, names, checkKeys: true),
-      if (checkWire && ordinary.isNotEmpty)
+      ..._buildReservedQueryStatements(params, names, checkKeys: checkKeys),
+      ..._buildQueryStatements(
+        ordinary,
+        names,
+        checkKeys: checkKeys && ordinary.length > 1,
+      ),
+      if (reserved.isNotEmpty) ...[
+        if (ordinary.isEmpty)
+          const Code('final queryParameters = <String, dynamic>{};'),
+        // An empty multi list overrides a Dio default without emitting a pair.
+        // Each name is encoded, so the first '=' is the name/value separator.
+        // A querystring sent as one value has no names.
+        if (!reserved.every(_isWholeQuerystring))
+          Code(
+            "for (final pair in reservedQuery) { "
+            "final key = Uri.decodeQueryComponent(pair.split('=').first); "
+            "queryParameters.putIfAbsent(key, () => const "
+            "${dioRef('ListParam')}(<String>[], ${dioRef('ListFormat')}.multi)); }",
+          ),
+      ],
+      if (checkKeys)
         Code(
-          "claimKeys_(${dioRef('Transformer')}.urlEncodeQueryMap("
-          "queryParameters, _dio.options.listFormat).split('&'));",
+          dioTemplate(r"""
+          for (final entry in queryParameters.entries) {
+            claimKeys_({dio.Transformer}.urlEncodeQueryMap(
+              {entry.key: entry.value}, _dio.options.listFormat).split('&'));
+          }
+          // Dio merges defaults by top-level key before encoding the query.
+          if (queryKeys_.isNotEmpty && _dio.options.queryParameters.isNotEmpty) {
+            final defaults_ = Map<String, dynamic>.of(_dio.options.queryParameters)
+              ..removeWhere((key, _) => queryParameters.containsKey(key));
+            claimKeys_({dio.Transformer}.urlEncodeQueryMap(
+              defaults_, _dio.options.listFormat).split('&'));
+          }
+        """),
         ),
     ];
   }
@@ -1651,18 +1641,6 @@ final class ServiceGenerator {
     final pathExpr = _requestPath(op, pathParams, names);
     final reservedStatements = <Code>[
       if (hasReservedQuery) ...[
-        if (!hasOrdinaryQuery)
-          const Code('final queryParameters = <String, dynamic>{};'),
-        // An empty multi list overrides a Dio default without emitting a pair.
-        // Each name is encoded, so the first '=' is the name/value separator.
-        // A querystring sent as one value has no names.
-        if (!queryParams.where(_isReserved).every(_isWholeQuerystring))
-          Code(
-            "for (final pair in reservedQuery) { "
-            "final key = Uri.decodeQueryComponent(pair.split('=').first); "
-            "queryParameters.putIfAbsent(key, () => const "
-            "${dioRef('ListParam')}(<String>[], ${dioRef('ListFormat')}.multi)); }",
-          ),
         Code('var requestPath = $pathExpr;'),
         // Let Dio resolve and clean the path before appending the raw query.
         // An absolute path bypasses Dio's relative URL cleanup on dispatch.

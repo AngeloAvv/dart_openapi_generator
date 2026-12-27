@@ -127,7 +127,7 @@ final class SchemaParser {
     String? name, {
     String? owner,
     bool inherit = false,
-    bool isParameter = false,
+    String? parameterOwner,
   }) {
     // Resolve the target without changing the schema shared by other uses.
     final ref = raw[r'$ref'];
@@ -152,7 +152,7 @@ final class SchemaParser {
         jsonPointer,
         name,
         owner,
-        isParameter: isParameter,
+        parameterOwner: parameterOwner,
       );
     }
 
@@ -351,7 +351,7 @@ final class SchemaParser {
     String pointer,
     String? name,
     String? owner, {
-    required bool isParameter,
+    String? parameterOwner,
   }) {
     final allOfList = raw['allOf'] as List?;
     if (allOfList == null || allOfList.isEmpty) {
@@ -390,8 +390,14 @@ final class SchemaParser {
         raw.containsKey('additionalProperties') ||
         raw.containsKey('properties') ||
         raw.containsKey('required');
-    final hasSiblings =
-        (name != null || isParameter) && (addsMembers || definesObject);
+    // A single-reference inline wrapper keeps its component's public type.
+    // Only a merged parameter owns sibling fields and their inline enums.
+    final wrapsReference =
+        allOfList.length == 1 &&
+        allOfList.single is Map &&
+        (allOfList.single as Map)[r'$ref'] is String;
+    final siblingOwner = name ?? (wrapsReference ? null : parameterOwner);
+    final hasSiblings = siblingOwner != null && (addsMembers || definesObject);
     // The siblings are parsed before the members: they win a name conflict
     // when merged, so their inline enums must claim the hoisted names first.
     // Whether they apply depends on the members, so what they hoisted is taken
@@ -411,7 +417,7 @@ final class SchemaParser {
               pointer,
               null,
               false,
-              name,
+              siblingOwner,
             )
             : null;
     // Only the enums the siblings declare themselves are theirs to take back:
@@ -419,7 +425,7 @@ final class SchemaParser {
     // stays cached and keeps pointing at them.
     final siblingByKey = {
       for (final key in _hoistedByKey.keys)
-        if (!byKeyBefore.contains(key) && key.$1 == name) key,
+        if (!byKeyBefore.contains(key) && key.$1 == siblingOwner) key,
     };
     final schemas = <SchemaObject>[];
     for (var i = 0; i < allOfList.length; i++) {
@@ -1362,6 +1368,18 @@ final class SchemaParser {
     );
   }
 
+  /// Called after overrides so unused parameter enums cannot claim names.
+  SchemaObject parseParameter(
+    Map<String, dynamic> raw,
+    String pointer,
+    String owner,
+    String name,
+  ) {
+    final base = _availableName('$owner${toPascalCase(name)}Parameter');
+    final schema = parseWithName(raw, pointer, null, parameterOwner: base);
+    return nameParameter(schema, owner, name);
+  }
+
   /// Only object compositions need a merged model. Anonymous scalar and
   /// array compositions keep the wire type of their first member.
   SchemaObject nameParameter(SchemaObject schema, String owner, String name) =>
@@ -1423,15 +1441,20 @@ final class SchemaParser {
         );
   }
 
-  /// Names [schema] after [base], suffixed with a counter while the name is
-  /// taken, and records it in [_hoisted].
-  SchemaObject _registerHoisted(SchemaObject schema, String base) {
+  String _availableName(String base) {
     var candidate = base;
     var counter = 2;
     while (_takenClassNames.contains(toPascalCase(candidate))) {
       candidate = '$base$counter';
       counter++;
     }
+    return candidate;
+  }
+
+  /// Names [schema] after [base], suffixed with a counter while the name is
+  /// taken, and records it in [_hoisted].
+  SchemaObject _registerHoisted(SchemaObject schema, String base) {
+    final candidate = _availableName(base);
     _takenClassNames.add(toPascalCase(candidate));
     final named = _rebuild(
       schema,

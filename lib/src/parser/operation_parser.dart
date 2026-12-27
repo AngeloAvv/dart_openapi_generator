@@ -450,34 +450,15 @@ final class OperationParser {
       // media type whose schema types the value.
       String? contentMediaType;
       Object? usedSchema = paramMap['schema'];
-      SchemaObject schema;
-      final schemaRaw = paramMap['schema'];
+      var schemaPointer = '$paramPointer/schema';
       final contentRaw = paramMap['content'];
-      if (schemaRaw is Map) {
-        schema = _schemaParser.parseWithName(
-          Map<String, dynamic>.from(schemaRaw),
-          '$paramPointer/schema',
-          null,
-          isParameter: true,
-        );
-      } else if (contentRaw is Map && contentRaw.isNotEmpty) {
+      if (usedSchema is! Map && contentRaw is Map && contentRaw.isNotEmpty) {
         contentMediaType = selectMediaType(contentRaw.keys.cast<String>());
         final mediaRaw = contentRaw[contentMediaType];
-        final contentSchema = mediaRaw is Map ? mediaRaw['schema'] : null;
-        usedSchema = contentSchema;
-        schema =
-            contentSchema is Map
-                ? _schemaParser.parseWithName(
-                  Map<String, dynamic>.from(contentSchema),
-                  '$paramPointer/content/'
-                  '${_encodePointerSegment(contentMediaType!)}/schema',
-                  null,
-                  isParameter: true,
-                )
-                : const PrimitiveSchema(primitiveType: 'string');
-      } else {
-        // Default to string schema if no schema specified
-        schema = const PrimitiveSchema(primitiveType: 'string');
+        usedSchema = mediaRaw is Map ? mediaRaw['schema'] : null;
+        schemaPointer =
+            '$paramPointer/content/'
+            '${_encodePointerSegment(contentMediaType!)}/schema';
       }
 
       // Only surviving parameters claim names. Cache the result so operations
@@ -487,7 +468,15 @@ final class OperationParser {
         location: location,
         description: description ?? _refSiblingDescription(usedSchema),
         required: required,
-        schema: _schemaParser.nameParameter(schema, owner, name),
+        schema:
+            usedSchema is Map
+                ? _schemaParser.parseParameter(
+                  Map<String, dynamic>.from(usedSchema),
+                  schemaPointer,
+                  owner,
+                  name,
+                )
+                : const PrimitiveSchema(primitiveType: 'string'),
         style: style,
         explode: explode,
         contentMediaType: contentMediaType,

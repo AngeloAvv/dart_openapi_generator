@@ -57,6 +57,12 @@ void main() {
                     {'type': 'object'},
                     {'type': 'object'},
                   ],
+                  'properties': {
+                    'mode': {
+                      'type': 'string',
+                      'enum': ['fast', 'slow'],
+                    },
+                  },
                 },
               },
             ],
@@ -102,6 +108,7 @@ void main() {
           'Order',
           'OrderFilterParameter',
           if (!overridden) 'OrderFilterParameter2',
+          if (!overridden) 'OrderFilterParameter2Mode',
         ]),
       );
       for (final op in doc.operations.take(2)) {
