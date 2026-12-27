@@ -4,6 +4,66 @@ import '../support/e2e.dart';
 import '../support/fixtures.dart';
 
 void main() {
+  test('legacy and merged spreads reconcile in either order', () async {
+    final generated = await generateFixture('parameter_allof.yaml');
+    final result = await runGeneratedSource(generated.files, r"""
+import 'dart:isolate';
+import 'package:dio/dio.dart';
+import 'generated/generated.dart';
+
+Future<void> main(List<String> args, SendPort port) async {
+  final dio = Dio();
+  final queries = <Map<String, List<String>>>[];
+  dio.interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
+    queries.add({for (final e in options.uri.queryParametersAll.entries) e.key: e.value.toList()});
+    handler.resolve(Response(requestOptions: options, statusCode: 204));
+  }));
+  final api = ApiClient(dio: dio).items;
+  final filter = MergedFilterParameter(page: 3);
+  final errors = <String>[];
+  for (final request in [
+    () => api.merged(before: Extra(page: 2), filter: filter),
+    () => api.merged(after: Extra(page: 2), filter: filter),
+    () => api.merged(raw: Extra(page: 2), filter: filter),
+    () => api.merged(before: Extra(page: 3), filter: filter, after: Extra()),
+    () => api.merged(after: Extra(page: 3), filter: filter, before: Extra()),
+    () => api.merged(nested: Extra(page: 2), separate: Extra(page: 4), filter: filter),
+    () => api.merged(other: MergedOtherParameter.fromJson({'meta': {'b': 2, 'a': 1}}),
+        filter: MergedFilterParameter.fromJson({'meta': {'a': 1, 'b': 2}})),
+    () => api.merged(legacy: {'meta': {'b': 9, 'a': 1}},
+        filter: MergedFilterParameter.fromJson({'meta': {'a': 1, 'b': 2}})),
+  ]) {
+    try {
+      await request();
+    } on ArgumentError catch (error) {
+      errors.add(error.toString());
+    }
+  }
+  port.send([queries, errors]);
+}
+""");
+    expect(result, [
+      [
+        {
+          'page': ['3'],
+        },
+        {
+          'page': ['3'],
+        },
+        {
+          'page': ['3'],
+          'nested[page]': ['2'],
+          'separate': ['page,4'],
+        },
+        {
+          'meta[a]': ['1'],
+          'meta[b]': ['2'],
+        },
+      ],
+      [contains('page'), contains('page'), contains('page'), contains('meta')],
+    ]);
+  });
+
   test(
     'merged query fields agree with standalone arguments or fail before dispatch',
     () async {

@@ -69,6 +69,7 @@ paths:
       operationId: merged
       tags: [items]
       parameters:
+        - {name: before, in: query, schema: {$ref: '#/components/schemas/Extra'}}
         - {name: page, in: query, schema: {type: integer}}
         - name: filter
           in: query
@@ -78,6 +79,17 @@ paths:
               - {type: object, properties: {id: {type: string}}}
               - $ref: '#/components/schemas/Extra'
         - {name: id, in: query, schema: {type: string}}
+        - {name: after, in: query, schema: {$ref: '#/components/schemas/Extra'}}
+        - {name: raw, in: query, allowReserved: true, schema: {$ref: '#/components/schemas/Extra'}}
+        - {name: nested, in: query, style: deepObject, explode: true, schema: {$ref: '#/components/schemas/Extra'}}
+        - {name: separate, in: query, explode: false, schema: {$ref: '#/components/schemas/Extra'}}
+        - {name: legacy, in: query, schema: {type: object, additionalProperties: true}}
+        - name: other
+          in: query
+          schema:
+            allOf:
+              - {type: object}
+              - $ref: '#/components/schemas/Extra'
       responses:
         '204': {description: ok}
     post:
