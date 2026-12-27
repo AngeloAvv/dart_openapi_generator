@@ -72,12 +72,7 @@ final class SchemaParser {
   /// PascalCase, suffixed with a counter while the name is taken.
   String allocateClassName(String base) {
     final pascal = toPascalCase(base);
-    var candidate = pascal;
-    var counter = 2;
-    while (_takenClassNames.contains(toPascalCase(candidate))) {
-      candidate = '$pascal$counter';
-      counter++;
-    }
+    final candidate = _availableName(pascal);
     _takenClassNames.add(toPascalCase(candidate));
     return candidate;
   }
@@ -127,7 +122,7 @@ final class SchemaParser {
     String? name, {
     String? owner,
     bool inherit = false,
-    String? parameterOwner,
+    bool isParameter = false,
   }) {
     // Resolve the target without changing the schema shared by other uses.
     final ref = raw[r'$ref'];
@@ -152,7 +147,7 @@ final class SchemaParser {
         jsonPointer,
         name,
         owner,
-        parameterOwner: parameterOwner,
+        isParameter: isParameter,
       );
     }
 
@@ -351,7 +346,7 @@ final class SchemaParser {
     String pointer,
     String? name,
     String? owner, {
-    String? parameterOwner,
+    bool isParameter = false,
   }) {
     final allOfList = raw['allOf'] as List?;
     if (allOfList == null || allOfList.isEmpty) {
@@ -396,8 +391,9 @@ final class SchemaParser {
         allOfList.length == 1 &&
         allOfList.single is Map &&
         (allOfList.single as Map)[r'$ref'] is String;
-    final siblingOwner = name ?? (wrapsReference ? null : parameterOwner);
-    final hasSiblings = siblingOwner != null && (addsMembers || definesObject);
+    final hasSiblings =
+        (name != null || (isParameter && !wrapsReference)) &&
+        (addsMembers || definesObject);
     // The siblings are parsed before the members: they win a name conflict
     // when merged, so their inline enums must claim the hoisted names first.
     // Whether they apply depends on the members, so what they hoisted is taken
@@ -417,7 +413,7 @@ final class SchemaParser {
               pointer,
               null,
               false,
-              siblingOwner,
+              name,
             )
             : null;
     // Only the enums the siblings declare themselves are theirs to take back:
@@ -425,7 +421,7 @@ final class SchemaParser {
     // stays cached and keeps pointing at them.
     final siblingByKey = {
       for (final key in _hoistedByKey.keys)
-        if (!byKeyBefore.contains(key) && key.$1 == siblingOwner) key,
+        if (!byKeyBefore.contains(key) && key.$1 == name) key,
     };
     final schemas = <SchemaObject>[];
     for (var i = 0; i < allOfList.length; i++) {
@@ -1375,20 +1371,55 @@ final class SchemaParser {
     String owner,
     String name,
   ) {
-    final base = _availableName('$owner${toPascalCase(name)}Parameter');
-    final schema = parseWithName(raw, pointer, null, parameterOwner: base);
+    final schema = parseWithName(raw, pointer, null, isParameter: true);
     return nameParameter(schema, owner, name);
   }
 
   /// Only object compositions need a merged model. Anonymous scalar and
   /// array compositions keep the wire type of their first member.
-  SchemaObject nameParameter(SchemaObject schema, String owner, String name) =>
-      schema is AllOfSchema &&
-              schema.name == null &&
-              schema.schemas.length > 1 &&
-              _hasObjectMember(schema)
-          ? _registerHoisted(schema, '$owner${toPascalCase(name)}Parameter')
-          : schema;
+  SchemaObject nameParameter(SchemaObject schema, String owner, String name) {
+    if (schema is! AllOfSchema ||
+        schema.name != null ||
+        schema.schemas.length < 2 ||
+        !_hasObjectMember(schema)) {
+      return schema;
+    }
+    // A reference resolved while parsing the members can take the preferred
+    // name. Hoist inline fields only once the parameter has its own name.
+    final model = allocateClassName('$owner${toPascalCase(name)}Parameter');
+    return _hoisted[model] = AllOfSchema(
+      name: model,
+      description: schema.description,
+      isNullable: schema.isNullable,
+      schemas: [
+        for (final member in schema.schemas)
+          if (member is ObjectSchema && member.name == null)
+            _nameParameterFields(member, model)
+          else
+            member,
+      ],
+    );
+  }
+
+  ObjectSchema _nameParameterFields(ObjectSchema member, String model) =>
+      ObjectSchema(
+        description: member.description,
+        isNullable: member.isNullable,
+        required: member.required,
+        additionalProperties: member.additionalProperties,
+        properties: [
+          for (final field in member.properties)
+            SchemaProperty(
+              specName: field.specName,
+              schema: _hoistInlineSchemas(field.schema, model, field.specName),
+              description: field.description,
+              isRequired: field.isRequired,
+              isReadOnly: field.isReadOnly,
+              isWriteOnly: field.isWriteOnly,
+              constraints: field.constraints,
+            ),
+        ],
+      );
 
   static bool _hasObjectMember(AllOfSchema schema) {
     final seen = Set<AllOfSchema>.identity();

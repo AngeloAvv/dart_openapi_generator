@@ -683,7 +683,11 @@ final class ServiceGenerator {
     return Block.of([
       ..._buildWarningComments(op),
       ..._buildHeaderStatements(headerParams, names),
-      ..._queryStatements(queryParams, names),
+      ..._buildReservedQueryStatements(queryParams, names),
+      ..._buildQueryStatements(
+        queryParams.where((p) => !_isReserved(p)).toList(),
+        names,
+      ),
       for (final statement in body.statements) Code(statement),
       ..._buildDioCallStatements(
         op,
@@ -770,78 +774,10 @@ final class ServiceGenerator {
     ];
   }
 
-  List<Code> _queryStatements(
-    List<ParameterObject> params,
-    _ParameterNames names,
-  ) {
-    final ordinary = params.where((p) => !_isReserved(p)).toList();
-    final reserved = params.where(_isReserved).toList();
-    final checkKeys = params.any(
-      (p) =>
-          p.location == 'query' &&
-          p.contentMediaType == null &&
-          (_parameterKind(p.schema) == ParameterValueKind.object ||
-              _structuredUnion(p.schema) != null),
-    );
-
-    // One array can repeat a key. Distinct arguments must not claim the
-    // same key, even when Dio expands a nested map into bracketed names.
-    return [
-      if (checkKeys)
-        const Code(r"""
-        final queryKeys_ = <String>{};
-        void claimKeys_(Iterable<String> pairs) {
-          final keys = {for (final pair in pairs)
-            if (pair.isNotEmpty) Uri.decodeQueryComponent(pair.split('=').first)};
-          for (final key in keys) {
-            if (!queryKeys_.add(key)) throw ArgumentError('Duplicate query key "$key".');
-          }
-        }
-      """),
-      ..._buildReservedQueryStatements(params, names, checkKeys: checkKeys),
-      ..._buildQueryStatements(
-        ordinary,
-        names,
-        checkKeys: checkKeys && ordinary.length > 1,
-      ),
-      if (reserved.isNotEmpty) ...[
-        if (ordinary.isEmpty)
-          const Code('final queryParameters = <String, dynamic>{};'),
-        // An empty multi list overrides a Dio default without emitting a pair.
-        // Each name is encoded, so the first '=' is the name/value separator.
-        // A querystring sent as one value has no names.
-        if (!reserved.every(_isWholeQuerystring))
-          Code(
-            "for (final pair in reservedQuery) { "
-            "final key = Uri.decodeQueryComponent(pair.split('=').first); "
-            "queryParameters.putIfAbsent(key, () => const "
-            "${dioRef('ListParam')}(<String>[], ${dioRef('ListFormat')}.multi)); }",
-          ),
-      ],
-      if (checkKeys)
-        Code(
-          dioTemplate(r"""
-          for (final entry in queryParameters.entries) {
-            claimKeys_({dio.Transformer}.urlEncodeQueryMap(
-              {entry.key: entry.value}, _dio.options.listFormat).split('&'));
-          }
-          // Dio merges defaults by top-level key before encoding the query.
-          if (queryKeys_.isNotEmpty && _dio.options.queryParameters.isNotEmpty) {
-            final defaults_ = Map<String, dynamic>.of(_dio.options.queryParameters)
-              ..removeWhere((key, _) => queryParameters.containsKey(key));
-            claimKeys_({dio.Transformer}.urlEncodeQueryMap(
-              defaults_, _dio.options.listFormat).split('&'));
-          }
-        """),
-        ),
-    ];
-  }
-
   List<Code> _buildQueryStatements(
     List<ParameterObject> queryParams,
-    _ParameterNames names, {
-    bool checkKeys = false,
-  }) {
+    _ParameterNames names,
+  ) {
     if (queryParams.isEmpty) return const [];
     final entries = [for (final p in queryParams) (p, _queryEntry(p, names))];
     return [
@@ -858,40 +794,23 @@ final class ServiceGenerator {
             ),
           )
           .statement,
-      if (checkKeys &&
-          entries.any((e) => !e.$1.isAlwaysSent || e.$2.value == null))
-        const Code(r"""
-          void addQuery_(Map<String, dynamic> fields) {
-            for (final key in fields.keys) {
-              if (queryParameters.containsKey(key)) {
-                throw ArgumentError('Duplicate query key "$key".');
-              }
-            }
-            queryParameters.addAll(fields);
-          }
-        """),
       for (final (p, entry) in entries)
         if (!p.isAlwaysSent || entry.value == null)
           if (p.isAlwaysSent)
-            ..._queryStatement(p, entry, checkKeys: checkKeys)
+            ..._queryStatement(p, entry)
           else
             ifStatement(
               refer(names[p]!).notEqualTo(literalNull),
-              then: Block.of(_queryStatement(p, entry, checkKeys: checkKeys)),
+              then: Block.of(_queryStatement(p, entry)),
             ),
     ];
   }
 
   List<Code> _queryStatement(
     ParameterObject p,
-    ({Expression? value, Expression? spread}) entry, {
-    required bool checkKeys,
-  }) => [
-    if (checkKeys)
-      refer('addQuery_').call([
-        entry.spread ?? literalMap({p.name: entry.value!}),
-      ]).statement
-    else if (entry.value != null)
+    ({Expression? value, Expression? spread}) entry,
+  ) => [
+    if (entry.value != null)
       refer(
         'queryParameters',
       ).index(literalString(p.name)).assign(entry.value!).statement
@@ -1145,22 +1064,14 @@ final class ServiceGenerator {
   /// everything else is percent-encoded.
   List<Code> _buildReservedQueryStatements(
     List<ParameterObject> queryParams,
-    _ParameterNames names, {
-    bool checkKeys = false,
-  }) {
+    _ParameterNames names,
+  ) {
     final reserved = queryParams.where(_isReserved).toList();
     if (reserved.isEmpty) return const [];
     return [
       const Code('final reservedQuery = <String>[];'),
       for (final p in reserved)
-        if (checkKeys)
-          Code(
-            "${p.isAlwaysSent ? '' : 'if (${names[p]} != null) '}{"
-            'final start_ = reservedQuery.length;'
-            '${_reservedStatement(p, names)}'
-            'claimKeys_(reservedQuery.skip(start_));}',
-          )
-        else if (p.isAlwaysSent)
+        if (p.isAlwaysSent)
           Code(_reservedStatement(p, names))
         else
           Code(
@@ -1641,6 +1552,18 @@ final class ServiceGenerator {
     final pathExpr = _requestPath(op, pathParams, names);
     final reservedStatements = <Code>[
       if (hasReservedQuery) ...[
+        if (!hasOrdinaryQuery)
+          const Code('final queryParameters = <String, dynamic>{};'),
+        // An empty multi list overrides a Dio default without emitting a pair.
+        // Each name is encoded, so the first '=' is the name/value separator.
+        // A querystring sent as one value has no names.
+        if (!queryParams.where(_isReserved).every(_isWholeQuerystring))
+          Code(
+            "for (final pair in reservedQuery) { "
+            "final key = Uri.decodeQueryComponent(pair.split('=').first); "
+            "queryParameters.putIfAbsent(key, () => const "
+            "${dioRef('ListParam')}(<String>[], ${dioRef('ListFormat')}.multi)); }",
+          ),
         Code('var requestPath = $pathExpr;'),
         // Let Dio resolve and clean the path before appending the raw query.
         // An absolute path bypasses Dio's relative URL cleanup on dispatch.

@@ -29,6 +29,59 @@ SpecDocument _parseSpec(
 Map<String, dynamic> _ref(String pointer) => {r'$ref': pointer};
 
 void main() {
+  test(
+    'a parameter and a reference with the same base keep separate enums',
+    () {
+      final target = _ref(r'#/components/schemas/Search/$defs/FilterParameter');
+      Map<String, dynamic> modes(List<String> values) => {
+        'mode': {'type': 'string', 'enum': values},
+      };
+      final doc = _parseSpec(
+        {
+          'Search': {
+            'type': 'object',
+            r'$defs': {
+              'FilterParameter': {
+                'type': 'object',
+                'properties': modes(['fast', 'slow']),
+              },
+            },
+          },
+        },
+        {
+          '/search': {
+            'get': {
+              'operationId': 'search',
+              'parameters': [
+                {
+                  'name': 'filter',
+                  'in': 'query',
+                  'schema': {
+                    'properties': modes(['fast']),
+                    'allOf': [
+                      target,
+                      {'type': 'object'},
+                    ],
+                  },
+                },
+                {'name': 'other', 'in': 'query', 'schema': target},
+              ],
+            },
+          },
+        },
+      );
+      final params = doc.operations.single.parameters;
+      final merged = params.first.schema as AllOfSchema;
+      final referenced = params.last.schema as ObjectSchema;
+      EnumSchema mode(ObjectSchema schema) =>
+          schema.properties.single.schema as EnumSchema;
+      expect(referenced.name, 'SearchFilterParameter');
+      expect(merged.name, 'SearchFilterParameter2');
+      expect(mode(referenced).values, ['fast', 'slow']);
+      expect(mode(merged.schemas.first as ObjectSchema).values, ['fast']);
+    },
+  );
+
   for (final overridden in [true, false]) {
     test('a later response keeps its name when a path parameter is '
         '${overridden ? "overridden" : "shared"}', () {

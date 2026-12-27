@@ -18,15 +18,6 @@ void main() {
     results = Map<String, Object?>.from(message as Map);
   });
 
-  test('optional filters only conflict when both send the same key', () {
-    expect(results['queries'], [
-      {'id': '1'},
-      {'id': '2'},
-      {'id': '3'},
-    ]);
-    expect(results['conflict'], contains('id'));
-  });
-
   test('nullable references decode null', () {
     expect(results['owner'], isNull);
     expect(results['members'], [null]);
