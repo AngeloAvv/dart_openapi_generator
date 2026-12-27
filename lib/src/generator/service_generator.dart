@@ -2,7 +2,9 @@ import 'package:code_builder/code_builder.dart';
 
 import '../date_time_converter.dart';
 import '../layout/model_layout.dart';
+import '../model/all_of_flattening.dart';
 import '../model/media_type.dart';
+import '../model/openapi_parse_exception.dart';
 import '../model/schema_object.dart';
 import '../model/spec_document.dart';
 import '../name_registry/name_converter.dart';
@@ -685,6 +687,7 @@ final class ServiceGenerator {
       ..._buildHeaderStatements(headerParams, names),
       ..._buildReservedQueryStatements(queryParams, names),
       ..._buildQueryStatements(
+        op,
         queryParams.where((p) => !_isReserved(p)).toList(),
         names,
       ),
@@ -774,12 +777,43 @@ final class ServiceGenerator {
     ];
   }
 
+  // An exploded object contributes its writable fields directly to Dio's
+  // query map. Its parameter name is not itself a key.
+  Iterable<String> _spreadKeys(ParameterObject p) {
+    final fields = switch (_effectiveSchema(p.schema)) {
+      ObjectSchema(:final properties) => properties,
+      final AllOfSchema schema => flattenAllOf(schema).properties.values,
+      _ => const <SchemaProperty>[],
+    };
+    return fields
+        .where((field) => !field.isReadOnly)
+        .map((field) => field.specName);
+  }
+
   List<Code> _buildQueryStatements(
+    OperationItem op,
     List<ParameterObject> queryParams,
     _ParameterNames names,
   ) {
     if (queryParams.isEmpty) return const [];
     final entries = [for (final p in queryParams) (p, _queryEntry(p, names))];
+    final standalone = {
+      for (final (p, entry) in entries)
+        if (entry.value != null) p.name,
+    };
+    for (final (p, entry) in entries) {
+      if (entry.spread == null || standalone.isEmpty) continue;
+      for (final key in _spreadKeys(p)) {
+        if (standalone.contains(key)) {
+          throw OpenApiParseException(
+            'Exploded query parameter "${p.name}" writes the same key as '
+            'query parameter "$key". Use distinct keys or set explode: false '
+            'on "${p.name}".',
+            jsonPointer: '${op.path}:${op.method}',
+          );
+        }
+      }
+    }
     return [
       declareFinal('queryParameters')
           .assign(

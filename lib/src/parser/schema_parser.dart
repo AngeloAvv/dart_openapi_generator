@@ -1363,9 +1363,15 @@ final class SchemaParser {
           ? _registerHoisted(schema, '$owner${toPascalCase(name)}Parameter')
           : schema;
 
-  static bool _hasObjectMember(SchemaObject schema) =>
-      schema is ObjectSchema ||
-      (schema is AllOfSchema && schema.schemas.any(_hasObjectMember));
+  static bool _hasObjectMember(AllOfSchema schema) {
+    final seen = Set<AllOfSchema>.identity();
+    bool visit(SchemaObject member) =>
+        member is ObjectSchema ||
+        (member is AllOfSchema &&
+            seen.add(member) &&
+            member.schemas.any(visit));
+    return visit(schema);
+  }
 
   /// Names the inline items of the inline array response [schema] after
   /// [owner], so that they get a model. A component array is left as it is:

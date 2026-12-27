@@ -1,3 +1,5 @@
+import 'dart:collection';
+
 import 'package:dart_openapi_generator/src/model/openapi_parse_exception.dart';
 import 'package:dart_openapi_generator/src/model/schema_object.dart';
 import 'package:dart_openapi_generator/src/parser/ref_resolver.dart';
@@ -11,7 +13,40 @@ SchemaParser _makeParser([Map<String, dynamic> doc = const {}]) {
   return SchemaParser(sourceMap, resolver);
 }
 
+class _CountedMembers extends UnmodifiableListView<SchemaObject> {
+  _CountedMembers(super.source);
+
+  int scans = 0;
+
+  @override
+  bool any(bool Function(SchemaObject) test) {
+    scans++;
+    return super.any(test);
+  }
+}
+
 void main() {
+  test(
+    'parameter naming scans shared scalar compositions once and keeps looking for objects',
+    () {
+      final members = _CountedMembers([
+        const PrimitiveSchema(primitiveType: 'string'),
+      ]);
+      final shared = AllOfSchema(schemas: members);
+      final scalar = AllOfSchema(schemas: [shared, shared]);
+      final parser = _makeParser();
+      expect(parser.nameParameter(scalar, 'Get', 'q'), same(scalar));
+      expect(members.scans, 1);
+      final mixed = AllOfSchema(
+        schemas: [scalar, const ObjectSchema(properties: [], required: [])],
+      );
+      expect(
+        parser.nameParameter(mixed, 'Get', 'filter').name,
+        'GetFilterParameter',
+      );
+    },
+  );
+
   group('SchemaParser', () {
     group('ObjectSchema (PARSE-05)', () {
       test('type: object → ObjectSchema', () {

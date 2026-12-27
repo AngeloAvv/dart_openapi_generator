@@ -1,5 +1,6 @@
 import 'package:dart_openapi_generator/src/generator/service_generator.dart';
 import 'package:dart_openapi_generator/src/layout/model_layout.dart';
+import 'package:dart_openapi_generator/src/model/openapi_parse_exception.dart';
 import 'package:dart_openapi_generator/src/model/schema_object.dart';
 import 'package:dart_openapi_generator/src/model/spec_document.dart';
 import 'package:dart_openapi_generator/src/name_registry/name_registry.dart';
@@ -76,6 +77,76 @@ SchemaObject _wrappedList(bool nullable) {
 }
 
 void main() {
+  group('composed query parameters', () {
+    void generate({bool? explode, bool readOnly = false, String? style}) {
+      final filter = AllOfSchema(
+        name: 'Filter',
+        schemas: [
+          const ObjectSchema(properties: [], required: []),
+          ObjectSchema(
+            properties: [
+              SchemaProperty(
+                specName: 'page',
+                schema: _intSchema,
+                isRequired: false,
+                isReadOnly: readOnly,
+              ),
+            ],
+            required: [],
+          ),
+        ],
+      );
+      final doc = _makeDocWithSchemas(
+        schemas: {'Filter': filter},
+        operations: [
+          OperationItem(
+            path: '/search',
+            method: 'get',
+            tags: ['items'],
+            parameters: [
+              const ParameterObject(
+                name: 'page',
+                location: 'query',
+                required: true,
+                schema: _intSchema,
+              ),
+              ParameterObject(
+                name: 'filter',
+                location: 'query',
+                required: false,
+                schema: filter,
+                explode: explode,
+                style: style,
+              ),
+            ],
+            responses: const {'200': _ok200},
+            security: [],
+          ),
+        ],
+      );
+      _makeGen(doc).generate(doc);
+    }
+
+    test('rejects a later member overwriting a standalone query key', () {
+      expect(
+        () => generate(),
+        throwsA(
+          isA<OpenApiParseException>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains('page'), contains('filter')),
+          ),
+        ),
+      );
+    });
+
+    test('allows fields that do not spread into the query map', () {
+      generate(explode: false);
+      generate(style: 'deepObject');
+      generate(readOnly: true);
+    });
+  });
+
   // -------------------------------------------------------------------------
   // tag → file mapping, class structure
   // -------------------------------------------------------------------------
