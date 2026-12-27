@@ -11,6 +11,10 @@ void main() {
       expect(
         await runGeneratedDriver(generated.files, 'inline_maps_driver.dart'),
         [
+          {'theme': 'dark'},
+          <String, dynamic>{},
+          {'theme': 'dark'},
+          <String, dynamic>{},
           'eu',
           10,
           2026,

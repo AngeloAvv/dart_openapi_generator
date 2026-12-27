@@ -37,3 +37,13 @@ components:
       required: [id]
       properties:
         id: {type: integer}
+    Settings: {type: object}
+    Closed: {type: object, additionalProperties: false}
+    OpenMerge:
+      allOf:
+        - {type: object}
+        - {type: object}
+    ClosedMerge:
+      allOf:
+        - {type: object, additionalProperties: false}
+        - {type: object}

@@ -9,8 +9,8 @@ class FlattenedAllOf {
   /// Names declared `required` by any member, at any depth.
   final Set<String> required;
 
-  /// The merged `additionalProperties`: a [SchemaObject] when a member types
-  /// it, `true` when a member allows free-form values, `null` otherwise.
+  /// The first typed `additionalProperties` wins, followed by `true`, then
+  /// `false`. A null value means no member declared the keyword.
   final Object? additionalProperties;
 
   /// Members that cannot be merged into an object (a `oneOf`, an array, a
@@ -97,8 +97,10 @@ FlattenedAllOf flattenAllOf(
             if (additionalProperties is! SchemaObject) {
               additionalProperties = extra;
             }
-          } else if (extra == true && additionalProperties == null) {
+          } else if (extra == true && additionalProperties is! SchemaObject) {
             additionalProperties = true;
+          } else if (extra == false) {
+            additionalProperties ??= false;
           }
         case AllOfSchema():
           merge(member, reported: reported && !owned(member));

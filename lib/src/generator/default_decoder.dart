@@ -52,9 +52,8 @@ final class DefaultDecoder {
   /// Whether a model has a map of extra keys, and the schema of its values.
   final ({bool kept, Object? values}) Function(
     String specName,
-    ObjectSchema schema, {
-    required bool isInlineVariant,
-  })
+    ObjectSchema schema,
+  )
   _extrasOf;
 
   /// How many objects a default may create, nested defaults included. Two
@@ -74,9 +73,8 @@ final class DefaultDecoder {
     required Object? Function(ObjectSchema schema) inlineMapValue,
     required ({bool kept, Object? values}) Function(
       String specName,
-      ObjectSchema schema, {
-      required bool isInlineVariant,
-    })
+      ObjectSchema schema,
+    )
     extrasOf,
   }) : _schemas = schemas,
        _registry = registry,
@@ -681,11 +679,7 @@ final class DefaultDecoder {
       default:
         return null;
     }
-    final extras = _extrasOf(
-      specName,
-      schema,
-      isInlineVariant: variant is InlineObjectBranch,
-    );
+    final extras = _extrasOf(specName, schema);
     final fields = [
       for (final p in schema.properties)
         (name: _registry.dartFieldName(specName, p.specName), property: p),
