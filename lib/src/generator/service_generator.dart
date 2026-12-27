@@ -683,6 +683,7 @@ final class ServiceGenerator {
     return Block.of([
       ..._buildWarningComments(op),
       ..._buildHeaderStatements(headerParams, names),
+      ..._mergedQueryFields(queryParams, names),
       ..._buildReservedQueryStatements(queryParams, names),
       ..._buildQueryStatements(
         queryParams.where((p) => !_isReserved(p)).toList(),
@@ -774,18 +775,63 @@ final class ServiceGenerator {
     ];
   }
 
+  bool _isMergedSpread(ParameterObject p) {
+    final schema = p.schema;
+    if (p.location != 'query' ||
+        p.contentMediaType != null ||
+        schema is! AllOfSchema ||
+        !schema.isParameterModel) {
+      return false;
+    }
+    final style = ParameterSerialization.resolve(p, ParameterValueKind.object);
+    return style.style == ParameterStyle.form && style.explode;
+  }
+
+  String _includeQueryField(ParameterObject p) =>
+      _isMergedSpread(p) ? 'includeField_(e.key, e.value)' : 'e.value != null';
+
+  // Compare scalar values before either Dio or allowReserved encodes them.
+  // An explicit argument owns its key regardless of declaration order.
+  List<Code> _mergedQueryFields(
+    List<ParameterObject> params,
+    _ParameterNames names,
+  ) {
+    if (!params.any(_isMergedSpread)) return const [];
+    final values = <String>[];
+    for (final p in params) {
+      if (p.location != 'query' || p.contentMediaType != null) continue;
+      final schema = _effectiveSchema(p.schema);
+      if (schema is! PrimitiveSchema && schema is! EnumSchema) continue;
+      final dart = names[p]!;
+      final guard = p.isAlwaysSent ? '' : 'if ($dart != null) ';
+      values.add(
+        '$guard${dartStringLiteral(p.name)}: ${_scalarText(dart, p.schema)}',
+      );
+    }
+    return [
+      Code("final queryValues_ = <String, String>{${values.join(',')}};"),
+      const Code(r"""
+        bool includeField_(String key, Object? value) {
+          if (value == null) return false;
+          final previous = queryValues_[key];
+          if (previous == null) {
+            queryValues_[key] = value.toString();
+            return true;
+          }
+          if (previous != value.toString()) {
+            throw ArgumentError('Conflicting query key "$key".');
+          }
+          return false;
+        }
+      """),
+    ];
+  }
+
   List<Code> _buildQueryStatements(
     List<ParameterObject> queryParams,
     _ParameterNames names,
   ) {
     if (queryParams.isEmpty) return const [];
-    final requiredScalars = {
-      for (final p in queryParams)
-        if (p.isAlwaysSent &&
-            (_effectiveSchema(p.schema) is PrimitiveSchema ||
-                _effectiveSchema(p.schema) is EnumSchema))
-          p.name,
-    };
     final entries = [for (final p in queryParams) (p, _queryEntry(p, names))];
     return [
       declareFinal('queryParameters')
@@ -804,11 +850,11 @@ final class ServiceGenerator {
       for (final (p, entry) in entries)
         if (!p.isAlwaysSent || entry.value == null)
           if (p.isAlwaysSent)
-            ..._queryStatement(p, entry, requiredScalars)
+            ..._queryStatement(p, entry)
           else
             ifStatement(
               refer(names[p]!).notEqualTo(literalNull),
-              then: Block.of(_queryStatement(p, entry, requiredScalars)),
+              then: Block.of(_queryStatement(p, entry)),
             ),
     ];
   }
@@ -816,25 +862,11 @@ final class ServiceGenerator {
   List<Code> _queryStatement(
     ParameterObject p,
     ({Expression? value, Expression? spread}) entry,
-    Set<String> requiredScalars,
   ) => [
     if (entry.value != null)
       refer(
         'queryParameters',
       ).index(literalString(p.name)).assign(entry.value!).statement
-    else if (p.schema case AllOfSchema(
-      isParameterModel: true,
-    ) when requiredScalars.isNotEmpty)
-      // A newly merged field must not silently replace a required argument.
-      // The spread already excludes nulls, so absent fields remain valid.
-      Code(
-        'for (final field in ${_emit(entry.spread!)}.entries) {'
-        'if (const <String>{${requiredScalars.map(dartStringLiteral).join(',')}}.contains(field.key)) {'
-        r"throw ArgumentError('Duplicate query key ${field.key}.');"
-        '}'
-        'queryParameters[field.key] = field.value;'
-        '}',
-      )
     else
       refer(
         'queryParameters',
@@ -932,10 +964,11 @@ final class ServiceGenerator {
                 : dart;
         // A property the model leaves null is not sent.
         final entries = CodeExpression(Code('${_emit(map)}.entries'));
+        final include = _includeQueryField(p);
         final present = CodeExpression(
           Code(
             '{for (final e in ${_emit(entries)}) '
-            'if (e.value != null) e.key: e.value}',
+            'if ($include) e.key: e.value}',
           ),
         );
         if (serialization.style == ParameterStyle.deepObject) {
@@ -1159,8 +1192,9 @@ final class ServiceGenerator {
               "if (e.value != null) $open + $name + ']=' + $value]);";
         }
         if (serialization.explode) {
+          final include = _includeQueryField(p);
           return 'reservedQuery.addAll([for (final e in $entries) '
-              "if (e.value != null) $name + '=' + $value]);";
+              "if ($include) $name + '=' + $value]);";
         }
         return 'reservedQuery.add($eq + [for (final e in $entries) '
             "if (e.value != null) ...[${_reserved('e.key')}, $value]].join(','));";

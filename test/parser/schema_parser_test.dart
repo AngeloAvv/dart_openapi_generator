@@ -1,5 +1,6 @@
 import 'dart:collection';
 
+import 'package:dart_openapi_generator/src/model/all_of_flattening.dart';
 import 'package:dart_openapi_generator/src/model/openapi_parse_exception.dart';
 import 'package:dart_openapi_generator/src/model/schema_object.dart';
 import 'package:dart_openapi_generator/src/parser/ref_resolver.dart';
@@ -46,6 +47,28 @@ void main() {
       );
     },
   );
+
+  test('outer additionalProperties controls extras on open allOf members', () {
+    Object? extras(Object policy) {
+      final parameter = _makeParser().parseParameter(
+        {
+          'allOf': [
+            {'type': 'object'},
+            {'type': 'object'},
+          ],
+          'additionalProperties': policy,
+        },
+        '#',
+        'Browse',
+        'filter',
+      );
+      return flattenAllOf(parameter as AllOfSchema).additionalProperties;
+    }
+
+    expect(extras(true), isTrue);
+    expect(extras(false), isNull);
+    expect(extras({'type': 'integer'}), isA<PrimitiveSchema>());
+  });
 
   test('merged parameters respect explicit additionalProperties policies', () {
     for (final policy in [

@@ -435,24 +435,15 @@ final class SchemaParser {
         ),
       );
     }
-    // An inline first object used to accept a wire map. Keep its extension
-    // keys when no member specifies an additional-properties policy.
-    if (isParameter &&
+    // Before naming, anonymous wrappers used the first member's wire map.
+    // Keep that map open unless an explicit member policy takes precedence.
+    final keepExtras =
+        isParameter &&
         schemas.length > 1 &&
-        raw['additionalProperties'] == null &&
-        schemas.first is ObjectSchema &&
-        schemas.first.name == null) {
-      final first = schemas.first as ObjectSchema;
-      if (_implicitlyOpen(schemas)) {
-        schemas[0] = ObjectSchema(
-          description: first.description,
-          isNullable: first.isNullable,
-          properties: first.properties,
-          required: first.required,
-          additionalProperties: true,
-        );
-      }
-    }
+        (raw['additionalProperties'] == true ||
+            (raw['additionalProperties'] == null &&
+                _wasInlineMap(schemas.first))) &&
+        _implicitlyOpen(schemas);
     // An untyped member constrains nothing, so beside siblings it is dropped
     // and the siblings stay the object; alone it keeps the alias untyped.
     final untypedMembers = schemas.where(isUntypedSchema).toList();
@@ -461,7 +452,17 @@ final class SchemaParser {
           schema is ObjectSchema ||
           (schema is AllOfSchema && !isUntypedSchema(schema)),
     );
-    if (sibling != null &&
+    if (keepExtras && composesObject) {
+      schemas.removeWhere(untypedMembers.contains);
+      schemas.insert(
+        0,
+        ObjectSchema(
+          properties: sibling?.properties ?? const [],
+          required: sibling?.required ?? const [],
+          additionalProperties: true,
+        ),
+      );
+    } else if (sibling != null &&
         (addsMembers
             ? composesObject || untypedMembers.isNotEmpty
             : !composesObject && untypedMembers.isNotEmpty)) {
@@ -1440,6 +1441,15 @@ final class SchemaParser {
             ),
         ],
       );
+
+  static bool _wasInlineMap(SchemaObject first) {
+    while (first is AllOfSchema &&
+        first.name == null &&
+        first.schemas.isNotEmpty) {
+      first = first.schemas.first;
+    }
+    return first is ObjectSchema && first.name == null;
+  }
 
   static bool _implicitlyOpen(List<SchemaObject> members) {
     final seen = Set<AllOfSchema>.identity();

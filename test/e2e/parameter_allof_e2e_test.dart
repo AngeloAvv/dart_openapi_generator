@@ -5,6 +5,68 @@ import '../support/fixtures.dart';
 
 void main() {
   test(
+    'merged query fields agree with standalone arguments or fail before dispatch',
+    () async {
+      final generated = await generateFixture('parameter_allof.yaml');
+      final result = await runGeneratedSource(generated.files, r"""
+import 'dart:isolate';
+import 'package:dio/dio.dart';
+import 'generated/generated.dart';
+
+Future<void> main(List<String> args, SendPort port) async {
+  final dio = Dio();
+  final queries = <Map<String, List<String>>>[];
+  dio.interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
+    queries.add({for (final e in options.uri.queryParametersAll.entries) e.key: e.value.toList()});
+    handler.resolve(Response(requestOptions: options, statusCode: 204));
+  }));
+  final api = ApiClient(dio: dio).items;
+  final filter = MergedFilterParameter.fromJson({'page': 3, 'id': 'a', 'x-tag': 'blue'});
+  final requiredFilter = CombinedFilterParameter(page: 3);
+  final reserved = ReservedFilterParameter.fromJson({'page': 3, 'x-tag': 'red'});
+  final errors = <String>[];
+  for (final request in [
+    () => api.merged(filter: filter),
+    () => api.merged(filter: filter, page: 3, id: 'a'),
+    () => api.combined(filter: requiredFilter, page: 3),
+    () => api.reserved(filter: reserved, page: 3),
+    () => api.merged(filter: filter, page: 4),
+    () => api.merged(filter: filter, id: 'b'),
+    () => api.combined(filter: requiredFilter, page: 4),
+    () => api.reserved(filter: reserved, page: 4),
+  ]) {
+    try {
+      await request();
+    } on ArgumentError catch (error) {
+      errors.add(error.toString());
+    }
+  }
+  port.send([queries, errors]);
+}
+""");
+      final merged = {
+        'page': ['3'],
+        'id': ['a'],
+        'x-tag': ['blue'],
+      };
+      expect(result, [
+        [
+          merged,
+          merged,
+          {
+            'page': ['3'],
+          },
+          {
+            'page': ['3'],
+            'x-tag': ['red'],
+          },
+        ],
+        [contains('page'), contains('id'), contains('page'), contains('page')],
+      ]);
+    },
+  );
+
+  test(
     'an open merged filter preserves extras and cannot replace page',
     () async {
       final generated = await generateFixture('parameter_allof.yaml');

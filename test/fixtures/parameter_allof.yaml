@@ -64,6 +64,51 @@ paths:
         - {name: page, in: query, required: true, schema: {type: integer}}
       responses:
         '204': {description: ok}
+  /merged:
+    get:
+      operationId: merged
+      tags: [items]
+      parameters:
+        - {name: page, in: query, schema: {type: integer}}
+        - name: filter
+          in: query
+          schema:
+            additionalProperties: true
+            allOf:
+              - {type: object, properties: {id: {type: string}}}
+              - $ref: '#/components/schemas/Extra'
+        - {name: id, in: query, schema: {type: string}}
+      responses:
+        '204': {description: ok}
+    post:
+      operationId: combined
+      tags: [items]
+      parameters:
+        - name: filter
+          in: query
+          required: true
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Item'
+              - {type: object, required: [page], properties: {page: {type: integer}}}
+        - {name: page, in: query, required: true, schema: {type: integer}}
+      responses:
+        '204': {description: ok}
+    put:
+      operationId: reserved
+      tags: [items]
+      parameters:
+        - {name: page, in: query, required: true, schema: {type: integer}}
+        - name: filter
+          in: query
+          allowReserved: true
+          schema:
+            allOf:
+              - allOf:
+                  - {type: object, properties: {id: {type: string}}}
+              - $ref: '#/components/schemas/Extra'
+      responses:
+        '204': {description: ok}
 components:
   schemas:
     Item: {type: object, properties: {id: {type: string}}}
