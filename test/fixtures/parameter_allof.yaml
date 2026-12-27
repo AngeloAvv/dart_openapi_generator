@@ -44,24 +44,18 @@ paths:
               - {type: array, items: {type: integer}, minItems: 1}
       responses:
         '204': {description: ok}
-  /browse:
+  /list:
     get:
-      operationId: browse
+      operationId: list
       tags: [items]
       parameters:
+        - {name: tags, in: query, required: true, style: pipeDelimited, explode: false, schema: {type: array, items: {type: string}}}
         - name: filter
           in: query
           schema:
             allOf:
-              - {type: object, properties: {id: {type: string}}}
-              - $ref: '#/components/schemas/Extra'
-        - name: byRef
-          in: query
-          schema:
-            allOf:
               - $ref: '#/components/schemas/Item'
-              - $ref: '#/components/schemas/Extra'
-        - {name: page, in: query, required: true, schema: {type: integer}}
+              - {type: object, properties: {tags: {type: string}}}
       responses:
         '204': {description: ok}
   /merged:
@@ -83,13 +77,6 @@ paths:
         - {name: raw, in: query, allowReserved: true, schema: {$ref: '#/components/schemas/Extra'}}
         - {name: nested, in: query, style: deepObject, explode: true, schema: {$ref: '#/components/schemas/Extra'}}
         - {name: separate, in: query, explode: false, schema: {$ref: '#/components/schemas/Extra'}}
-        - {name: legacy, in: query, schema: {type: object, additionalProperties: true}}
-        - name: other
-          in: query
-          schema:
-            allOf:
-              - {type: object}
-              - $ref: '#/components/schemas/Extra'
       responses:
         '204': {description: ok}
     post:
@@ -110,6 +97,7 @@ paths:
       operationId: reserved
       tags: [items]
       parameters:
+        - {name: legacy, in: query, schema: {type: object, additionalProperties: true}}
         - {name: page, in: query, required: true, schema: {type: integer}}
         - name: filter
           in: query

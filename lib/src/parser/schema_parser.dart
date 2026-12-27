@@ -357,8 +357,8 @@ final class SchemaParser {
       );
     }
     // `properties` and a typed `additionalProperties` declared beside the
-    // `allOf` of a component or parameter form another object member. It goes first,
-    // so that on a name conflict its property is the one kept when the members
+    // `allOf` of a component or a parameter are one more object member. It goes
+    // first, so that on a name conflict its property is the one kept when the members
     // are merged. A `required`-only sibling adds no fields but still makes
     // inherited ones required. A boolean `additionalProperties` adds nothing
     // by itself. When no member is an object (an alias of an enum, a primitive
@@ -435,15 +435,6 @@ final class SchemaParser {
         ),
       );
     }
-    // Before naming, anonymous wrappers used the first member's wire map.
-    // Keep that map open unless an explicit member policy takes precedence.
-    final keepExtras =
-        isParameter &&
-        schemas.length > 1 &&
-        (raw['additionalProperties'] == true ||
-            (raw['additionalProperties'] == null &&
-                _wasInlineMap(schemas.first))) &&
-        _implicitlyOpen(schemas);
     // An untyped member constrains nothing, so beside siblings it is dropped
     // and the siblings stay the object; alone it keeps the alias untyped.
     final untypedMembers = schemas.where(isUntypedSchema).toList();
@@ -452,17 +443,7 @@ final class SchemaParser {
           schema is ObjectSchema ||
           (schema is AllOfSchema && !isUntypedSchema(schema)),
     );
-    if (keepExtras && composesObject) {
-      schemas.removeWhere(untypedMembers.contains);
-      schemas.insert(
-        0,
-        ObjectSchema(
-          properties: sibling?.properties ?? const [],
-          required: sibling?.required ?? const [],
-          additionalProperties: true,
-        ),
-      );
-    } else if (sibling != null &&
+    if (sibling != null &&
         (addsMembers
             ? composesObject || untypedMembers.isNotEmpty
             : !composesObject && untypedMembers.isNotEmpty)) {
@@ -1384,7 +1365,12 @@ final class SchemaParser {
     );
   }
 
-  /// Called after overrides so unused parameter enums cannot claim names.
+  /// Parses the schema of the parameter [name] of [owner], an operation or a
+  /// path. An inline `allOf` that composes an object gets a model of its own,
+  /// `<Owner><Name>Parameter`; one of scalars or arrays keeps the type of its
+  /// first member.
+  ///
+  /// Claims class names, so it must only be called for parameters in use.
   SchemaObject parseParameter(
     Map<String, dynamic> raw,
     String pointer,
@@ -1392,20 +1378,14 @@ final class SchemaParser {
     String name,
   ) {
     final schema = parseWithName(raw, pointer, null, isParameter: true);
-    return nameParameter(schema, owner, name);
-  }
-
-  /// Only object compositions need a merged model. Anonymous scalar and
-  /// array compositions keep the wire type of their first member.
-  SchemaObject nameParameter(SchemaObject schema, String owner, String name) {
     if (schema is! AllOfSchema ||
         schema.name != null ||
         schema.schemas.length < 2 ||
         !_hasObjectMember(schema)) {
       return schema;
     }
-    // A reference resolved while parsing the members can take the preferred
-    // name. Hoist inline fields only once the parameter has its own name.
+    // Inline fields are hoisted only now: a reference resolved while parsing
+    // the members can have taken the preferred name.
     final model = allocateClassName('$owner${toPascalCase(name)}Parameter');
     return _hoisted[model] = AllOfSchema(
       name: model,
@@ -1418,6 +1398,12 @@ final class SchemaParser {
             _nameParameterFields(member, model)
           else
             member,
+        if (_acceptsExtras(raw) && _implicitlyOpen(schema.schemas))
+          const ObjectSchema(
+            properties: [],
+            required: [],
+            additionalProperties: true,
+          ),
       ],
     );
   }
@@ -1442,15 +1428,20 @@ final class SchemaParser {
         ],
       );
 
-  static bool _wasInlineMap(SchemaObject first) {
-    while (first is AllOfSchema &&
-        first.name == null &&
-        first.schemas.isNotEmpty) {
-      first = first.schemas.first;
+  /// Whether the parameter `allOf` [raw] takes undeclared keys: it says so, or
+  /// it says nothing and starts with an inline object, which on its own would
+  /// be a map.
+  static bool _acceptsExtras(Map<dynamic, dynamic> raw) {
+    final extras = raw['additionalProperties'];
+    if (extras != null) return extras == true;
+    Object? first = raw;
+    while (first is Map && first['allOf'] is List) {
+      first = (first['allOf'] as List).first;
     }
-    return first is ObjectSchema && first.name == null;
+    return first is Map && !first.containsKey(r'$ref');
   }
 
+  /// Whether no member declares an `additionalProperties` policy.
   static bool _implicitlyOpen(List<SchemaObject> members) {
     final seen = Set<AllOfSchema>.identity();
     bool open(SchemaObject member) => switch (member) {

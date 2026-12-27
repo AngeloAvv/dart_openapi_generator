@@ -1,5 +1,3 @@
-import 'dart:collection';
-
 import 'package:dart_openapi_generator/src/model/all_of_flattening.dart';
 import 'package:dart_openapi_generator/src/model/openapi_parse_exception.dart';
 import 'package:dart_openapi_generator/src/model/schema_object.dart';
@@ -14,39 +12,40 @@ SchemaParser _makeParser([Map<String, dynamic> doc = const {}]) {
   return SchemaParser(sourceMap, resolver);
 }
 
-class _CountedMembers extends UnmodifiableListView<SchemaObject> {
-  _CountedMembers(super.source);
-
-  int scans = 0;
-
-  @override
-  bool any(bool Function(SchemaObject) test) {
-    scans++;
-    return super.any(test);
-  }
-}
-
 void main() {
-  test(
-    'parameter naming scans shared scalar compositions once and keeps looking for objects',
-    () {
-      final members = _CountedMembers([
-        const PrimitiveSchema(primitiveType: 'string'),
-      ]);
-      final shared = AllOfSchema(schemas: members);
-      final scalar = AllOfSchema(schemas: [shared, shared]);
-      final parser = _makeParser();
-      expect(parser.nameParameter(scalar, 'Get', 'q'), same(scalar));
-      expect(members.scans, 1);
-      final mixed = AllOfSchema(
-        schemas: [scalar, const ObjectSchema(properties: [], required: [])],
-      );
-      expect(
-        parser.nameParameter(mixed, 'Get', 'filter').name,
-        'GetFilterParameter',
-      );
-    },
-  );
+  test('naming a parameter visits a shared composition once', () {
+    // Each level refers twice to the previous one: 2^40 paths to the string.
+    final parser = _makeParser({
+      'components': {
+        'schemas': {
+          'C0': {'type': 'string'},
+          for (var i = 1; i <= 40; i++)
+            'C$i': {
+              'allOf': [
+                {r'$ref': '#/components/schemas/C${i - 1}'},
+                {r'$ref': '#/components/schemas/C${i - 1}'},
+              ],
+            },
+        },
+      },
+    });
+    String? nameOf(Map<String, dynamic> last) =>
+        parser
+            .parseParameter(
+              {
+                'allOf': [
+                  {r'$ref': '#/components/schemas/C40'},
+                  last,
+                ],
+              },
+              '#',
+              'Get',
+              'filter',
+            )
+            .name;
+    expect(nameOf({'type': 'string'}), isNull);
+    expect(nameOf({'type': 'object'}), 'GetFilterParameter');
+  });
 
   test('outer additionalProperties controls extras on open allOf members', () {
     Object? extras(Object policy) {
@@ -89,11 +88,9 @@ void main() {
               )
               as AllOfSchema;
       expect(
-        (schema.schemas.first as ObjectSchema).additionalProperties,
-        isNull,
+        flattenAllOf(schema).additionalProperties,
+        policy == false ? isNot(isTrue) : isA<PrimitiveSchema>(),
       );
-      final extras = (schema.schemas.last as ObjectSchema).additionalProperties;
-      expect(extras, policy == false ? isFalse : isA<PrimitiveSchema>());
     }
   });
 

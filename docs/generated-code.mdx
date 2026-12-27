@@ -347,6 +347,11 @@ properties and `required` names of all three. A member's `additionalProperties` 
 `anyOf`, array or primitive, is skipped with a build warning naming the schema. An `anyOf` of
 a single `$ref` and `{type: 'null'}` is that `$ref`, so it is merged like one.
 
+A parameter typed by an inline `allOf` of several objects gets a merged model too, named
+`<Operation><Parameter>Parameter`. In an exploded `form` query its fields are sent as query
+keys of their own; a field with the name of another argument is sent only when that argument
+is not.
+
 Generated object models read and write extras alongside declared JSON fields, including
 inherited fields. `toJson()` ignores entries in the extras map whose keys match declared
 fields, including read-only fields. See the changelog for migration from the old nested format.

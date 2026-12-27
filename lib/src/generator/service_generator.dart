@@ -680,20 +680,15 @@ final class ServiceGenerator {
     final decodedClass = returnType.decodedClass;
     final bool isPolymorphic = _layout.isPolymorphicUnion(decodedClass);
 
-    // Every exploded object in this operation writes to the same query.
-    final checkSpreads = queryParams.any(_isMergedSpread);
-    final includeField =
-        checkSpreads ? 'includeField_(e.key, e.value)' : 'e.value != null';
     return Block.of([
       ..._buildWarningComments(op),
       ..._buildHeaderStatements(headerParams, names),
-      if (checkSpreads) ..._mergedQueryFields(queryParams, names),
-      ..._buildReservedQueryStatements(queryParams, names, includeField),
+      ..._buildReservedQueryStatements(queryParams, names),
       ..._buildQueryStatements(
         queryParams.where((p) => !_isReserved(p)).toList(),
         names,
-        includeField,
       ),
+      ..._buildMergedSpreadStatements(queryParams, names),
       for (final statement in body.statements) Code(statement),
       ..._buildDioCallStatements(
         op,
@@ -780,6 +775,8 @@ final class ServiceGenerator {
     ];
   }
 
+  /// Whether [p] is an inline `allOf` whose fields become query keys of their
+  /// own (an exploded `form` object).
   bool _isMergedSpread(ParameterObject p) {
     final schema = p.schema;
     if (p.location != 'query' ||
@@ -792,64 +789,56 @@ final class ServiceGenerator {
     return style.style == ParameterStyle.form && style.explode;
   }
 
-  // Compare scalar values before either Dio or allowReserved encodes them.
-  // An explicit argument owns its key regardless of declaration order.
-  List<Code> _mergedQueryFields(
-    List<ParameterObject> params,
+  /// The statements adding the fields of the [_isMergedSpread] parameters.
+  ///
+  /// They run after every other query statement and only add keys that are not
+  /// sent yet, so a field contributed by a later `allOf` member never replaces
+  /// or repeats the value of another parameter.
+  List<Code> _buildMergedSpreadStatements(
+    List<ParameterObject> queryParams,
     _ParameterNames names,
   ) {
-    final values = <String>[];
-    for (final p in params) {
-      if (p.location != 'query' || p.contentMediaType != null) continue;
-      final schema = _effectiveSchema(p.schema);
-      if (schema is! PrimitiveSchema && schema is! EnumSchema) continue;
+    final unsent = [
+      'e.value != null',
+      if (queryParams.any((p) => !_isReserved(p)))
+        '!queryParameters.containsKey(e.key)',
+      if (queryParams.any(_isReserved))
+        '!reservedQuery.any((pair) => '
+            r"pair.startsWith('${Uri.encodeQueryComponent(e.key)}='))",
+    ].join(' && ');
+    final statements = <Code>[];
+    for (final p in queryParams.where(_isMergedSpread)) {
+      // Only for its warnings: [_isMergedSpread] has checked the result.
+      ParameterSerialization.resolve(
+        p,
+        ParameterValueKind.object,
+        onWarning: onWarning,
+      );
       final dart = names[p]!;
       final guard = p.isAlwaysSent ? '' : 'if ($dart != null) ';
-      values.add(
-        '$guard${dartStringLiteral(p.name)}: ${_scalarText(dart, p.schema)}',
+      final add =
+          p.allowReserved
+              ? "reservedQuery.add(Uri.encodeQueryComponent(e.key) + '=' + "
+                  "${_reserved('e.value.toString()')});"
+              : 'queryParameters[e.key] = e.value;';
+      statements.add(
+        Code(
+          '$guard{ for (final e in ${_entriesText(dart, p.schema)}) { '
+          'if ($unsent) { $add } } }',
+        ),
       );
     }
-    return [
-      Code("final queryValues_ = <String, Object?>{${values.join(',')}};"),
-      const Code(r"""
-        bool sameField_(Object? a, Object? b) {
-          if (a is Map || b is Map) {
-            return a is Map && b is Map && a.length == b.length &&
-                a.keys.every((key) => b.containsKey(key) && sameField_(a[key], b[key]));
-          }
-          if (a is List || b is List) {
-            if (a is! List || b is! List || a.length != b.length) return false;
-            for (var i = 0; i < a.length; i++) {
-              if (!sameField_(a[i], b[i])) return false;
-            }
-            return true;
-          }
-          return a == null || b == null ? a == b : a.toString() == b.toString();
-        }
-        bool includeField_(String key, Object? value) {
-          if (value == null) return false;
-          final previous = queryValues_[key];
-          if (previous == null) {
-            queryValues_[key] = value;
-            return true;
-          }
-          if (!sameField_(previous, value)) {
-            throw ArgumentError('Conflicting query key "$key".');
-          }
-          return false;
-        }
-      """),
-    ];
+    return statements;
   }
 
   List<Code> _buildQueryStatements(
     List<ParameterObject> queryParams,
     _ParameterNames names,
-    String includeField,
   ) {
     if (queryParams.isEmpty) return const [];
     final entries = [
-      for (final p in queryParams) (p, _queryEntry(p, names, includeField)),
+      for (final p in queryParams)
+        if (!_isMergedSpread(p)) (p, _queryEntry(p, names)),
     ];
     return [
       declareFinal('queryParameters')
@@ -901,7 +890,6 @@ final class ServiceGenerator {
   ({Expression? value, Expression? spread}) _queryEntry(
     ParameterObject p,
     _ParameterNames names,
-    String includeField,
   ) {
     // A `content` parameter is one encoded value, whatever its style.
     if (_isJsonParam(p)) {
@@ -933,7 +921,6 @@ final class ServiceGenerator {
                 ? _queryEntry(
                   list,
                   Map.identity()..[list] = _presentItems('v'),
-                  includeField,
                 ).value
                 : null;
         final fields =
@@ -941,7 +928,6 @@ final class ServiceGenerator {
                 ? _queryEntry(
                   object,
                   Map.identity()..[object] = _stringKeys('v'),
-                  includeField,
                 )
                 : null;
         final name = _emit(literalString(p.name));
@@ -985,14 +971,10 @@ final class ServiceGenerator {
                 : dart;
         // A property the model leaves null is not sent.
         final entries = CodeExpression(Code('${_emit(map)}.entries'));
-        final include =
-            serialization.style == ParameterStyle.form && serialization.explode
-                ? includeField
-                : 'e.value != null';
         final present = CodeExpression(
           Code(
             '{for (final e in ${_emit(entries)}) '
-            'if ($include) e.key: e.value}',
+            'if (e.value != null) e.key: e.value}',
           ),
         );
         if (serialization.style == ParameterStyle.deepObject) {
@@ -1143,28 +1125,23 @@ final class ServiceGenerator {
   List<Code> _buildReservedQueryStatements(
     List<ParameterObject> queryParams,
     _ParameterNames names,
-    String includeField,
   ) {
     final reserved = queryParams.where(_isReserved).toList();
     if (reserved.isEmpty) return const [];
     return [
       const Code('final reservedQuery = <String>[];'),
-      for (final p in reserved)
+      for (final p in reserved.where((p) => !_isMergedSpread(p)))
         if (p.isAlwaysSent)
-          Code(_reservedStatement(p, names, includeField))
+          Code(_reservedStatement(p, names))
         else
           Code(
             'if (${names[p]!} != null) '
-            '{ ${_reservedStatement(p, names, includeField)} }',
+            '{ ${_reservedStatement(p, names)} }',
           ),
     ];
   }
 
-  String _reservedStatement(
-    ParameterObject p,
-    _ParameterNames names,
-    String includeField,
-  ) {
+  String _reservedStatement(ParameterObject p, _ParameterNames names) {
     final dart = names[p]!;
     if (p.location == 'querystring') return _querystringStatement(p, names);
     final key = Uri.encodeQueryComponent(p.name);
@@ -1192,10 +1169,10 @@ final class ServiceGenerator {
           'switch (${_unionValue(union, dart)}) {',
           if (shapes.list)
             'case final List<Object?> v: '
-                '${_reservedStatement(list, Map.identity()..[list] = _presentItems('v'), includeField)}',
+                '${_reservedStatement(list, Map.identity()..[list] = _presentItems('v'))}',
           if (shapes.map)
             'case final Map<Object?, Object?> v: '
-                '${_reservedStatement(object, Map.identity()..[object] = _stringKeys('v'), includeField)}',
+                '${_reservedStatement(object, Map.identity()..[object] = _stringKeys('v'))}',
           'case final v: ${scalar('v.toString()')} }',
         ].join(' ');
       case ParameterValueKind.array:
@@ -1222,7 +1199,7 @@ final class ServiceGenerator {
         }
         if (serialization.explode) {
           return 'reservedQuery.addAll([for (final e in $entries) '
-              "if ($includeField) $name + '=' + $value]);";
+              "if (e.value != null) $name + '=' + $value]);";
         }
         return 'reservedQuery.add($eq + [for (final e in $entries) '
             "if (e.value != null) ...[${_reserved('e.key')}, $value]].join(','));";
