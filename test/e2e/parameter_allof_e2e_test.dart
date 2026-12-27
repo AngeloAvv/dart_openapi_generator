@@ -4,7 +4,7 @@ import '../support/e2e.dart';
 import '../support/fixtures.dart';
 
 void main() {
-  test('a composed parameter sends fields from both references', () async {
+  test('a composed parameter sends referenced and sibling fields', () async {
     final generated = await generateFixture('parameter_allof.yaml');
     expect(
       await runGeneratedSource(generated.files, r"""
@@ -21,11 +21,22 @@ Future<void> main(List<String> args, SendPort port) async {
   await ApiClient(dio: dio).items.search(
     term: 'abc',
     ids: [7],
-    filter: SearchFilterParameter(id: 'a', page: 2),
+    filter: SearchFilterParameter(id: 'a', page: 2, limit: 3),
+    detail: SearchDetailParameter(id: 'c', offset: 4),
+    original: Item(id: 'b'),
   );
 }
 """),
-      {'id': 'a', 'page': '2', 'term': 'abc', 'ids': '7'},
+      {
+        'id': 'a',
+        'page': '2',
+        'limit': '3',
+        'detail[id]': 'c',
+        'detail[offset]': '4',
+        'original': 'id,b',
+        'term': 'abc',
+        'ids': '7',
+      },
     );
   });
 }

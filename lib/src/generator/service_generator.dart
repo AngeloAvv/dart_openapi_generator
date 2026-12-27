@@ -435,6 +435,7 @@ final class ServiceGenerator {
         parameters
             .where((p) => p.location == 'query' || p.location == 'querystring')
             .toList();
+    _validateQueryKeys(op, queryParams);
     final headerParams =
         parameters.where((p) => p.location == 'header').toList();
     final cookieParams =
@@ -687,7 +688,6 @@ final class ServiceGenerator {
       ..._buildHeaderStatements(headerParams, names),
       ..._buildReservedQueryStatements(queryParams, names),
       ..._buildQueryStatements(
-        op,
         queryParams.where((p) => !_isReserved(p)).toList(),
         names,
       ),
@@ -777,8 +777,44 @@ final class ServiceGenerator {
     ];
   }
 
-  // An exploded object contributes its writable fields directly to Dio's
-  // query map. Its parameter name is not itself a key.
+  // Reserved pairs and Dio's query map end up in the same query string.
+  void _validateQueryKeys(OperationItem op, List<ParameterObject> parameters) {
+    if (parameters.length < 2) return;
+    final mapKeys = <String, String>{};
+    final wireKeys = <String, String>{};
+    for (final p in parameters) {
+      if (p.location != 'query') continue;
+      void claim(Map<String, String> owners, String key) {
+        final owner = owners.putIfAbsent(key, () => p.name);
+        if (owner != p.name) {
+          throw OpenApiParseException(
+            'Query parameters "$owner" and "${p.name}" conflict on key "$key". '
+            'Use distinct keys or set explode: false on the object parameter.',
+            jsonPointer: '${op.path}:${op.method}',
+          );
+        }
+      }
+
+      final object =
+          p.contentMediaType == null &&
+          _parameterKind(p.schema) == ParameterValueKind.object;
+      final serialization =
+          object
+              ? ParameterSerialization.resolve(p, ParameterValueKind.object)
+              : null;
+      final deep = serialization?.style == ParameterStyle.deepObject;
+      // Dio stores a deep object under its own name before encoding brackets.
+      // Reserved parameters bypass that map and go straight to the URI.
+      if (deep && !_isReserved(p)) claim(mapKeys, p.name);
+      final keys =
+          deep || serialization?.explode == true ? _spreadKeys(p) : [p.name];
+      for (final key in keys) {
+        if (!deep && !_isReserved(p)) claim(mapKeys, key);
+        claim(wireKeys, deep ? '${p.name}[$key]' : key);
+      }
+    }
+  }
+
   Iterable<String> _spreadKeys(ParameterObject p) {
     final fields = switch (_effectiveSchema(p.schema)) {
       ObjectSchema(:final properties) => properties,
@@ -791,29 +827,11 @@ final class ServiceGenerator {
   }
 
   List<Code> _buildQueryStatements(
-    OperationItem op,
     List<ParameterObject> queryParams,
     _ParameterNames names,
   ) {
     if (queryParams.isEmpty) return const [];
     final entries = [for (final p in queryParams) (p, _queryEntry(p, names))];
-    final standalone = {
-      for (final (p, entry) in entries)
-        if (entry.value != null) p.name,
-    };
-    for (final (p, entry) in entries) {
-      if (entry.spread == null || standalone.isEmpty) continue;
-      for (final key in _spreadKeys(p)) {
-        if (standalone.contains(key)) {
-          throw OpenApiParseException(
-            'Exploded query parameter "${p.name}" writes the same key as '
-            'query parameter "$key". Use distinct keys or set explode: false '
-            'on "${p.name}".',
-            jsonPointer: '${op.path}:${op.method}',
-          );
-        }
-      }
-    }
     return [
       declareFinal('queryParameters')
           .assign(

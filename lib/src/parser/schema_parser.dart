@@ -127,6 +127,7 @@ final class SchemaParser {
     String? name, {
     String? owner,
     bool inherit = false,
+    bool isParameter = false,
   }) {
     // Resolve the target without changing the schema shared by other uses.
     final ref = raw[r'$ref'];
@@ -146,7 +147,13 @@ final class SchemaParser {
 
     // 3. allOf → AllOfSchema
     if (raw.containsKey('allOf')) {
-      return _parseAllOf(raw, jsonPointer, name, owner);
+      return _parseAllOf(
+        raw,
+        jsonPointer,
+        name,
+        owner,
+        isParameter: isParameter,
+      );
     }
 
     // 4. oneOf → OneOfSchema
@@ -343,8 +350,9 @@ final class SchemaParser {
     Map<String, dynamic> raw,
     String pointer,
     String? name,
-    String? owner,
-  ) {
+    String? owner, {
+    required bool isParameter,
+  }) {
     final allOfList = raw['allOf'] as List?;
     if (allOfList == null || allOfList.isEmpty) {
       throw OpenApiParseException(
@@ -354,7 +362,7 @@ final class SchemaParser {
       );
     }
     // `properties` and a typed `additionalProperties` declared beside the
-    // `allOf` of a component schema are one more object member. It goes first,
+    // `allOf` of a component or parameter form another object member. It goes first,
     // so that on a name conflict its property is the one kept when the members
     // are merged. A `required`-only sibling adds no fields but still makes
     // inherited ones required. A boolean `additionalProperties` adds nothing
@@ -382,7 +390,8 @@ final class SchemaParser {
         raw.containsKey('additionalProperties') ||
         raw.containsKey('properties') ||
         raw.containsKey('required');
-    final hasSiblings = name != null && (addsMembers || definesObject);
+    final hasSiblings =
+        (name != null || isParameter) && (addsMembers || definesObject);
     // The siblings are parsed before the members: they win a name conflict
     // when merged, so their inline enums must claim the hoisted names first.
     // Whether they apply depends on the members, so what they hoisted is taken

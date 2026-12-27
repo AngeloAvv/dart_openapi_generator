@@ -18,6 +18,7 @@
           },
           {
             "name": "like",
+            "explode": false,
             "in": "query",
             "schema": {
               "$ref": "#/components/schemas/User",

@@ -12,6 +12,21 @@ paths:
             allOf:
               - $ref: '#/components/schemas/Item'
               - $ref: '#/components/schemas/Extra'
+            properties: {limit: {type: integer}}
+        - name: detail
+          in: query
+          style: deepObject
+          explode: true
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Item'
+            properties: {offset: {type: integer}}
+        - name: original
+          in: query
+          explode: false
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Item'
         - name: term
           in: query
           schema:

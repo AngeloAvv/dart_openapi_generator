@@ -454,9 +454,11 @@ final class OperationParser {
       final schemaRaw = paramMap['schema'];
       final contentRaw = paramMap['content'];
       if (schemaRaw is Map) {
-        schema = _schemaParser.parse(
+        schema = _schemaParser.parseWithName(
           Map<String, dynamic>.from(schemaRaw),
           '$paramPointer/schema',
+          null,
+          isParameter: true,
         );
       } else if (contentRaw is Map && contentRaw.isNotEmpty) {
         contentMediaType = selectMediaType(contentRaw.keys.cast<String>());
@@ -465,10 +467,12 @@ final class OperationParser {
         usedSchema = contentSchema;
         schema =
             contentSchema is Map
-                ? _schemaParser.parse(
+                ? _schemaParser.parseWithName(
                   Map<String, dynamic>.from(contentSchema),
                   '$paramPointer/content/'
                   '${_encodePointerSegment(contentMediaType!)}/schema',
+                  null,
+                  isParameter: true,
                 )
                 : const PrimitiveSchema(primitiveType: 'string');
       } else {

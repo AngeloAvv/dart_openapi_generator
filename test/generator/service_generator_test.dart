@@ -78,7 +78,13 @@ SchemaObject _wrappedList(bool nullable) {
 
 void main() {
   group('composed query parameters', () {
-    void generate({bool? explode, bool readOnly = false, String? style}) {
+    void generate({
+      bool? explode,
+      bool readOnly = false,
+      String? style,
+      bool reserved = false,
+      bool twoObjects = false,
+    }) {
       final filter = AllOfSchema(
         name: 'Filter',
         schemas: [
@@ -104,17 +110,26 @@ void main() {
             method: 'get',
             tags: ['items'],
             parameters: [
-              const ParameterObject(
-                name: 'page',
-                location: 'query',
-                required: true,
-                schema: _intSchema,
-              ),
+              if (twoObjects)
+                ParameterObject(
+                  name: 'other',
+                  location: 'query',
+                  required: false,
+                  schema: filter,
+                )
+              else
+                const ParameterObject(
+                  name: 'page',
+                  location: 'query',
+                  required: true,
+                  schema: _intSchema,
+                ),
               ParameterObject(
                 name: 'filter',
                 location: 'query',
                 required: false,
                 schema: filter,
+                allowReserved: reserved,
                 explode: explode,
                 style: style,
               ),
@@ -140,9 +155,31 @@ void main() {
       );
     });
 
+    test('rejects overlapping fields from two exploded objects', () {
+      expect(
+        () => generate(twoObjects: true),
+        throwsA(
+          isA<OpenApiParseException>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains('page'), contains('filter'), contains('other')),
+          ),
+        ),
+      );
+    });
+
+    test('rejects a reserved query field duplicating an ordinary key', () {
+      expect(
+        () => generate(reserved: true),
+        throwsA(isA<OpenApiParseException>()),
+      );
+      generate(reserved: true, explode: false);
+    });
+
     test('allows fields that do not spread into the query map', () {
       generate(explode: false);
       generate(style: 'deepObject');
+      generate(style: 'deepObject', reserved: true);
       generate(readOnly: true);
     });
   });
