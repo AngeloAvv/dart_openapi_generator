@@ -12,6 +12,16 @@ paths:
             allOf:
               - $ref: '#/components/schemas/Item'
               - $ref: '#/components/schemas/Extra'
+        - name: term
+          in: query
+          schema:
+            allOf: [{type: string}, {type: string, minLength: 1}]
+        - name: ids
+          in: query
+          schema:
+            allOf:
+              - {type: array, items: {type: integer}}
+              - {type: array, items: {type: integer}, minItems: 1}
       responses:
         '204': {description: ok}
 components:

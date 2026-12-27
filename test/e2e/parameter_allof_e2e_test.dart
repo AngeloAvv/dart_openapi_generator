@@ -19,11 +19,13 @@ Future<void> main(List<String> args, SendPort port) async {
     handler.resolve(Response(requestOptions: options, statusCode: 204));
   }));
   await ApiClient(dio: dio).items.search(
+    term: 'abc',
+    ids: [7],
     filter: SearchFilterParameter(id: 'a', page: 2),
   );
 }
 """),
-      {'id': 'a', 'page': '2'},
+      {'id': 'a', 'page': '2', 'term': 'abc', 'ids': '7'},
     );
   });
 }

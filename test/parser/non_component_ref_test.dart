@@ -29,6 +29,90 @@ SpecDocument _parseSpec(
 Map<String, dynamic> _ref(String pointer) => {r'$ref': pointer};
 
 void main() {
+  for (final overridden in [true, false]) {
+    test('a later response keeps its name when a path parameter is '
+        '${overridden ? "overridden" : "shared"}', () {
+      const filter = {'name': 'filter', 'in': 'query'};
+      final doc = _parseSpec(
+        {
+          'Order': {
+            'type': 'object',
+            r'$defs': {
+              'FilterParameter': {
+                'type': 'object',
+                'properties': {
+                  'id': {'type': 'string'},
+                },
+              },
+            },
+          },
+        },
+        {
+          '/order': {
+            'parameters': [
+              {
+                ...filter,
+                'schema': {
+                  'allOf': [
+                    {'type': 'object'},
+                    {'type': 'object'},
+                  ],
+                },
+              },
+            ],
+            for (final method in ['get', 'post'])
+              method: {
+                if (overridden)
+                  'parameters': [
+                    {
+                      ...filter,
+                      'schema': {'type': 'string'},
+                    },
+                  ],
+                'responses': {
+                  '204': {'description': 'ok'},
+                },
+              },
+          },
+          '/later': {
+            'get': {
+              'responses': {
+                '200': {
+                  'description': 'ok',
+                  'content': {
+                    'application/json': {
+                      'schema': _ref(
+                        r'#/components/schemas/Order/$defs/FilterParameter',
+                      ),
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      );
+      expect(
+        doc.operations.last.responses['200']!.schema!.name,
+        'OrderFilterParameter',
+      );
+      expect(
+        doc.schemas.keys,
+        unorderedEquals([
+          'Order',
+          'OrderFilterParameter',
+          if (!overridden) 'OrderFilterParameter2',
+        ]),
+      );
+      for (final op in doc.operations.take(2)) {
+        expect(
+          op.parameters.single.schema.name,
+          overridden ? null : 'OrderFilterParameter2',
+        );
+      }
+    });
+  }
+
   group(r'$ref to a non-component pointer', () {
     final order = {
       'type': 'object',

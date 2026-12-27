@@ -23,6 +23,8 @@ const _kStandardMethods = {
 /// Methods whose request body is never sent: they get no alternative bodies.
 const _kBodylessMethods = {'get', 'head', 'options'};
 
+typedef _Parameters = Map<(String, String), ParameterObject Function()>;
+
 /// Parses the `paths` object from a raw spec map into a list of [OperationItem]s.
 ///
 /// Handles:
@@ -185,7 +187,9 @@ final class OperationParser {
     String specVersion, {
     List<SecurityRequirement> documentSecurity = const [],
   }) {
-    final operations = <OperationItem>[];
+    // Allocate parameter models last so they cannot take names from schemas
+    // resolved by later operations.
+    final operations = <OperationItem Function()>[];
     final baseNames = _allocateBaseNames(paths, specVersion);
     // Model names of the primary bodies and responses of every operation,
     // and then of the further media types as they are handed out: a model of
@@ -232,7 +236,7 @@ final class OperationParser {
       }
     });
 
-    return operations;
+    return [for (final build in operations) build()];
   }
 
   Iterable<(String, Map, String)> _pathOperations(
@@ -322,12 +326,12 @@ final class OperationParser {
     return candidate;
   }
 
-  OperationItem _parseOperation(
+  OperationItem Function() _parseOperation(
     Map<String, dynamic> op,
     String method,
     String path,
     String pointer,
-    List<ParameterObject> pathLevelParams,
+    _Parameters pathLevelParams,
     List<ServerObject> pathServers,
     List<SecurityRequirement> documentSecurity,
     String baseName,
@@ -348,7 +352,7 @@ final class OperationParser {
       pointer,
       baseName,
     );
-    final mergedParams = _mergeParameters(pathLevelParams, opParams);
+    final mergedParams = {...pathLevelParams, ...opParams};
 
     // Request body
     RequestBodyObject? requestBody;
@@ -386,14 +390,14 @@ final class OperationParser {
       );
     });
 
-    return OperationItem(
+    return () => OperationItem(
       path: path,
       method: method,
       operationId: operationId,
       summary: summary,
       description: description,
       tags: tags,
-      parameters: mergedParams,
+      parameters: [for (final build in mergedParams.values) build()],
       requestBody: requestBody,
       responses: responses,
       security: security,
@@ -402,12 +406,12 @@ final class OperationParser {
     );
   }
 
-  List<ParameterObject> _parseParameters(
+  _Parameters _parseParameters(
     List<dynamic> rawList,
     String pointer,
     String owner,
   ) {
-    final params = <ParameterObject>[];
+    final _Parameters params = {};
     for (var i = 0; i < rawList.length; i++) {
       final raw = rawList[i];
       if (raw is! Map) continue;
@@ -472,25 +476,26 @@ final class OperationParser {
         schema = const PrimitiveSchema(primitiveType: 'string');
       }
 
-      params.add(
-        ParameterObject(
-          name: name,
-          location: location,
-          description: description ?? _refSiblingDescription(usedSchema),
-          required: required,
-          schema: _schemaParser.nameParameter(schema, owner, name),
-          style: style,
-          explode: explode,
-          contentMediaType: contentMediaType,
-          allowReserved: allowReserved,
-          // A path segment has no way to say `null`.
-          isNullable:
-              location != 'path' &&
-              usedSchema is Map &&
-              usedSchema[r'$ref'] is String &&
-              usedSchema['nullable'] == true,
-        ),
+      // Only surviving parameters claim names. Cache the result so operations
+      // inheriting the same path parameter share a single model.
+      late final parameter = ParameterObject(
+        name: name,
+        location: location,
+        description: description ?? _refSiblingDescription(usedSchema),
+        required: required,
+        schema: _schemaParser.nameParameter(schema, owner, name),
+        style: style,
+        explode: explode,
+        contentMediaType: contentMediaType,
+        allowReserved: allowReserved,
+        // A path segment has no way to say `null`.
+        isNullable:
+            location != 'path' &&
+            usedSchema is Map &&
+            usedSchema[r'$ref'] is String &&
+            usedSchema['nullable'] == true,
       );
+      params[(name, location)] = () => parameter;
     }
     return params;
   }
@@ -594,22 +599,6 @@ final class OperationParser {
       });
     }
     return (merged, sources);
-  }
-
-  /// Merges path-level and operation-level parameters.
-  /// Operation-level params with the same name+location override path-level ones.
-  List<ParameterObject> _mergeParameters(
-    List<ParameterObject> pathLevel,
-    List<ParameterObject> opLevel,
-  ) {
-    final merged = <String, ParameterObject>{};
-    for (final p in pathLevel) {
-      merged['${p.name}:${p.location}'] = p;
-    }
-    for (final p in opLevel) {
-      merged['${p.name}:${p.location}'] = p; // overrides
-    }
-    return merged.values.toList();
   }
 
   RequestBodyObject _parseRequestBody(

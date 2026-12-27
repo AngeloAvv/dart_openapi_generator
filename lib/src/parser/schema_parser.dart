@@ -1353,12 +1353,19 @@ final class SchemaParser {
     );
   }
 
-  /// A multi-member parameter needs the merged model, while single-member
-  /// wrappers keep the type of the referenced component.
+  /// Only object compositions need a merged model. Anonymous scalar and
+  /// array compositions keep the wire type of their first member.
   SchemaObject nameParameter(SchemaObject schema, String owner, String name) =>
-      schema is AllOfSchema && schema.name == null && schema.schemas.length > 1
+      schema is AllOfSchema &&
+              schema.name == null &&
+              schema.schemas.length > 1 &&
+              _hasObjectMember(schema)
           ? _registerHoisted(schema, '$owner${toPascalCase(name)}Parameter')
           : schema;
+
+  static bool _hasObjectMember(SchemaObject schema) =>
+      schema is ObjectSchema ||
+      (schema is AllOfSchema && schema.schemas.any(_hasObjectMember));
 
   /// Names the inline items of the inline array response [schema] after
   /// [owner], so that they get a model. A component array is left as it is:
