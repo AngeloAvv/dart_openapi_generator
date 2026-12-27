@@ -779,6 +779,13 @@ final class ServiceGenerator {
     _ParameterNames names,
   ) {
     if (queryParams.isEmpty) return const [];
+    final requiredScalars = {
+      for (final p in queryParams)
+        if (p.isAlwaysSent &&
+            (_effectiveSchema(p.schema) is PrimitiveSchema ||
+                _effectiveSchema(p.schema) is EnumSchema))
+          p.name,
+    };
     final entries = [for (final p in queryParams) (p, _queryEntry(p, names))];
     return [
       declareFinal('queryParameters')
@@ -797,11 +804,11 @@ final class ServiceGenerator {
       for (final (p, entry) in entries)
         if (!p.isAlwaysSent || entry.value == null)
           if (p.isAlwaysSent)
-            ..._queryStatement(p, entry)
+            ..._queryStatement(p, entry, requiredScalars)
           else
             ifStatement(
               refer(names[p]!).notEqualTo(literalNull),
-              then: Block.of(_queryStatement(p, entry)),
+              then: Block.of(_queryStatement(p, entry, requiredScalars)),
             ),
     ];
   }
@@ -809,11 +816,25 @@ final class ServiceGenerator {
   List<Code> _queryStatement(
     ParameterObject p,
     ({Expression? value, Expression? spread}) entry,
+    Set<String> requiredScalars,
   ) => [
     if (entry.value != null)
       refer(
         'queryParameters',
       ).index(literalString(p.name)).assign(entry.value!).statement
+    else if (p.schema case AllOfSchema(
+      isParameterModel: true,
+    ) when requiredScalars.isNotEmpty)
+      // A newly merged field must not silently replace a required argument.
+      // The spread already excludes nulls, so absent fields remain valid.
+      Code(
+        'for (final field in ${_emit(entry.spread!)}.entries) {'
+        'if (const <String>{${requiredScalars.map(dartStringLiteral).join(',')}}.contains(field.key)) {'
+        r"throw ArgumentError('Duplicate query key ${field.key}.');"
+        '}'
+        'queryParameters[field.key] = field.value;'
+        '}',
+      )
     else
       refer(
         'queryParameters',

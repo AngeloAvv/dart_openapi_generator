@@ -44,6 +44,26 @@ paths:
               - {type: array, items: {type: integer}, minItems: 1}
       responses:
         '204': {description: ok}
+  /browse:
+    get:
+      operationId: browse
+      tags: [items]
+      parameters:
+        - name: filter
+          in: query
+          schema:
+            allOf:
+              - {type: object, properties: {id: {type: string}}}
+              - $ref: '#/components/schemas/Extra'
+        - name: byRef
+          in: query
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Item'
+              - $ref: '#/components/schemas/Extra'
+        - {name: page, in: query, required: true, schema: {type: integer}}
+      responses:
+        '204': {description: ok}
 components:
   schemas:
     Item: {type: object, properties: {id: {type: string}}}

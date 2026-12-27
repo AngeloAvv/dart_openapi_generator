@@ -133,7 +133,11 @@ final class ArraySchema extends SchemaObject {
 final class AllOfSchema extends SchemaObject {
   final List<SchemaObject> schemas;
 
+  /// Whether this model was created for an inline composed parameter.
+  final bool isParameterModel;
+
   const AllOfSchema({
+    this.isParameterModel = false,
     super.name,
     super.description,
     super.isNullable,

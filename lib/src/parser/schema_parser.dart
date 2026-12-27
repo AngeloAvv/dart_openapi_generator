@@ -435,6 +435,24 @@ final class SchemaParser {
         ),
       );
     }
+    // An inline first object used to accept a wire map. Keep its extension
+    // keys when no member specifies an additional-properties policy.
+    if (isParameter &&
+        schemas.length > 1 &&
+        raw['additionalProperties'] == null &&
+        schemas.first is ObjectSchema &&
+        schemas.first.name == null) {
+      final first = schemas.first as ObjectSchema;
+      if (_implicitlyOpen(schemas)) {
+        schemas[0] = ObjectSchema(
+          description: first.description,
+          isNullable: first.isNullable,
+          properties: first.properties,
+          required: first.required,
+          additionalProperties: true,
+        );
+      }
+    }
     // An untyped member constrains nothing, so beside siblings it is dropped
     // and the siblings stay the object; alone it keeps the alias untyped.
     final untypedMembers = schemas.where(isUntypedSchema).toList();
@@ -902,6 +920,7 @@ final class SchemaParser {
       ),
       AllOfSchema() => AllOfSchema(
         name: name,
+        isParameterModel: schema.isParameterModel,
         description: description,
         isNullable: isNullable,
         schemas: schema.schemas,
@@ -1389,6 +1408,7 @@ final class SchemaParser {
     final model = allocateClassName('$owner${toPascalCase(name)}Parameter');
     return _hoisted[model] = AllOfSchema(
       name: model,
+      isParameterModel: true,
       description: schema.description,
       isNullable: schema.isNullable,
       schemas: [
@@ -1420,6 +1440,17 @@ final class SchemaParser {
             ),
         ],
       );
+
+  static bool _implicitlyOpen(List<SchemaObject> members) {
+    final seen = Set<AllOfSchema>.identity();
+    bool open(SchemaObject member) => switch (member) {
+      ObjectSchema() => member.additionalProperties == null,
+      AllOfSchema() => !seen.add(member) || member.schemas.every(open),
+      AnySchema() => true,
+      _ => false,
+    };
+    return members.every(open);
+  }
 
   static bool _hasObjectMember(AllOfSchema schema) {
     final seen = Set<AllOfSchema>.identity();

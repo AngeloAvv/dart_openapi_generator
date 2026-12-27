@@ -47,6 +47,33 @@ void main() {
     },
   );
 
+  test('merged parameters respect explicit additionalProperties policies', () {
+    for (final policy in [
+      false,
+      {'type': 'integer'},
+    ]) {
+      final schema =
+          _makeParser().parseParameter(
+                {
+                  'allOf': [
+                    {'type': 'object'},
+                    {'type': 'object', 'additionalProperties': policy},
+                  ],
+                },
+                '#',
+                'Browse',
+                'filter',
+              )
+              as AllOfSchema;
+      expect(
+        (schema.schemas.first as ObjectSchema).additionalProperties,
+        isNull,
+      );
+      final extras = (schema.schemas.last as ObjectSchema).additionalProperties;
+      expect(extras, policy == false ? isFalse : isA<PrimitiveSchema>());
+    }
+  });
+
   group('SchemaParser', () {
     group('ObjectSchema (PARSE-05)', () {
       test('type: object → ObjectSchema', () {
