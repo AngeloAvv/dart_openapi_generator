@@ -155,17 +155,9 @@ void main() {
       );
     });
 
-    test('rejects overlapping fields from two exploded objects', () {
-      expect(
-        () => generate(twoObjects: true),
-        throwsA(
-          isA<OpenApiParseException>().having(
-            (e) => e.message,
-            'message',
-            allOf(contains('page'), contains('filter'), contains('other')),
-          ),
-        ),
-      );
+    test('allows overlapping optional filters at generation time', () {
+      generate(twoObjects: true);
+      generate(twoObjects: true, reserved: true);
     });
 
     test('rejects a reserved query field duplicating an ordinary key', () {

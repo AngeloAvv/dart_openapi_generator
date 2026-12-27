@@ -4,6 +4,44 @@ import '../support/e2e.dart';
 import '../support/fixtures.dart';
 
 void main() {
+  test(
+    'nested Dio keys and reserved scalar keys coexist in either order',
+    () async {
+      final generated = await generateFixture('parameter_allof.yaml');
+      expect(
+        await runGeneratedSource(generated.files, r"""
+import 'dart:isolate';
+import 'package:dio/dio.dart';
+import 'generated/generated.dart';
+
+Future<void> main(List<String> args, SendPort port) async {
+  final dio = Dio();
+  final queries = <Map<String, List<String>>>[];
+  dio.interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
+    queries.add({for (final e in options.uri.queryParametersAll.entries) e.key: e.value.toList()});
+    handler.resolve(Response(requestOptions: options, statusCode: 204));
+  }));
+  final api = ApiClient(dio: dio).items;
+  final filter = Nested(paging: Paging(page: 1));
+  await api.nested(filter: filter, paging: 7);
+  await api.reversed(filter: filter, paging: 7);
+  try {
+    await api.nested(filter: filter, paging: 7, pagingPage: 2);
+    throw StateError('Expected a duplicate paging[page] error');
+  } on ArgumentError catch (error) {
+    if (!error.toString().contains('paging[page]')) rethrow;
+  }
+  port.send(queries);
+}
+"""),
+        List.filled(2, {
+          'paging': ['7'],
+          'paging[page]': ['1'],
+        }),
+      );
+    },
+  );
+
   test('a composed parameter sends referenced and sibling fields', () async {
     final generated = await generateFixture('parameter_allof.yaml');
     expect(

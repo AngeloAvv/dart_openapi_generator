@@ -435,7 +435,6 @@ final class ServiceGenerator {
         parameters
             .where((p) => p.location == 'query' || p.location == 'querystring')
             .toList();
-    _validateQueryKeys(op, queryParams);
     final headerParams =
         parameters.where((p) => p.location == 'header').toList();
     final cookieParams =
@@ -686,11 +685,7 @@ final class ServiceGenerator {
     return Block.of([
       ..._buildWarningComments(op),
       ..._buildHeaderStatements(headerParams, names),
-      ..._buildReservedQueryStatements(queryParams, names),
-      ..._buildQueryStatements(
-        queryParams.where((p) => !_isReserved(p)).toList(),
-        names,
-      ),
+      ..._queryStatements(op, queryParams, names),
       for (final statement in body.statements) Code(statement),
       ..._buildDioCallStatements(
         op,
@@ -777,59 +772,86 @@ final class ServiceGenerator {
     ];
   }
 
-  // Reserved pairs and Dio's query map end up in the same query string.
-  void _validateQueryKeys(OperationItem op, List<ParameterObject> parameters) {
-    if (parameters.length < 2) return;
-    final mapKeys = <String, String>{};
-    final wireKeys = <String, String>{};
-    for (final p in parameters) {
-      if (p.location != 'query') continue;
-      void claim(Map<String, String> owners, String key) {
-        final owner = owners.putIfAbsent(key, () => p.name);
-        if (owner != p.name) {
-          throw OpenApiParseException(
-            'Query parameters "$owner" and "${p.name}" conflict on key "$key". '
-            'Use distinct keys or set explode: false on the object parameter.',
-            jsonPointer: '${op.path}:${op.method}',
-          );
-        }
-      }
+  List<Code> _queryStatements(
+    OperationItem op,
+    List<ParameterObject> params,
+    _ParameterNames names,
+  ) {
+    final ordinary = params.where((p) => !_isReserved(p)).toList();
+    bool object(ParameterObject p) =>
+        p.contentMediaType == null &&
+        (_parameterKind(p.schema) == ParameterValueKind.object ||
+            _structuredUnion(p.schema) != null);
+    if (params.length < 2 || !params.any(object)) {
+      return [
+        ..._buildReservedQueryStatements(params, names),
+        ..._buildQueryStatements(ordinary, names),
+      ];
+    }
 
-      final object =
-          p.contentMediaType == null &&
-          _parameterKind(p.schema) == ParameterValueKind.object;
-      final serialization =
-          object
-              ? ParameterSerialization.resolve(p, ParameterValueKind.object)
-              : null;
-      final deep = serialization?.style == ParameterStyle.deepObject;
-      // Dio stores a deep object under its own name before encoding brackets.
-      // Reserved parameters bypass that map and go straight to the URI.
-      if (deep && !_isReserved(p)) claim(mapKeys, p.name);
-      final keys =
-          deep || serialization?.explode == true ? _spreadKeys(p) : [p.name];
-      for (final key in keys) {
-        if (!deep && !_isReserved(p)) claim(mapKeys, key);
-        claim(wireKeys, deep ? '${p.name}[$key]' : key);
+    // A standalone required key cannot be omitted to accommodate a filter.
+    // Nested Dio maps, however, emit bracketed keys on the wire.
+    final required = {
+      for (final p in params)
+        if (p.isAlwaysSent && !object(p)) p.name: p,
+    };
+    for (final p in params.where(object)) {
+      final style = ParameterSerialization.resolve(
+        p,
+        ParameterValueKind.object,
+      );
+      if (!style.explode || style.style == ParameterStyle.deepObject) continue;
+      final fields = switch (_effectiveSchema(p.schema)) {
+        ObjectSchema(:final properties) => properties,
+        final AllOfSchema schema => flattenAllOf(schema).properties.values,
+        _ => const <SchemaProperty>[],
+      };
+      for (final field in fields) {
+        final other = required[field.specName];
+        if (other == null || field.isReadOnly) continue;
+        if (_isReserved(other) &&
+            !_isReserved(p) &&
+            _parameterKind(field.schema) == ParameterValueKind.object) {
+          continue;
+        }
+        throw OpenApiParseException(
+          'Query parameters "${other.name}" and "${p.name}" conflict on key '
+          '"${field.specName}". Use distinct keys or set explode: false on the object parameter.',
+          jsonPointer: '${op.path}:${op.method}',
+        );
       }
     }
-  }
 
-  Iterable<String> _spreadKeys(ParameterObject p) {
-    final fields = switch (_effectiveSchema(p.schema)) {
-      ObjectSchema(:final properties) => properties,
-      final AllOfSchema schema => flattenAllOf(schema).properties.values,
-      _ => const <SchemaProperty>[],
-    };
-    return fields
-        .where((field) => !field.isReadOnly)
-        .map((field) => field.specName);
+    // Optional filters may share a declared field. Check only the entries
+    // actually sent, before addAll can overwrite an earlier argument.
+    final checkWire = params.any(_isReserved);
+    return [
+      if (checkWire)
+        const Code(r"""
+        final queryKeys_ = <String>{};
+        void claimKeys_(Iterable<String> pairs) {
+          final keys = {for (final pair in pairs)
+            if (pair.isNotEmpty) Uri.decodeQueryComponent(pair.split('=').first)};
+          for (final key in keys) {
+            if (!queryKeys_.add(key)) throw ArgumentError('Duplicate query key "$key".');
+          }
+        }
+      """),
+      ..._buildReservedQueryStatements(params, names, checkKeys: checkWire),
+      ..._buildQueryStatements(ordinary, names, checkKeys: true),
+      if (checkWire && ordinary.isNotEmpty)
+        Code(
+          "claimKeys_(${dioRef('Transformer')}.urlEncodeQueryMap("
+          "queryParameters, _dio.options.listFormat).split('&'));",
+        ),
+    ];
   }
 
   List<Code> _buildQueryStatements(
     List<ParameterObject> queryParams,
-    _ParameterNames names,
-  ) {
+    _ParameterNames names, {
+    bool checkKeys = false,
+  }) {
     if (queryParams.isEmpty) return const [];
     final entries = [for (final p in queryParams) (p, _queryEntry(p, names))];
     return [
@@ -846,23 +868,40 @@ final class ServiceGenerator {
             ),
           )
           .statement,
+      if (checkKeys &&
+          entries.any((e) => !e.$1.isAlwaysSent || e.$2.value == null))
+        const Code(r"""
+          void addQuery_(Map<String, dynamic> fields) {
+            for (final key in fields.keys) {
+              if (queryParameters.containsKey(key)) {
+                throw ArgumentError('Duplicate query key "$key".');
+              }
+            }
+            queryParameters.addAll(fields);
+          }
+        """),
       for (final (p, entry) in entries)
         if (!p.isAlwaysSent || entry.value == null)
           if (p.isAlwaysSent)
-            ..._queryStatement(p, entry)
+            ..._queryStatement(p, entry, checkKeys: checkKeys)
           else
             ifStatement(
               refer(names[p]!).notEqualTo(literalNull),
-              then: Block.of(_queryStatement(p, entry)),
+              then: Block.of(_queryStatement(p, entry, checkKeys: checkKeys)),
             ),
     ];
   }
 
   List<Code> _queryStatement(
     ParameterObject p,
-    ({Expression? value, Expression? spread}) entry,
-  ) => [
-    if (entry.value != null)
+    ({Expression? value, Expression? spread}) entry, {
+    required bool checkKeys,
+  }) => [
+    if (checkKeys)
+      refer('addQuery_').call([
+        entry.spread ?? literalMap({p.name: entry.value!}),
+      ]).statement
+    else if (entry.value != null)
       refer(
         'queryParameters',
       ).index(literalString(p.name)).assign(entry.value!).statement
@@ -1116,14 +1155,22 @@ final class ServiceGenerator {
   /// everything else is percent-encoded.
   List<Code> _buildReservedQueryStatements(
     List<ParameterObject> queryParams,
-    _ParameterNames names,
-  ) {
+    _ParameterNames names, {
+    bool checkKeys = false,
+  }) {
     final reserved = queryParams.where(_isReserved).toList();
     if (reserved.isEmpty) return const [];
     return [
       const Code('final reservedQuery = <String>[];'),
       for (final p in reserved)
-        if (p.isAlwaysSent)
+        if (checkKeys)
+          Code(
+            "${p.isAlwaysSent ? '' : 'if (${names[p]} != null) '}{"
+            'final start_ = reservedQuery.length;'
+            '${_reservedStatement(p, names)}'
+            'claimKeys_(reservedQuery.skip(start_));}',
+          )
+        else if (p.isAlwaysSent)
           Code(_reservedStatement(p, names))
         else
           Code(
