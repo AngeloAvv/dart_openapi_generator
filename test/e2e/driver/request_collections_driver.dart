@@ -47,6 +47,12 @@ Future<void> main(List<String> args, SendPort port) async {
       'since': at,
       'inner': {'at': at, 'label': 'x', 'since': at},
     },
+    // A component around an inline schema is a class, also given as raw JSON.
+    boxes: {
+      'box': Box(at: at),
+      'raw': {'at': at},
+    },
+    choices: {'c': Choice.darkRed, 'raw': 'blue'},
     dates: dates,
     colors: {'x': Color.darkRed},
     filter: dates,

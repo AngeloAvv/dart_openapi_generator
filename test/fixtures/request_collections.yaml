@@ -23,6 +23,14 @@ paths:
                 properties:
                   at: {type: string, format: date-time}
                   inner: {type: object, properties: {at: {type: string, format: date-time}, label: {type: string}}}
+        - name: boxes
+          in: query
+          schema: {type: object, additionalProperties: {$ref: '#/components/schemas/Box'}}
+        - name: choices
+          in: query
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: {$ref: '#/components/schemas/Choice'}}
         - name: dates
           in: query
           schema: {type: object, additionalProperties: {type: string, format: date-time}}
@@ -121,5 +129,7 @@ paths:
       responses: {'204': {description: ok}}
 components:
   schemas:
+    Box: {allOf: [{type: object, properties: {at: {type: string, format: date-time}}}]}
+    Choice: {allOf: [{type: string, enum: [dark-red, blue]}]}
     Color: {type: string, enum: [dark-red, blue]}
     Pet: {type: object, required: [name], properties: {name: {type: string}}}

@@ -1447,15 +1447,24 @@ final class ServiceGenerator {
     ].join(' ');
   }
 
-  /// [schemas], with the branches of an inline union in its place.
-  Iterable<SchemaObject> _branches(Iterable<SchemaObject> schemas) => schemas
-      .map(_branchTarget)
-      .expand(
-        (schema) =>
-            schema is OneOfSchema && schema.name == null
-                ? _branches(schema.variants)
-                : [schema],
-      );
+  /// [schemas], with the branches of an inline union in its place. A component
+  /// that is an `allOf` around an inline schema has a class of its own, which
+  /// that schema does not tell: it is kept next to it, as the value may be
+  /// either an instance or what the schema describes.
+  Iterable<SchemaObject> _branches(Iterable<SchemaObject> schemas) =>
+      schemas.expand((schema) {
+        final target = _branchTarget(schema);
+        return [
+          if (!identical(target, schema) &&
+              target.name == null &&
+              _paramNeedsToJson(schema))
+            schema,
+          if (target is OneOfSchema && target.name == null)
+            ..._branches(target.variants)
+          else
+            target,
+        ];
+      });
 
   /// What [schema] stands for: an anonymous `allOf` that is not a map is the
   /// value of its first member (see [_effectiveSchema]).

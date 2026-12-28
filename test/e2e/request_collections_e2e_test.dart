@@ -21,6 +21,9 @@ void main() {
           'window':
               '{"at":"$day","since":"$day",'
               '"inner":{"at":"$day","label":"x","since":"$day"}}',
+          'box[at]': day,
+          'raw[at]': day,
+          'choices': '{"c":"dark-red","raw":"blue"}',
           'nested': '{"days":[{"from":"$day"}]}',
         },
         'from,$day',
