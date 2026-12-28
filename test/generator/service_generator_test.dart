@@ -1422,64 +1422,131 @@ void main() {
   });
 
   // -------------------------------------------------------------------------
-  // Cookie params skipped
+  // Cookie params
   // -------------------------------------------------------------------------
-  group('ServiceGenerator — cookie params skipped', () {
-    test(
-      'op with cookie param session → method signature does NOT contain session parameter',
-      () {
-        final doc = _makeDoc(
-          operations: [
-            const OperationItem(
-              path: '/secure',
-              method: 'get',
-              operationId: 'getSecure',
-              tags: ['secure'],
-              parameters: [
-                ParameterObject(
-                  name: 'session',
-                  location: 'cookie',
-                  required: false,
-                  schema: _strSchema,
-                ),
-              ],
-              responses: {'200': _ok200},
-              security: [],
-            ),
-          ],
-        );
-        final src = _source(doc, 'services/secure_api.dart');
-        // session should not appear as a parameter (only as part of class/doc text potentially)
-        // Check the method signature area doesn't have 'String? session'
-        expect(src, isNot(contains('String? session')));
-      },
-    );
-
-    test('op with cookie param → onWarning called', () {
-      final warnings = <String>[];
-      final doc = _makeDoc(
+  group('ServiceGenerator — cookie params', () {
+    String sourceFor(
+      List<ParameterObject> parameters, {
+      List<String>? warnings,
+    }) => _source(
+      _makeDoc(
         operations: [
-          const OperationItem(
+          OperationItem(
             path: '/secure',
             method: 'get',
             operationId: 'getSecure',
-            tags: ['secure'],
-            parameters: [
-              ParameterObject(
-                name: 'session',
-                location: 'cookie',
-                required: false,
-                schema: _strSchema,
-              ),
-            ],
-            responses: {'200': _ok200},
-            security: [],
+            tags: const ['secure'],
+            parameters: parameters,
+            responses: const {'200': _ok200},
+            security: const [],
           ),
         ],
+      ),
+      'services/secure_api.dart',
+      warnings: warnings,
+    );
+
+    ParameterObject param(
+      String name,
+      String location, {
+      bool required = false,
+      String? style,
+    }) => ParameterObject(
+      name: name,
+      location: location,
+      required: required,
+      style: style,
+      schema: _strSchema,
+    );
+
+    test('are named arguments, required or not, without a warning', () {
+      final warnings = <String>[];
+      final src = sourceFor([
+        param('session', 'cookie', required: true),
+        param('theme', 'cookie'),
+      ], warnings: warnings);
+      expect(src, contains('required String session'));
+      expect(src, contains('String? theme'));
+      expect(src, contains("specHeaders['Cookie'] = specCookies.join('; ')"));
+      expect(src, contains('Flutter web'));
+      expect(warnings, isEmpty);
+    });
+
+    test('never rename an argument of another location', () {
+      final src = sourceFor([param('id', 'cookie'), param('id', 'query')]);
+      expect(src, contains('String? id,'));
+      expect(src, contains('String? id2'));
+      expect(src, contains('Uri.encodeComponent(id2)'));
+    });
+
+    test('cookies leave the names of repeated arguments as they were', () {
+      final src = sourceFor([
+        param('id', 'query'),
+        param('id', 'header'),
+        param('id2', 'cookie'),
+      ]);
+      expect(src, contains("queryParameters['id'] = id;"));
+      expect(src, contains("specHeaders['id'] = id2;"));
+      expect(src, contains("'id2=' + Uri.encodeComponent(id22)"));
+    });
+
+    test('specCookies is only reserved next to a cookie', () {
+      expect(
+        sourceFor([param('specCookies', 'query')]),
+        contains("queryParameters['specCookies'] = specCookies;"),
       );
-      _source(doc, 'services/secure_api.dart', warnings: warnings);
-      expect(warnings, isNotEmpty);
-      expect(warnings.any((w) => w.contains('cookie')), isTrue);
+      final src = sourceFor([
+        param('specCookies', 'query'),
+        param('session', 'cookie'),
+      ]);
+      expect(src, contains("queryParameters['specCookies'] = specCookies2;"));
+      expect(src, contains('final specCookies = <String>[];'));
+    });
+
+    test('the body content type argument takes a free name', () {
+      final src = _source(
+        _makeDoc(
+          operations: [
+            OperationItem(
+              path: '/upload',
+              method: 'post',
+              operationId: 'upload',
+              tags: const ['secure'],
+              parameters: [
+                param('contentType', 'cookie'),
+                param('bodyContentType', 'cookie'),
+              ],
+              requestBody: const RequestBodyObject(
+                mediaType: 'application/octet-stream',
+                required: true,
+              ),
+              responses: const {'200': _ok200},
+              security: const [],
+            ),
+          ],
+        ),
+        'services/secure_api.dart',
+      );
+      expect(
+        src,
+        contains("String bodyContentType2 = 'application/octet-stream'"),
+      );
+      expect(src, contains('contentType: bodyContentType2'));
+    });
+
+    test('another style is warned about and sent as form', () {
+      final warnings = <String>[];
+      final src = sourceFor([
+        param('session', 'cookie', style: 'simple'),
+      ], warnings: warnings);
+      expect(src, contains("'session=' + Uri.encodeComponent(session)"));
+      expect(warnings, contains(contains('does not apply to cookie')));
+    });
+
+    test('an operation without them says nothing about cookies', () {
+      final src = sourceFor([param('q', 'query')]);
+      expect(src, isNot(contains('Cookie')));
+      expect(src, isNot(contains('Flutter web')));
     });
   });
 

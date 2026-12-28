@@ -90,7 +90,7 @@ void main() {
 
   group('allowReserved', () {
     test('keeps reserved characters and encodes the rest', () {
-      expect(queries[0], '/search?q=a/b?c=d&e%5B0%5D@f%20%C3%A9%25&page=a/b');
+      expect(queries[0], '/search?q=a/b?c=d%26e%5B0%5D@f%20%C3%A9%25&page=a/b');
     });
 
     test('applies to every item of an array', () {
@@ -129,6 +129,37 @@ void main() {
     test('overrides matching Dio defaults only for the current request', () {
       expect(queries[7], '/search?q=chosen/value&page=1&plain=base%2Fvalue');
       expect(queries[8], '/search?page=1&q=default&plain=base%2Fvalue');
+    });
+  });
+
+  group('allowReserved with a query API key', () {
+    test('the credential is sent once, with its own value', () {
+      expect(queries[9], '/keyed?api_key=secret');
+      expect(queries[13], '/keyed?q=x&path=y&api_key=secret');
+    });
+
+    test('a value cannot add a query pair', () {
+      expect(queries[10], '/keyed?q=a%26admin=true&api_key=secret');
+      expect(queries[11], '/keyed?path=a%26admin=true&api_key=secret');
+    });
+
+    test('a plus is encoded, the other reserved characters are kept', () {
+      expect(queries[12], '/keyed?path=a%2Bb%20c/d?e=f&api_key=secret');
+    });
+
+    test('other pairs of the path are left as they were', () {
+      // Dio itself re-encodes the malformed escapes of `bad%zz=%`.
+      expect(queries[14], '/keyed?z=%2F&bad%25zz=%25&b=c%20d&api_key=secret');
+      expect(queries[15], '/keyed?api_key=secret');
+    });
+
+    test('a fragment of the path is dropped, so the key is sent', () {
+      expect(queries[17], '/keyed?api_key=secret');
+      expect(queries[18], '/keyed?api_key=secret');
+    });
+
+    test('a request that does not require the scheme is left alone', () {
+      expect(queries[16], '/keyed?api_key=mine');
     });
   });
 }

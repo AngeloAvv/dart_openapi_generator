@@ -55,6 +55,19 @@ final class ParameterSerialization {
       );
     }
 
+    // A cookie is always written in the `form` style.
+    if (parameter.location == 'cookie' && style != ParameterStyle.form) {
+      onWarning?.call(
+        'Parameter "${parameter.name}": style "${style.name}" does not apply '
+        'to cookie parameters; using "form".',
+      );
+      return ParameterSerialization(
+        ParameterStyle.form,
+        parameter.explode ?? true,
+        kind,
+      );
+    }
+
     // `matrix`, `label` and `simple` only exist for path and header values.
     if (parameter.location == 'query' &&
         (style == ParameterStyle.matrix ||

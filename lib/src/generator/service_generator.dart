@@ -32,7 +32,7 @@ import 'strong_scalars.dart';
 final class ServiceGenerator {
   final NameRegistry _registry;
 
-  /// Optional warning sink for cookie-param skips, no-2xx operations,
+  /// Optional warning sink for no-2xx operations,
   /// non-200 2xx fallbacks, untyped request bodies and responses, form
   /// encodings that cannot be honoured.
   /// Callers should route this to `log.warning` in the builder context.
@@ -269,7 +269,7 @@ final class ServiceGenerator {
         );
       }
 
-      // Parameter imports (enum/object/allOf types used in path/query/header params)
+      // Parameter imports (enum/object/allOf types used in path/query/header/cookie params)
       for (final param in op.parameters.map(_supportedContent)) {
         _addParamSchemaImport(param.schema, importSet);
       }
@@ -390,14 +390,6 @@ final class ServiceGenerator {
     final cookieParams =
         parameters.where((p) => p.location == 'cookie').toList();
 
-    if (cookieParams.isNotEmpty) {
-      onWarning?.call(
-        'Operation "${op.operationId ?? "${op.method} ${op.path}"}" has '
-        '"in: cookie" parameters which are not supported in generated code. '
-        'Use Dio interceptors for cookie-based auth.',
-      );
-    }
-
     for (final warning in body.warnings) {
       onWarning?.call('Operation "${_opLabel(op)}": $warning');
     }
@@ -436,7 +428,7 @@ final class ServiceGenerator {
         m.docs.addAll(docLines(op.description!));
       }
       final paramsWithDesc =
-          [...pathParams, ...queryParams, ...headerParams]
+          [...pathParams, ...queryParams, ...headerParams, ...cookieParams]
               .where((p) => p.description != null && p.description!.isNotEmpty)
               .toList();
       if (paramsWithDesc.isNotEmpty) {
@@ -458,6 +450,9 @@ final class ServiceGenerator {
       for (final paragraph in [
         ...body.docs,
         if (responseDoc != null) responseDoc,
+        if (cookieParams.isNotEmpty)
+          'Cookie parameters are sent in the `Cookie` header. Browsers do not '
+              'let scripts set it, so they are not sent on Flutter web.',
       ]) {
         m.docs.add('///');
         for (final line in _wrapDoc(paragraph)) {
@@ -504,8 +499,8 @@ final class ServiceGenerator {
           }),
         );
       }
-      // Header params
-      for (final p in headerParams) {
+      // Header and cookie params
+      for (final p in [...headerParams, ...cookieParams]) {
         final dartName = names[p]!;
         m.optionalParameters.add(
           Parameter((param) {
@@ -596,6 +591,7 @@ final class ServiceGenerator {
         pathParams: pathParams,
         queryParams: queryParams,
         headerParams: headerParams,
+        cookieParams: cookieParams,
         names: names,
         returnType: returnType,
         responseKind: responseKind,
@@ -613,6 +609,7 @@ final class ServiceGenerator {
     required List<ParameterObject> pathParams,
     required List<ParameterObject> queryParams,
     required List<ParameterObject> headerParams,
+    required List<ParameterObject> cookieParams,
     required _ParameterNames names,
     required _ReturnType returnType,
     required _ResponseKind responseKind,
@@ -634,7 +631,12 @@ final class ServiceGenerator {
 
     return Block.of([
       ..._buildWarningComments(op),
-      ..._buildHeaderStatements(headerParams, names),
+      ..._buildCookieStatements(cookieParams, names),
+      ..._buildHeaderStatements(
+        headerParams,
+        names,
+        hasCookies: cookieParams.isNotEmpty,
+      ),
       ..._buildReservedQueryStatements(queryParams, names),
       ..._buildQueryStatements(
         queryParams.where((p) => !_isReserved(p)).toList(),
@@ -646,7 +648,7 @@ final class ServiceGenerator {
         op,
         pathParams: pathParams,
         queryParams: queryParams,
-        headerParams: headerParams,
+        hasSpecHeaders: headerParams.isNotEmpty || cookieParams.isNotEmpty,
         names: names,
         method: method,
         isGetLike: isGetLike,
@@ -689,11 +691,32 @@ final class ServiceGenerator {
     ];
   }
 
-  List<Code> _buildHeaderStatements(
-    List<ParameterObject> headerParams,
+  /// The statements collecting, in `specCookies`, the `cookie` parameters as
+  /// `form` style pairs; [_buildHeaderStatements] joins them in one header.
+  List<Code> _buildCookieStatements(
+    List<ParameterObject> cookieParams,
     _ParameterNames names,
   ) {
-    if (headerParams.isEmpty) return const [];
+    if (cookieParams.isEmpty) return const [];
+    return [
+      const Code('final specCookies = <String>[];'),
+      for (final p in cookieParams)
+        if (p.isAlwaysSent)
+          Code(_pairStatement(p, names, cookie: true))
+        else
+          Code(
+            'if (${names[p]!} != null) '
+            '{ ${_pairStatement(p, names, cookie: true)} }',
+          ),
+    ];
+  }
+
+  List<Code> _buildHeaderStatements(
+    List<ParameterObject> headerParams,
+    _ParameterNames names, {
+    required bool hasCookies,
+  }) {
+    if (headerParams.isEmpty && !hasCookies) return const [];
     final requiredH = headerParams.where((p) => p.isAlwaysSent).toList();
     final optionalH = headerParams.where((p) => !p.isAlwaysSent).toList();
     return [
@@ -706,6 +729,11 @@ final class ServiceGenerator {
             ),
           )
           .statement,
+      if (hasCookies)
+        const Code(
+          'if (specCookies.isNotEmpty) '
+          "{ specHeaders['Cookie'] = specCookies.join('; '); }",
+        ),
       for (final p in optionalH)
         ifStatement(
           refer(names[p]!).notEqualTo(literalNull),
@@ -1070,13 +1098,16 @@ final class ServiceGenerator {
     }
   }
 
-  /// Keep reserved query characters, escaping '#' so it cannot start a fragment.
+  /// Keep reserved query characters, escaping '#' so it cannot start a fragment,
+  /// '&' so it cannot separate pairs and '+' so it is not read as a space.
   /// Uri also percent-encodes square brackets in the final query.
-  String _reserved(String e) => "Uri.encodeFull($e).replaceAll('#', '%23')";
+  String _reserved(String e) =>
+      "Uri.encodeFull($e).replaceAll('#', '%23')"
+      ".replaceAll('&', '%26').replaceAll('+', '%2B')";
 
   /// The statements collecting, in `reservedQuery`, the parameters that
-  /// declare `allowReserved`: RFC 3986 reserved characters stay as they are,
-  /// everything else is percent-encoded.
+  /// declare `allowReserved`: RFC 3986 reserved characters stay as they are
+  /// (but see [_reserved]), everything else is percent-encoded.
   List<Code> _buildReservedQueryStatements(
     List<ParameterObject> queryParams,
     _ParameterNames names,
@@ -1087,23 +1118,36 @@ final class ServiceGenerator {
       const Code('final reservedQuery = <String>[];'),
       for (final p in reserved.where((p) => !_isMergedSpread(p)))
         if (p.isAlwaysSent)
-          Code(_reservedStatement(p, names))
+          Code(_pairStatement(p, names))
         else
           Code(
             'if (${names[p]!} != null) '
-            '{ ${_reservedStatement(p, names)} }',
+            '{ ${_pairStatement(p, names)} }',
           ),
     ];
   }
 
-  String _reservedStatement(ParameterObject p, _ParameterNames names) {
+  /// The statement adding the pairs of [p] to `reservedQuery`, or to
+  /// `specCookies` when [cookie] is set. A cookie is percent-encoded as a
+  /// whole, so that a value cannot add or break one.
+  String _pairStatement(
+    ParameterObject p,
+    _ParameterNames names, {
+    bool cookie = false,
+  }) {
     final dart = names[p]!;
     if (p.location == 'querystring') return _querystringStatement(p, names);
-    final key = Uri.encodeQueryComponent(p.name);
+    final list = cookie ? 'specCookies' : 'reservedQuery';
+    String encode(String e) =>
+        cookie ? 'Uri.encodeComponent($e)' : _reserved(e);
+    final key = cookie ? p.name : Uri.encodeQueryComponent(p.name);
     final eq = dartStringLiteral('$key=');
     if (p.contentMediaType != null) {
-      final value = _styledValueText(p, names, encode: false);
-      return 'reservedQuery.add($eq + ${_reserved(value)});';
+      final value =
+          cookie
+              ? _presentValueText(p, dart)
+              : _styledValueText(p, names, encode: false);
+      return '$list.add($eq + ${encode(value)});';
     }
     final kind = _parameterKind(p.schema);
     final serialization = ParameterSerialization.resolve(
@@ -1113,51 +1157,53 @@ final class ServiceGenerator {
     );
     switch (kind) {
       case ParameterValueKind.primitive:
-        String scalar(String text) =>
-            'reservedQuery.add($eq + ${_reserved(text)});';
+        String scalar(String text) => '$list.add($eq + ${encode(text)});';
         final union = _structuredUnion(p.schema);
         if (union == null) return scalar(_scalarText(dart, p.schema));
         final shapes = unionShapes(union);
-        final list = _asArray(p);
+        final array = _asArray(p);
         final object = _asObject(p);
         return [
           'switch (${_unionValue(union, dart)}) {',
           if (shapes.list)
             'case final List<Object?> v: '
-                '${_reservedStatement(list, Map.identity()..[list] = _presentItems('v'))}',
+                '${_pairStatement(array, Map.identity()..[array] = _presentItems('v'), cookie: cookie)}',
           if (shapes.map)
             'case final Map<Object?, Object?> v: '
-                '${_reservedStatement(object, Map.identity()..[object] = _stringKeys('v'))}',
+                '${_pairStatement(object, Map.identity()..[object] = _stringKeys('v'), cookie: cookie)}',
           'case final v: ${scalar('v.toString()')} }',
         ].join(' ');
       case ParameterValueKind.array:
         final items =
-            '${_itemsText(dart, p.schema)}.map((e) => ${_reserved('e.toString()')})';
+            '${_itemsText(dart, p.schema)}.map((e) => ${encode('e.toString()')})';
         if (serialization.explode) {
-          return 'reservedQuery.addAll($items.map((e) => $eq + e));';
+          return '$list.addAll($items.map((e) => $eq + e));';
         }
         final separator = switch (serialization.style) {
           ParameterStyle.spaceDelimited => '%20',
           ParameterStyle.pipeDelimited => '|',
           _ => ',',
         };
-        return 'reservedQuery.add($eq + '
+        return '$list.add($eq + '
             "$items.join(${dartStringLiteral(separator)}));";
       case ParameterValueKind.object:
         final entries = _entriesText(dart, p.schema);
-        final value = _reserved('e.value.toString()');
-        const name = 'Uri.encodeQueryComponent(e.key)';
+        final value = encode('e.value.toString()');
+        final name =
+            cookie
+                ? 'Uri.encodeComponent(e.key)'
+                : 'Uri.encodeQueryComponent(e.key)';
         if (serialization.style == ParameterStyle.deepObject) {
           final open = dartStringLiteral('$key[');
-          return 'reservedQuery.addAll([for (final e in $entries) '
+          return '$list.addAll([for (final e in $entries) '
               "if (e.value != null) $open + $name + ']=' + $value]);";
         }
         if (serialization.explode) {
-          return 'reservedQuery.addAll([for (final e in $entries) '
+          return '$list.addAll([for (final e in $entries) '
               "if (e.value != null) $name + '=' + $value]);";
         }
-        return 'reservedQuery.add($eq + [for (final e in $entries) '
-            "if (e.value != null) ...[${_reserved('e.key')}, $value]].join(','));";
+        return '$list.add($eq + [for (final e in $entries) '
+            "if (e.value != null) ...[${encode('e.key')}, $value]].join(','));";
     }
   }
 
@@ -1210,20 +1256,7 @@ final class ServiceGenerator {
       return 'reservedQuery.addAll('
           '${_formPairs(_entriesText(dart, p.schema))});';
     }
-    // The statement runs only when the value is not null: it is encoded as a
-    // required one.
-    final present = ParameterObject(
-      name: p.name,
-      location: p.location,
-      required: true,
-      schema: p.schema,
-      contentMediaType: p.contentMediaType,
-    );
-    final value = _styledValueText(
-      present,
-      Map.identity()..[present] = dart,
-      encode: false,
-    );
+    final value = _presentValueText(p, dart);
     final mediaType = p.contentMediaType;
     // A url-encoded string already is a query string.
     if (mediaType == null ||
@@ -1250,6 +1283,23 @@ final class ServiceGenerator {
       return 'reservedQuery.addAll($dart is Map ? $pairs : $parts);';
     }
     return 'reservedQuery.add(Uri.encodeComponent($value));';
+  }
+
+  /// The text of the `content` parameter [p] held by [dart], for a statement
+  /// that runs only when it is not null: it is encoded as a required one.
+  String _presentValueText(ParameterObject p, String dart) {
+    final present = ParameterObject(
+      name: p.name,
+      location: p.location,
+      required: true,
+      schema: p.schema,
+      contentMediaType: p.contentMediaType,
+    );
+    return _styledValueText(
+      present,
+      Map.identity()..[present] = dart,
+      encode: false,
+    );
   }
 
   String _emit(Expression e) => e.accept(DartEmitter()).toString();
@@ -1658,7 +1708,7 @@ final class ServiceGenerator {
     OperationItem op, {
     required List<ParameterObject> pathParams,
     required List<ParameterObject> queryParams,
-    required List<ParameterObject> headerParams,
+    required bool hasSpecHeaders,
     required _ParameterNames names,
     required String method,
     required bool isGetLike,
@@ -1715,7 +1765,7 @@ final class ServiceGenerator {
     }
     namedArgs['options'] = _buildOptionsExpr(
       method,
-      headerParams.isNotEmpty,
+      hasSpecHeaders,
       needsMethodOption,
       contentType: isGetLike ? null : body.contentType,
       security: op.security,
@@ -1890,7 +1940,7 @@ final class ServiceGenerator {
 
   Expression _buildOptionsExpr(
     String method,
-    bool hasHeaderParams,
+    bool hasSpecHeaders,
     bool needsMethodOption, {
     Expression? contentType,
     Expression? responseType,
@@ -1899,7 +1949,7 @@ final class ServiceGenerator {
     if (needsMethodOption) 'method': literalString(method.toUpperCase()),
     if (contentType != null) 'contentType': contentType,
     if (responseType != null) 'responseType': responseType,
-    'headers': hasHeaderParams ? refer('specHeaders') : refer('headers'),
+    'headers': hasSpecHeaders ? refer('specHeaders') : refer('headers'),
     'extra': _buildExtraExpr(security),
     'validateStatus': refer('validateStatus'),
   });
@@ -2968,9 +3018,11 @@ final class ServiceGenerator {
     // A media type range (`*/*`, `image/*`) is not a valid Content-Type: the
     // caller has to name one.
     final defaultContentType = mediaType.contains('*') ? null : mediaType;
-    final paramNames = _parameterNames(op).values.toSet();
+    final taken = {..._parameterNames(op).values};
     final contentTypeParam =
-        paramNames.contains('contentType') ? 'bodyContentType' : 'contentType';
+        taken.add('contentType')
+            ? 'contentType'
+            : uniqueName('bodyContentType', taken);
     return _BodyPlan(
       type: 'Object',
       required: requestBody.required,
@@ -3389,7 +3441,7 @@ final class ServiceGenerator {
   };
 
   /// The Dart name of each parameter of [op] that the method takes (path,
-  /// query and header ones), unique among them and clear of the parameters
+  /// query, header and cookie ones), unique among them and clear of the parameters
   /// and locals the generated code declares itself. Every use of a parameter
   /// — signature, dartdoc, serialization, path interpolation — reads this one
   /// mapping.
@@ -3397,19 +3449,36 @@ final class ServiceGenerator {
     OperationItem op, [
     List<ParameterObject>? parameters,
   ]) {
+    final all = parameters ?? op.parameters;
     final params = [
-      for (final p in parameters ?? op.parameters)
+      for (final p in all)
         if (p.location == 'path' ||
             p.location == 'query' ||
             p.location == 'querystring' ||
             p.location == 'header')
           p,
     ];
-    final names = allocateUniqueNames([
-      for (final p in params) toMemberIdentifier(p.name),
-    ], reserved: _reservedParameterNames);
-    return Map.identity()
-      ..addAll({for (var i = 0; i < params.length; i++) params[i]: names[i]});
+    final cookies = [
+      for (final p in all)
+        if (p.location == 'cookie') p,
+    ];
+    List<String> allocate(List<ParameterObject> group, Set<String> reserved) =>
+        allocateUniqueNames([
+          for (final p in group) toMemberIdentifier(p.name),
+        ], reserved: reserved);
+    // Cookie names are allocated after the others are final, so they never
+    // rename another argument.
+    final reserved = {
+      ..._reservedParameterNames,
+      // The local the cookie pairs are collected in.
+      if (cookies.isNotEmpty) 'specCookies',
+    };
+    final names = allocate(params, reserved);
+    final cookieNames = allocate(cookies, {...reserved, ...names});
+    return Map.identity()..addAll({
+      for (var i = 0; i < params.length; i++) params[i]: names[i],
+      for (var i = 0; i < cookies.length; i++) cookies[i]: cookieNames[i],
+    });
   }
 
   static const _standardMethods = {

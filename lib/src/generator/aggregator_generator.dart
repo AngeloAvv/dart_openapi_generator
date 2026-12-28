@@ -67,8 +67,16 @@ final class AggregatorGenerator {
   ) {
     final needsConvert = _needsBasicAuth(doc);
     final dio = dioPrefixFor(escapeKeyword(config.clientName));
+    // A client named `Uri` hides the core class `_withoutQueryPair` calls.
+    final prefixCore =
+        config.clientName == 'Uri' && _needsWithoutQueryPair(doc);
     return Library((lib) {
       if (needsConvert) lib.directives.add(Directive.import('dart:convert'));
+      if (prefixCore) {
+        // The prefixed import replaces the implicit one, which is still used.
+        lib.directives.add(Directive.import('dart:core'));
+        lib.directives.add(Directive.import('dart:core', as: _corePrefix));
+      }
       lib.directives.add(dioImportDirective(dio));
       for (final tag in sortedTags) {
         lib.directives.add(Directive.import(services.of(tag).fileName));
@@ -77,6 +85,9 @@ final class AggregatorGenerator {
       lib.body.add(_buildClass(doc, sortedTags, services, config, dio));
     });
   }
+
+  /// The prefix of `dart:core` for a client that hides one of its names.
+  static const _corePrefix = 'core_';
 
   // ---------------------------------------------------------------------------
   // Class builder
@@ -107,7 +118,13 @@ final class AggregatorGenerator {
       }
       c.constructors.add(_buildMainConstructor(dio));
       c.methods.addAll(_buildServerMethods(doc, services, config));
-      c.methods.addAll(_buildAuthMethods(doc, dio));
+      c.methods.addAll(
+        _buildAuthMethods(
+          doc,
+          dio,
+          uri: escaped == 'Uri' ? '$_corePrefix.Uri' : 'Uri',
+        ),
+      );
     });
   }
 
@@ -432,7 +449,14 @@ if (interceptors != null) {
     );
   }
 
-  List<Method> _buildAuthMethods(SpecDocument doc, String dio) {
+  bool _needsWithoutQueryPair(SpecDocument doc) => doc.securitySchemes.values
+      .any((s) => s.type == 'apiKey' && s.location == 'query');
+
+  List<Method> _buildAuthMethods(
+    SpecDocument doc,
+    String dio, {
+    required String uri,
+  }) {
     if (doc.securitySchemes.isEmpty) return [];
     final methods = <Method>[];
     final emitted = <String>{};
@@ -480,6 +504,9 @@ if (interceptors != null) {
     }
     if (methods.isNotEmpty) methods.add(_buildRequiresMethod(dio));
     if (emitted.contains('oauth2')) methods.add(_buildScopesMethod(dio));
+    if (emitted.contains('apiKeyQuery')) {
+      methods.add(_buildWithoutQueryPairMethod(uri));
+    }
     return methods;
   }
 
@@ -692,11 +719,52 @@ if (interceptors != null) {
       dioTemplate(r"""{dio.InterceptorsWrapper}(
     onRequest: ({dio.RequestOptions} options, {dio.RequestInterceptorHandler} handler) {
       if (_requires(options, scheme)) {
+        // The fragment is never sent, and Dio would append the key to it.
+        options.path = _withoutQueryPair(options.path.split('#').first, paramName);
         options.queryParameters[paramName] = apiKey;
       }
       handler.next(options);
     },
   )""", dio),
+    );
+  });
+
+  /// An `allowReserved` parameter is written into the request path, where it
+  /// could send a second value next to the query API key.
+  Method _buildWithoutQueryPairMethod(String uri) => Method((m) {
+    m.docs.add(
+      '/// [path] without the query pairs whose decoded name is [name].',
+    );
+    m.static = true;
+    m.name = '_withoutQueryPair';
+    m.returns = refer('String');
+    m.requiredParameters.addAll([
+      Parameter((p) {
+        p.name = 'path';
+        p.type = refer('String');
+      }),
+      Parameter((p) {
+        p.name = 'name';
+        p.type = refer('String');
+      }),
+    ]);
+    m.body = Code(
+      r'''final start = path.indexOf('?');
+    if (start < 0) return path;
+    bool isNamed(String pair) {
+      try {
+        return {Uri}.decodeQueryComponent(pair.split('=').first) == name;
+      } catch (_) {
+        // A malformed escape names no parameter.
+        return false;
+      }
+    }
+
+    final pairs = path.substring(start + 1).split('&');
+    if (!pairs.any(isNamed)) return path;
+    final kept = pairs.where((p) => p.isNotEmpty && !isNamed(p)).join('&');
+    return path.substring(0, start) + (kept.isEmpty ? '' : '?$kept');'''
+          .replaceFirst('{Uri}', uri),
     );
   });
 

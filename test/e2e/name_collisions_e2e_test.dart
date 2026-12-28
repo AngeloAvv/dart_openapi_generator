@@ -1,5 +1,6 @@
 import 'package:test/test.dart';
 
+import '../support/e2e.dart';
 import '../support/fixtures.dart';
 
 /// Names that only collide once the name converter has dropped separators:
@@ -49,5 +50,37 @@ void main() {
     expect(client, contains('class foo '));
     expect(client, contains('FooApi foo2'));
     expect(client, isNot(contains('FooApi foo;')));
+  });
+
+  test('a client named Uri still strips the query API key', () async {
+    final generated = await generateFixture(
+      'parameter_serialization.yaml',
+      clientName: 'Uri',
+    );
+    // The driver imports the client, so `Uri` is the client class there.
+    final sent = await runGeneratedSource(generated.files, r"""
+import 'dart:isolate';
+
+import 'package:dio/dio.dart';
+
+import 'generated/generated.dart';
+
+Future<void> main(List<String> args, SendPort port) async {
+  final dio = Dio(BaseOptions(baseUrl: 'https://api.test'));
+  late String sent;
+  dio.interceptors.add(Uri.apiKeyQueryAuth('secret'));
+  dio.interceptors.add(
+    InterceptorsWrapper(
+      onRequest: (options, handler) {
+        sent = options.uri.toString();
+        handler.resolve(Response(requestOptions: options, statusCode: 204));
+      },
+    ),
+  );
+  await Uri(dio: dio).items.keyed(path: 'a', filter: KeyFilter(apiKey: 'x'));
+  port.send(sent);
+}
+""");
+    expect(sent, 'https://api.test/keyed?path=a&api_key=secret');
   });
 }
