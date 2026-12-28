@@ -950,7 +950,12 @@ final class ServiceGenerator {
             ? (value: null, spread: sent)
             : (value: sent, spread: null);
       case ParameterValueKind.array:
-        final items = _arrayItemsExpr(dart, p.schema);
+        final array = _effectiveSchema(p.schema);
+        final converted = _arrayItemsExpr(dart, p.schema);
+        final items =
+            array is ArraySchema && _isNullableItem(array.items)
+                ? converted.property('nonNulls').property('toList').call([])
+                : converted;
         // Always an explicit format: a bare list follows the `listFormat` of
         // the Dio the client was given.
         final format = switch (serialization.style) {
@@ -1277,12 +1282,21 @@ final class ServiceGenerator {
       final parts =
           "$value.replaceAll('#', '%23')"
           ".split('&').where((part) => part.isNotEmpty)";
-      if (!_isUntypedQuerystringForm(p)) return 'reservedQuery.addAll($parts);';
-      if (_structuredUnion(p.schema) case final union?) {
+      final union = mediaType == null ? null : _structuredUnion(p.schema);
+      if (union != null) {
+        final shapes = unionShapes(union);
         final pairs = _formPairs('v.entries', key: 'e.key.toString()');
-        return 'reservedQuery.addAll(switch (${_unionValue(union, dart)}) { '
-            'final Map<Object?, Object?> v => $pairs, _ => $parts });';
+        return [
+          'reservedQuery.addAll(switch (${_unionValue(union, dart)}) {',
+          if (shapes.map) 'final Map<Object?, Object?> v => $pairs,',
+          if (shapes.list)
+            'final List<Object?> v => throw ArgumentError.value(v, '
+                '${dartStringLiteral(dart)}, '
+                "'A list cannot be form encoded.'),",
+          '_ => $parts });',
+        ].join(' ');
       }
+      if (!_isUntypedQuerystringForm(p)) return 'reservedQuery.addAll($parts);';
       final pairs = _formPairs('$dart.entries', key: 'e.key.toString()');
       return 'reservedQuery.addAll($dart is Map ? $pairs : $parts);';
     }
@@ -1900,7 +1914,22 @@ final class ServiceGenerator {
     if (mediaType == null || _isJsonParam(p)) return p;
     if (p.location == 'querystring' &&
         classifyMediaType(mediaType) == MediaTypeKind.formUrlEncoded) {
-      return p;
+      // A root array has no field names for form encoding. A union keeps its
+      // type for its other branches, and rejects a list at run time.
+      final schema = aliasTarget(p.schema);
+      if (schema is! ArraySchema && schema is! OneOfSchema) return p;
+      final shapes = unionShapes(schema);
+      if (!shapes.list) return p;
+      if (shapes.map || shapes.scalar) {
+        if (operation != null) {
+          onWarning?.call(
+            'Operation "$operation": parameter "${p.name}" is described by '
+            '"content" of type "$mediaType", which cannot hold the array '
+            'branch of its union; a list given to it throws an ArgumentError.',
+          );
+        }
+        return p;
+      }
     }
     if (classifyMediaType(mediaType) == MediaTypeKind.text &&
         (_effectiveSchema(p.schema) is PrimitiveSchema ||

@@ -1,0 +1,71 @@
+openapi: 3.2.0
+info: {title: T, version: "1"}
+paths:
+  /search:
+    get:
+      operationId: search
+      tags: [search]
+      parameters:
+        - name: q
+          in: querystring
+          content:
+            application/x-www-form-urlencoded:
+              schema: {type: array, items: {type: string}}
+      responses: {'204': {description: ok}}
+  /union:
+    get:
+      operationId: unionSearch
+      tags: [search]
+      parameters:
+        - name: pairs
+          in: querystring
+          content:
+            application/x-www-form-urlencoded:
+              schema: {oneOf: [{type: string}, {type: array, items: {type: string}}]}
+      responses: {'204': {description: ok}}
+  /mixed:
+    get:
+      operationId: mixedSearch
+      tags: [search]
+      parameters:
+        - name: filter
+          in: querystring
+          content:
+            application/x-www-form-urlencoded:
+              schema:
+                oneOf:
+                  - {type: object, additionalProperties: true}
+                  - {type: array, items: {type: string}}
+      responses: {'204': {description: ok}}
+  /named:
+    get:
+      operationId: namedSearch
+      tags: [search]
+      parameters:
+        - name: terms
+          in: querystring
+          content:
+            application/x-www-form-urlencoded:
+              schema: {$ref: '#/components/schemas/Terms'}
+      responses: {'204': {description: ok}}
+  /namedMixed:
+    get:
+      operationId: namedMixedSearch
+      tags: [search]
+      parameters:
+        - name: criteria
+          in: querystring
+          content:
+            application/x-www-form-urlencoded:
+              schema: {$ref: '#/components/schemas/Criteria'}
+      responses: {'204': {description: ok}}
+components:
+  schemas:
+    Terms:
+      oneOf:
+        - {type: string}
+        - {type: array, items: {type: string}}
+    Criteria:
+      oneOf:
+        - {type: object, additionalProperties: true}
+        - {type: array, items: {type: string}}
