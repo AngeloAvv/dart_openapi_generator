@@ -1,3 +1,5 @@
+import 'dart:collection';
+
 import 'package:code_builder/code_builder.dart';
 
 import '../date_time_converter.dart';
@@ -140,7 +142,7 @@ final class ServiceGenerator {
   ) {
     final methodOps = [for (final op in ops) ..._methodVariants(op)];
     final bodyPlans = {for (final op in methodOps) op: _planBody(op)};
-    final imports = _collectImports(methodOps, bodyPlans);
+    final imports = _collectModelImports(methodOps, bodyPlans).toList()..sort();
     final dartImports = {
       if (bodyPlans.values.any((p) => p.needsJsonEncode) ||
           ops.any(
@@ -166,20 +168,8 @@ final class ServiceGenerator {
       for (final imp in dartImports.toList()..sort()) {
         lib.directives.add(Directive.import(imp));
       }
-      final packageImports =
-          {
-              kDioImport,
-              ...imports.where((i) => i.startsWith('package:')),
-            }.toList()
-            ..sort();
-      for (final imp in [
-        ...packageImports,
-        ...imports.where((i) => !i.startsWith('package:')),
-      ]) {
-        if (imp == kDioImport) {
-          lib.directives.add(dioImportDirective());
-          continue;
-        }
+      lib.directives.add(dioImportDirective());
+      for (final imp in imports) {
         lib.directives.add(Directive.import(imp));
       }
 
@@ -220,9 +210,25 @@ final class ServiceGenerator {
       );
     });
     final source = emitLibrary(library);
-    if (!source.contains('_intFromJson(')) return source;
+    // Which strong types a method names depends on how each value is encoded,
+    // so their packages are read from the code rather than from the schemas.
+    final strongImports = _scalars.importsIn(source);
+    final needsIntFromJson = source.contains('_intFromJson(');
+    if (strongImports.isEmpty && !needsIntFromJson) return source;
     return emitLibrary(
-      library.rebuild((lib) => lib.body.add(intFromJsonMethod())),
+      library.rebuild((lib) {
+        final packages = {
+          kDioImport: dioImportDirective(),
+          for (final imp in strongImports) imp: Directive.import(imp),
+        };
+        final sorted = packages.keys.toList()..sort();
+        lib.directives.replaceRange(
+          dartImports.length,
+          dartImports.length + 1,
+          [for (final imp in sorted) packages[imp]!],
+        );
+        if (needsIntFromJson) lib.body.add(intFromJsonMethod());
+      }),
     );
   }
 
@@ -244,7 +250,6 @@ final class ServiceGenerator {
           primary.schema != null &&
           primary.schema is! NullSchema) {
         final schema = primary.schema!;
-        _addStrongImport(schema, importSet);
         _addSingleSchemaImport(
           schema,
           op,
@@ -267,46 +272,10 @@ final class ServiceGenerator {
       // Parameter imports (enum/object/allOf types used in path/query/header params)
       for (final param in op.parameters.map(_supportedContent)) {
         _addParamSchemaImport(param.schema, importSet);
-        _addStrongImport(param.schema, importSet);
-      }
-
-      // A JSON body that is a strong scalar, or an array of them.
-      if (bodySchema != null && bodyPlans[op]!.type != null) {
-        _addStrongImport(bodySchema, importSet);
       }
     }
 
     return importSet;
-  }
-
-  /// Adds the package import of the strong type [schema] resolves to, looking
-  /// through arrays down to their items.
-  void _addStrongImport(SchemaObject schema, Set<String> importSet) {
-    final effective = aliasTarget(schema);
-    if (effective is ArraySchema) {
-      _addStrongImport(effective.items, importSet);
-    } else if (effective is OneOfSchema && isClasslessValueUnion(effective)) {
-      // Every scalar [_unionWire] tells apart by its type.
-      void addAll(Iterable<SchemaObject> schemas) {
-        for (final branch in _branches(schemas)) {
-          if (branch is ArraySchema) {
-            addAll([branch.items]);
-          } else if (branch is PrimitiveSchema) {
-            _addStrongImport(branch, importSet);
-          } else {
-            addAll(_mapValues(branch));
-          }
-        }
-      }
-
-      addAll([effective]);
-    } else if (effective is PrimitiveSchema) {
-      final import = _scalars.importOf(
-        effective.primitiveType,
-        effective.format,
-      );
-      if (import != null) importSet.add(import);
-    }
   }
 
   /// Adds an import for a parameter schema if it resolves to a named generated type.
@@ -360,7 +329,6 @@ final class ServiceGenerator {
       return;
     }
     if (_responseMap(schema) case final SchemaObject value when !isRequest) {
-      _addStrongImport(value, importSet);
       _addSingleSchemaImport(
         value,
         op,
@@ -395,22 +363,6 @@ final class ServiceGenerator {
 
     final import = _modelImport(specName);
     if (import != null) importSet.add(import);
-  }
-
-  List<String> _collectImports(
-    List<OperationItem> ops,
-    Map<OperationItem, _BodyPlan> bodyPlans,
-  ) {
-    final importSet = _collectModelImports(ops, bodyPlans);
-    // Package imports come before the relative ones.
-    return importSet.toList()..sort(
-      (a, b) =>
-          a.startsWith('package:') == b.startsWith('package:')
-              ? a.compareTo(b)
-              : a.startsWith('package:')
-              ? -1
-              : 1,
-    );
   }
 
   // ---------------------------------------------------------------------------
@@ -971,12 +923,9 @@ final class ServiceGenerator {
           spread: null,
         );
       case ParameterValueKind.object:
-        final map =
-            _paramNeedsToJson(p.schema)
-                ? dart.property('toJson').call([])
-                : dart;
-        // A property the model leaves null is not sent.
-        final entries = CodeExpression(Code('${_emit(map)}.entries'));
+        final entries = CodeExpression(
+          Code(_entriesText(_emit(dart), p.schema)),
+        );
         final present = CodeExpression(
           Code(
             '{for (final e in ${_emit(entries)}) '
@@ -1031,7 +980,7 @@ final class ServiceGenerator {
 
   /// The Dart source of the key/value map of the object parameter [dart].
   String _entriesText(String dart, SchemaObject schema) {
-    final map = _paramNeedsToJson(schema) ? '$dart.toJson()' : dart;
+    final map = _wireConvert(schema, dart, false, 0) ?? dart;
     return '$map.entries';
   }
 
@@ -1319,6 +1268,106 @@ final class ServiceGenerator {
     return CodeExpression(Code('${_emit(dart)}.map((e) => $convert).toList()'));
   }
 
+  /// The expression converting the values of [value], an inline map of
+  /// [schema] kept as a `Map<String, dynamic>`, or null when it is sent as it
+  /// is. An anonymous `allOf` is the map its members describe together.
+  String? _mapWire(
+    SchemaObject schema,
+    String value,
+    bool nullable,
+    int depth, {
+    bool body = false,
+  }) {
+    // In a parameter, an `allOf` around a named object is typed as its class.
+    if (!body && _paramNeedsToJson(schema)) return null;
+    final item = 'e$depth';
+    final key = 'k$depth';
+    final wire = _entryWire(
+      [schema],
+      key,
+      item,
+      (schemas) => _unionWire(item, schemas, depth: depth + 1, body: body),
+    );
+    if (wire == null) return null;
+    return '$value${nullable ? '?' : ''}.map(($key, $item) => '
+        'MapEntry($key, $wire))';
+  }
+
+  /// The expression converting [item], the value under [key] of a map given to
+  /// any of [branches], or null when it needs no conversion. [convert] writes
+  /// it for the schemas it may have: a declared property has its own, any other
+  /// key has the one of `additionalProperties`.
+  String? _entryWire(
+    Iterable<SchemaObject> branches,
+    String key,
+    String item,
+    String? Function(List<SchemaObject>) convert,
+  ) {
+    final maps = [
+      for (final branch in branches)
+        if (_mapMembers(branch) case final members when members.isNotEmpty)
+          (
+            properties: [for (final member in members) ...member.properties],
+            additional: [
+              for (final member in members)
+                if (member.additionalProperties case final SchemaObject value)
+                  value,
+            ],
+          ),
+    ];
+    if (maps.isEmpty) return null;
+    final additional = [for (final map in maps) ...map.additional];
+    // Without a schema for the other keys, they are converted leniently, from
+    // the leaves alone: a nested schema converted here as well as under its own
+    // key would double the work and the code at every level.
+    final others =
+        additional.isNotEmpty
+            ? additional
+            : [
+              for (final map in maps)
+                for (final property in map.properties)
+                  if (_isLeaf(property.schema)) property.schema,
+            ];
+    final rest = convert(others);
+    final names = {
+      for (final map in maps)
+        for (final property in map.properties) property.specName,
+    };
+    final cases = <String, String>{};
+    for (final name in names) {
+      final schemas = [
+        for (final map in maps)
+          if (map.properties.where((p) => p.specName == name)
+              case final declared when declared.isNotEmpty)
+            for (final property in declared) property.schema
+          else
+            ...map.additional,
+      ];
+      // The very same schemas are converted the same way: `rest` covers them.
+      if (_areSame(schemas, others)) continue;
+      final wire = convert(schemas);
+      if (wire != null && wire != rest) cases[name] = wire;
+    }
+    if (cases.isEmpty) return rest;
+    return [
+      'switch ($key) {',
+      for (final MapEntry(key: name, value: wire) in cases.entries)
+        '${dartStringLiteral(name)} => $wire,',
+      '_ => ${rest ?? item} }',
+    ].join(' ');
+  }
+
+  /// Whether no branch of [schema] is a list or an inline map, so converting it
+  /// goes no deeper.
+  bool _isLeaf(SchemaObject schema) => _branches([
+    schema,
+  ]).every((branch) => branch is! ArraySchema && _mapMembers(branch).isEmpty);
+
+  /// Whether [a] and [b] hold the very same schemas, in order.
+  bool _areSame(List<SchemaObject> a, List<SchemaObject> b) =>
+      a.length == b.length &&
+      Iterable<int>.generate(a.length).every((i) => identical(a[i], b[i]));
+
   /// The expression turning the item [value] of [schema] into its wire value,
   /// or null when it is sent as it is. Nested arrays are converted down to
   /// their items; [depth] names the variable of each level.
@@ -1340,6 +1389,9 @@ final class ServiceGenerator {
       );
       if (convert == null) return null;
       return '$value${dot}map(($inner) => $convert).toList()';
+    }
+    if (_mapWire(schema, value, nullable, depth) case final wire?) {
+      return wire;
     }
     // An item of a union with no class is converted after its runtime type.
     if (_classlessUnion(schema) case final union?) {
@@ -1395,28 +1447,51 @@ final class ServiceGenerator {
     ].join(' ');
   }
 
-  /// [schemas], with the branches of an inline union in its place.
-  Iterable<SchemaObject> _branches(Iterable<SchemaObject> schemas) => schemas
-      .map(aliasTarget)
-      .expand(
-        (schema) =>
-            schema is OneOfSchema && schema.name == null
-                ? _branches(schema.variants)
-                : [schema],
-      );
+  /// [schemas], with the branches of an inline union in its place. A component
+  /// that is an `allOf` around an inline schema has a class of its own, which
+  /// that schema does not tell: it is kept next to it, as the value may be
+  /// either an instance or what the schema describes.
+  Iterable<SchemaObject> _branches(Iterable<SchemaObject> schemas) =>
+      schemas.expand((schema) {
+        final target = _branchTarget(schema);
+        return [
+          if (!identical(target, schema) &&
+              target.name == null &&
+              _paramNeedsToJson(schema))
+            schema,
+          if (target is OneOfSchema && target.name == null)
+            ..._branches(target.variants)
+          else
+            target,
+        ];
+      });
+
+  /// What [schema] stands for: an anonymous `allOf` that is not a map is the
+  /// value of its first member (see [_effectiveSchema]).
+  SchemaObject _branchTarget(SchemaObject schema) {
+    final target = aliasTarget(schema);
+    return target is AllOfSchema && _mapMembers(target).isEmpty
+        ? aliasTarget(_effectiveSchema(target))
+        : target;
+  }
+
+  /// The object schemas describing together a map given to the inline object
+  /// [branch]: itself, or the members of an anonymous `allOf`.
+  List<ObjectSchema> _mapMembers(SchemaObject branch) {
+    Iterable<ObjectSchema> members(SchemaObject schema) => switch (schema) {
+      ObjectSchema() => [schema],
+      AllOfSchema(:final schemas) => schemas.expand(members),
+      _ => const [],
+    };
+    return branch.name == null ? members(branch).toList() : const [];
+  }
 
   /// The schemas of the values of a map given to the inline object [branch].
-  Iterable<SchemaObject> _mapValues(SchemaObject branch) => switch (branch) {
-    ObjectSchema(name: null) => _objectValues(branch),
-    AllOfSchema(name: null, :final schemas) => schemas.expand(
-      (member) => member is ObjectSchema ? _objectValues(member) : const [],
-    ),
-    _ => const [],
-  };
-
-  Iterable<SchemaObject> _objectValues(ObjectSchema schema) => [
-    for (final property in schema.properties) property.schema,
-    if (schema.additionalProperties case final SchemaObject value) value,
+  Iterable<SchemaObject> _mapValues(SchemaObject branch) => [
+    for (final member in _mapMembers(branch)) ...[
+      for (final property in member.properties) property.schema,
+      if (member.additionalProperties case final SchemaObject value) value,
+    ],
   ];
 
   /// The one conversion of a value given to a union with no class: the
@@ -1433,12 +1508,41 @@ final class ServiceGenerator {
     bool body = false,
   }) {
     if (schemas.isEmpty) return null;
+    final branches = _branches(schemas).toList();
+    return _once([
+      'value',
+      value,
+      depth,
+      body,
+      ...branches,
+    ], () => _writeUnionWire(value, branches, depth, body));
+  }
+
+  /// The expressions already written for a union. Maps of one union share their
+  /// nested schemas, which would otherwise be written again for each set of
+  /// branches holding them, doubling the work at every level.
+  final _written = HashMap<List<Object>, String?>(
+    equals:
+        (a, b) =>
+            a.length == b.length &&
+            Iterable<int>.generate(a.length).every((i) => a[i] == b[i]),
+    hashCode: Object.hashAll,
+  );
+
+  String? _once(List<Object> key, String? Function() write) =>
+      _written.containsKey(key) ? _written[key] : _written[key] = write();
+
+  /// [_unionWire] of the [branches] of a union.
+  String? _writeUnionWire(
+    String value,
+    List<SchemaObject> branches,
+    int depth,
+    bool body,
+  ) {
     final items = <SchemaObject>[];
-    final values = <SchemaObject>[];
     final arms = <String, String>{};
     var hasClass = false;
-    for (final branch in _branches(schemas)) {
-      values.addAll(_mapValues(branch));
+    for (final branch in branches) {
       if (isCyclicRef(branch) || _paramNeedsToJson(branch)) {
         hasClass = true;
       } else if (_paramIsDateTime(branch)) {
@@ -1461,9 +1565,14 @@ final class ServiceGenerator {
         case final wire?) {
       arms['List'] = '[for (final $item in $value) $wire]';
     }
-    if (_unionWire(item, values, depth: depth + 1, body: body)
+    final key = 'k$depth';
+    if (_entryWire(
+          branches,
+          key,
+          item,
+          (schemas) => _unionWire(item, schemas, depth: depth + 1, body: body),
+        )
         case final wire?) {
-      final key = 'k$depth';
       arms['Map'] = '$value.map(($key, $item) => MapEntry($key, $wire))';
     }
     if (arms.isEmpty && !hasClass) return null;
@@ -1964,10 +2073,8 @@ final class ServiceGenerator {
     if (_hasJsonNumberDecimal(p.schema)) {
       // `jsonEncode` cannot write a Decimal as a JSON number without rounding
       // it, so the text is built around the digits of its `toString()`.
-      final isArray = _effectiveSchema(p.schema) is ArraySchema;
-      return CodeExpression(
-        Code(_jsonText(p.schema, names[p]!, !p.isAlwaysSent && !isArray, 1)),
-      );
+      // An optional parameter is only read once it is known not to be null.
+      return CodeExpression(Code(_jsonText(p.schema, names[p]!, false, 1)));
     }
     final value =
         _effectiveSchema(p.schema) is ArraySchema
@@ -1976,19 +2083,23 @@ final class ServiceGenerator {
     return refer('jsonEncode').call([value]);
   }
 
-  /// Whether [schema] is a `type: number` Decimal, or an array or a union with
-  /// no class holding any.
+  /// Whether [schema] is an inline map: a `Map<String, dynamic>`, not a class.
+  bool _isInlineMap(SchemaObject schema) =>
+      !_paramNeedsToJson(schema) &&
+      _mapMembers(_branchTarget(schema)).isNotEmpty;
+
+  /// Whether [schema] is a `type: number` Decimal, or an array, an inline map
+  /// or a union with no class holding any.
   bool _hasJsonNumberDecimal(SchemaObject schema) => switch (_effectiveSchema(
     schema,
   )) {
+    _ when _isInlineMap(schema) => _mapValues(
+      _branchTarget(schema),
+    ).any(_hasJsonNumberDecimal),
     ArraySchema(:final items) => _hasJsonNumberDecimal(items),
     final OneOfSchema union when isClasslessValueUnion(union) => _branches([
       union,
-    ]).any(
-      (branch) =>
-          _hasJsonNumberDecimal(branch) ||
-          _mapValues(branch).any(_hasJsonNumberDecimal),
-    ),
+    ]).any(_hasJsonNumberDecimal),
     PrimitiveSchema(:final primitiveType, :final format) =>
       primitiveType == 'number' &&
           format == 'decimal' &&
@@ -2018,8 +2129,10 @@ final class ServiceGenerator {
         depth + 1,
       );
       text = "'[' + $value.map(($inner) => $item).join(',') + ']'";
+    } else if (_isInlineMap(schema)) {
+      text = _mapJsonText(value, [_branchTarget(schema)], depth);
     } else if (effective is OneOfSchema) {
-      text = '(${_unionJsonText(value, [effective], depth)})';
+      text = '(${_unionJsonText(value, [schema], depth)})';
     } else {
       text = '$value.toString()';
     }
@@ -2033,13 +2146,26 @@ final class ServiceGenerator {
     int depth,
   ) {
     final branches = _branches(schemas).toList();
+    return _once([
+      'json',
+      value,
+      depth,
+      ...branches,
+    ], () => _writeUnionJsonText(value, branches, depth))!;
+  }
+
+  /// [_unionJsonText] of the [branches] of a union.
+  String _writeUnionJsonText(
+    String value,
+    List<SchemaObject> branches,
+    int depth,
+  ) {
     final items = [
       for (final branch in branches)
         if (branch is ArraySchema) branch.items,
     ];
     final values = branches.expand(_mapValues).toList();
     final item = 'e$depth';
-    final key = 'k$depth';
     return [
       for (final branch in branches)
         if (branch is PrimitiveSchema && _hasJsonNumberDecimal(branch))
@@ -2048,12 +2174,28 @@ final class ServiceGenerator {
         "$value is List ? '[' + $value.map(($item) => "
             "${_unionJsonText(item, items, depth + 1)}).join(',') + ']' : ",
       if (values.any(_hasJsonNumberDecimal))
-        "$value is Map ? '{' + $value.map(($key, $item) => MapEntry($key, "
-            "jsonEncode($key.toString()) + ':' + "
-            "(${_unionJsonText(item, values, depth + 1)})))"
-            ".values.join(',') + '}' : ",
+        '$value is Map ? ${_mapJsonText(value, branches, depth)} : ',
       'jsonEncode(${_unionWire(value, branches, depth: depth) ?? value})',
     ].join();
+  }
+
+  /// The map [value], given to any of [branches], as JSON text.
+  String _mapJsonText(
+    String value,
+    Iterable<SchemaObject> branches,
+    int depth,
+  ) {
+    final item = 'e$depth';
+    final key = 'k$depth';
+    final entry = _entryWire(
+      branches,
+      key,
+      item,
+      (schemas) => _unionJsonText(item, schemas, depth + 1),
+    );
+    return "'{' + $value.map(($key, $item) => MapEntry($key, "
+        "jsonEncode($key.toString()) + ':' + ($entry)))"
+        ".values.join(',') + '}'";
   }
 
   Expression _headerValueExpr(ParameterObject p, _ParameterNames names) {
@@ -2078,6 +2220,10 @@ final class ServiceGenerator {
       if (_unionWire(dart, [union]) case final wire?) {
         return CodeExpression(Code('($wire)'));
       }
+    }
+    // An optional parameter is only read once it is known not to be null.
+    if (_mapWire(p.schema, dart, false, 0) case final wire?) {
+      return CodeExpression(Code(wire));
     }
     // Dio stringifies query values with toString(), which for a DateTime emits
     // "2026-08-18 10:00:00.000" instead of an ISO-8601 instant.
@@ -2567,11 +2713,10 @@ final class ServiceGenerator {
         }
         if (required && nullable && !isUntypedSchema(schema)) {
           final wire =
-              _hasWireItems(schema)
-                  ? _wireArrayExpr(schema as ArraySchema, 'body', false, 0)
-                  : type.startsWith('List<') || type == 'Map<String, dynamic>'
+              _wireArrayExpr(schema, 'body', false, 0) ??
+              (type.startsWith('List<') || type == 'Map<String, dynamic>'
                   ? 'body'
-                  : 'body.toJson()';
+                  : 'body.toJson()');
           return _BodyPlan(
             type: '$type?',
             required: true,
@@ -2581,6 +2726,7 @@ final class ServiceGenerator {
           );
         }
         final isScalar = schema is PrimitiveSchema || schema is EnumSchema;
+        final items = _wireArrayExpr(schema, 'body', !required, 0);
         return _BodyPlan(
           type: type,
           required: required,
@@ -2590,17 +2736,8 @@ final class ServiceGenerator {
                   ? _untypedJsonBodyExpr()
                   : isScalar
                   ? _scalarJsonBodyExpr(schema, required)
-                  : _hasWireItems(schema)
-                  ? CodeExpression(
-                    Code(
-                      _wireArrayExpr(
-                        schema as ArraySchema,
-                        'body',
-                        !required,
-                        0,
-                      ),
-                    ),
-                  )
+                  : items != null
+                  ? CodeExpression(Code(items))
                   : _buildBodyExpr(type, required),
           needsJsonEncode: isUntypedSchema(schema) || isScalar,
           // Dio sends a map as `application/json` by default; any other JSON
@@ -2611,8 +2748,7 @@ final class ServiceGenerator {
               mediaType == 'application/json' &&
                       !isUntypedSchema(schema) &&
                       !isScalar &&
-                      !_isPlainValueArray(schema) &&
-                      !(schema is ArraySchema && isUntypedSchema(schema.items))
+                      schema is! ArraySchema
                   ? null
                   : CodeExpression(Code(dartStringLiteral(mediaType))),
         );
@@ -2895,57 +3031,43 @@ final class ServiceGenerator {
     return _isNullableItem(items) && !type.endsWith('?') ? '$type?' : type;
   }
 
-  /// Whether a JSON array body holds `DateTime`s, directly or nested.
-  bool _hasWireItems(SchemaObject schema) =>
-      schema is ArraySchema &&
-      (_classlessUnion(schema.items) != null
-          ? _unionWire('e', [schema.items], body: true) != null
-          : schema.items is PrimitiveSchema
-          ? _paramBaseType(schema.items) == 'DateTime' ||
-              _isStrongSchema(schema.items)
-          : _hasWireItems(schema.items));
-
   bool _isStrongSchema(SchemaObject schema) =>
       schema is PrimitiveSchema &&
       _scalars.isStrong(schema.primitiveType, schema.format);
 
-  /// Whether a JSON array body needs an explicit content type: Dio only
-  /// infers JSON for maps and lists of maps.
-  bool _isPlainValueArray(SchemaObject schema) =>
-      schema is ArraySchema &&
-      !isUntypedSchema(schema.items) &&
-      (schema.items is PrimitiveSchema ||
-          _mayBeScalar(schema.items) ||
-          schema.items is EnumSchema ||
-          schema.items is ArraySchema);
-
-  /// Whether [schema] is a union, with or without a class, with a branch that is
-  /// not an object.
-  bool _mayBeScalar(SchemaObject schema) {
-    final union = aliasTarget(schema);
-    if (union is! OneOfSchema) return false;
-    final shapes = unionShapes(union);
-    return shapes.list || shapes.scalar;
-  }
-
-  /// Convert nested array items using the configured scalar encoders.
-  String _wireArrayExpr(
-    ArraySchema schema,
+  /// The expression converting the items of [value], a JSON array body of
+  /// [schema], with the configured scalar encoders, or null when it is not an
+  /// array or is sent as it is.
+  String? _wireArrayExpr(
+    SchemaObject schema,
     String value,
     bool nullable,
     int depth,
   ) {
+    if (schema is! ArraySchema) return null;
     final item = 'e$depth';
-    final dot = nullable ? '?.' : '.';
-    final items = schema.items;
-    final nullableItem = _isNullableItem(items);
-    final inner =
-        items is ArraySchema
-            ? _wireArrayExpr(items, item, nullableItem, depth + 1)
-            : _classlessUnion(items) != null
-            ? _unionWire(item, [items], depth: depth + 1, body: true) ?? item
-            : _scalarWire(items, item, nullable: nullableItem);
-    return '$value${dot}map(($item) => $inner).toList()';
+    // Written once: asking first whether there is anything to convert would
+    // double the work at every level of nested arrays.
+    final wire = _bodyItemWire(schema.items, item, depth + 1);
+    if (wire == null) return null;
+    return '$value${nullable ? '?.' : '.'}map(($item) => $wire).toList()';
+  }
+
+  /// The expression converting [item], an item of a JSON array body, or null
+  /// when it is sent as it is.
+  String? _bodyItemWire(SchemaObject items, String item, int depth) {
+    final nullable = _isNullableItem(items);
+    if (aliasTarget(items) case final ArraySchema array) {
+      return _wireArrayExpr(array, item, nullable, depth);
+    }
+    if (_classlessUnion(items) != null) {
+      return _unionWire(item, [items], depth: depth, body: true);
+    }
+    if (_mapWire(items, item, nullable, depth, body: true) case final wire?) {
+      return wire;
+    }
+    final wire = _scalarWire(items, item, nullable: nullable);
+    return wire == item ? null : wire;
   }
 
   String _resolveBodyType(OperationItem op) {
