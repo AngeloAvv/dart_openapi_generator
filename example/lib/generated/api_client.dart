@@ -72,6 +72,7 @@ class ExampleApiClient {
         onRequest: (dio_.RequestOptions options,
             dio_.RequestInterceptorHandler handler) {
           if (_requires(options, scheme)) {
+            options.path = _withoutQueryPair(options.path, paramName);
             options.queryParameters[paramName] = apiKey;
           }
           handler.next(options);
@@ -124,5 +125,27 @@ class ExampleApiClient {
           (requirement) =>
               requirement is Map && requirement.containsKey(scheme),
         );
+  }
+
+  /// [path] without the query pairs whose decoded name is [name].
+  static String _withoutQueryPair(
+    String path,
+    String name,
+  ) {
+    final start = path.indexOf('?');
+    if (start < 0) return path;
+    bool isNamed(String pair) {
+      try {
+        return Uri.decodeQueryComponent(pair.split('=').first) == name;
+      } catch (_) {
+        // A malformed escape names no parameter.
+        return false;
+      }
+    }
+
+    final pairs = path.substring(start + 1).split('&');
+    if (!pairs.any(isNamed)) return path;
+    final kept = pairs.where((p) => p.isNotEmpty && !isNamed(p)).join('&');
+    return path.substring(0, start) + (kept.isEmpty ? '' : '?$kept');
   }
 }

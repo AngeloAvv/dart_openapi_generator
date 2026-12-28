@@ -87,5 +87,33 @@ Future<void> main(List<String> args, SendPort port) async {
   await items.search(page: '1', q: 'chosen/value');
   await items.search(page: '1');
 
+  dio.options.queryParameters.clear();
+  dio.interceptors.add(
+    ApiClient.apiKeyQueryAuth('secret', paramName: 'api_key'),
+  );
+  await items.keyed(filter: const KeyFilter(apiKey: 'other'));
+  await items.keyed(filter: const KeyFilter(q: 'a&admin=true'));
+  await items.keyed(path: 'a&admin=true');
+  await items.keyed(path: 'a+b c/d?e=f');
+  await items.keyed(
+    filter: const KeyFilter(apiKey: 'other', q: 'x'),
+    path: 'y',
+  );
+  // A hand-written request: the interceptor must keep the other pairs as they
+  // are, and not throw on a malformed escape.
+  final keyed = Options(
+    extra: {
+      'security': [
+        {'key': <String>[]},
+      ],
+    },
+  );
+  await dio.get<void>(
+    '/keyed?z=%2f&api%5Fkey=1&&bad%zz=%&api_key&b=c%20d',
+    options: keyed,
+  );
+  await dio.get<void>('/keyed?api_key=1&api_key=2', options: keyed);
+  await dio.get<void>('/keyed?api_key=mine');
+
   port.send([pathCount, adapter.targets, adapter.headers]);
 }

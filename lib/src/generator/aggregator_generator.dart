@@ -480,6 +480,9 @@ if (interceptors != null) {
     }
     if (methods.isNotEmpty) methods.add(_buildRequiresMethod(dio));
     if (emitted.contains('oauth2')) methods.add(_buildScopesMethod(dio));
+    if (emitted.contains('apiKeyQuery')) {
+      methods.add(_buildWithoutQueryPairMethod());
+    }
     return methods;
   }
 
@@ -692,12 +695,49 @@ if (interceptors != null) {
       dioTemplate(r"""{dio.InterceptorsWrapper}(
     onRequest: ({dio.RequestOptions} options, {dio.RequestInterceptorHandler} handler) {
       if (_requires(options, scheme)) {
+        options.path = _withoutQueryPair(options.path, paramName);
         options.queryParameters[paramName] = apiKey;
       }
       handler.next(options);
     },
   )""", dio),
     );
+  });
+
+  /// An `allowReserved` parameter is written into the request path, where it
+  /// could send a second value next to the query API key.
+  Method _buildWithoutQueryPairMethod() => Method((m) {
+    m.docs.add(
+      '/// [path] without the query pairs whose decoded name is [name].',
+    );
+    m.static = true;
+    m.name = '_withoutQueryPair';
+    m.returns = refer('String');
+    m.requiredParameters.addAll([
+      Parameter((p) {
+        p.name = 'path';
+        p.type = refer('String');
+      }),
+      Parameter((p) {
+        p.name = 'name';
+        p.type = refer('String');
+      }),
+    ]);
+    m.body = Code(r'''final start = path.indexOf('?');
+    if (start < 0) return path;
+    bool isNamed(String pair) {
+      try {
+        return Uri.decodeQueryComponent(pair.split('=').first) == name;
+      } catch (_) {
+        // A malformed escape names no parameter.
+        return false;
+      }
+    }
+
+    final pairs = path.substring(start + 1).split('&');
+    if (!pairs.any(isNamed)) return path;
+    final kept = pairs.where((p) => p.isNotEmpty && !isNamed(p)).join('&');
+    return path.substring(0, start) + (kept.isEmpty ? '' : '?$kept');''');
   });
 
   Method _buildBasicAuthMethod(String schemeName, String dio) => Method((m) {

@@ -1070,13 +1070,16 @@ final class ServiceGenerator {
     }
   }
 
-  /// Keep reserved query characters, escaping '#' so it cannot start a fragment.
+  /// Keep reserved query characters, escaping '#' so it cannot start a fragment,
+  /// '&' so a value cannot add a pair and '+' so it is not read as a space.
   /// Uri also percent-encodes square brackets in the final query.
-  String _reserved(String e) => "Uri.encodeFull($e).replaceAll('#', '%23')";
+  String _reserved(String e) =>
+      "Uri.encodeFull($e).replaceAll('#', '%23')"
+      ".replaceAll('&', '%26').replaceAll('+', '%2B')";
 
   /// The statements collecting, in `reservedQuery`, the parameters that
-  /// declare `allowReserved`: RFC 3986 reserved characters stay as they are,
-  /// everything else is percent-encoded.
+  /// declare `allowReserved`: RFC 3986 reserved characters stay as they are
+  /// (but see [_reserved]), everything else is percent-encoded.
   List<Code> _buildReservedQueryStatements(
     List<ParameterObject> queryParams,
     _ParameterNames names,

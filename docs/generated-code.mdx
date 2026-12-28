@@ -765,8 +765,10 @@ value, and an object property that is `null` is not sent. A style that cannot ex
 (`pipeDelimited` on an object, `deepObject` on an array, or `simple`, `label` and `matrix`, which do not apply to the query) is a build warning and falls back to
 `form`. A value, character included, is percent-encoded by Dio.
 
-With `allowReserved: true` the RFC 3986 reserved characters (`/ ? : @ & = + $ , ; ! ' ( ) *`) of
-the value are kept as they are and everything else is percent-encoded. Such a parameter is
+With `allowReserved: true` the RFC 3986 reserved characters `/ ? : @ = $ , ; ! ' ( ) *` of
+the value are kept as they are and everything else is percent-encoded. `&` and `+` are encoded too
+(`%26`, `%2B`), so a value can never add a query pair and a `+` is not read as a space, and so is
+`#`. Such a parameter is
 written into the request path (`/search?q=a/b`) instead of Dio's `queryParameters`, which
 encode every character; Dio appends the other parameters after it. The brackets `[` and `]` are
 the exception: the `Uri` Dio builds the request from always encodes them in a query.

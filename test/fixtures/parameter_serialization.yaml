@@ -169,8 +169,25 @@ paths:
         - {name: page, in: query, required: true, allowReserved: true, schema: {type: string}}
       responses:
         '204': {description: ok}
+  /keyed:
+    get:
+      tags: [items]
+      operationId: keyed
+      security: [{key: []}]
+      parameters:
+        - {name: filter, in: query, allowReserved: true, schema: {$ref: '#/components/schemas/KeyFilter'}}
+        - {name: path, in: query, allowReserved: true, schema: {type: string}}
+      responses:
+        '204': {description: ok}
 components:
+  securitySchemes:
+    key: {type: apiKey, in: query, name: api_key}
   schemas:
+    KeyFilter:
+      type: object
+      properties:
+        api_key: {type: string}
+        q: {type: string}
     Ids:
       type: array
       items: {type: integer}

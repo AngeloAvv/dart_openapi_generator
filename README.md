@@ -309,7 +309,7 @@ final client = MyApiClient(
 | `securitySchemes` | `bearer`, `basic`, `apiKey` (header and query), `oauth2` and `openIdConnect` (bearer token from an async provider; no login flows); `mutualTLS` is configured on the HTTP client, see [Authentication](docs/advanced.mdx) |
 | `security` (document and operation level) | Supported: each operation's requirements (override, `security: []`, alternatives, optional `{}`, combined schemes) decide which auth interceptors apply |
 | Path parameters | Supported; `style` (`simple`, `label`, `matrix`) and `explode` honoured for primitives, arrays and objects, each piece URI-encoded via `Uri.encodeComponent` |
-| Query parameters | Supported (required and optional); `style` (`form`, `spaceDelimited`, `pipeDelimited`, `deepObject`) and `explode` honoured, arrays typed from `items`; `allowReserved` keeps RFC 3986 reserved characters unencoded |
+| Query parameters | Supported (required and optional); `style` (`form`, `spaceDelimited`, `pipeDelimited`, `deepObject`) and `explode` honoured, arrays typed from `items`; `allowReserved` keeps RFC 3986 reserved characters unencoded, except `#`, `&` and `+` |
 | Header parameters | Supported (required and optional); typed from the schema and serialized with the `simple` style |
 | Parameters with `content` (path, query, header) | Typed from the media type's schema; `application/json` is sent JSON-encoded, `text/*` as is, other media types warned about |
 | Cookie parameters | Not supported; build warning emitted |
