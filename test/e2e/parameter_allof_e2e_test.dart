@@ -106,6 +106,15 @@ void main() {
         'page': ['2'],
         'meta[a]': ['1'],
       },
+      // A reserved deep object writes its brackets unencoded.
+      """reserved(
+        page: 2,
+        deep: Extra(page: 4),
+        filter: ReservedFilterParameter.fromJson({'deep[page]': 5}),
+      )""": {
+        'page': ['2'],
+        'deep[page]': ['4'],
+      },
       // Different wire keys do not conflict.
       'merged(nested: Extra(page: 2), separate: Extra(page: 4), $filter)': {
         'page': ['3'],

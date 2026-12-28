@@ -98,6 +98,7 @@ paths:
       tags: [items]
       parameters:
         - {name: legacy, in: query, schema: {type: object, additionalProperties: true}}
+        - {name: deep, in: query, style: deepObject, explode: true, allowReserved: true, schema: {$ref: '#/components/schemas/Extra'}}
         - {name: page, in: query, required: true, schema: {type: integer}}
         - name: filter
           in: query

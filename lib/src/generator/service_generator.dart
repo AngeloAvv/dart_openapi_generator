@@ -792,8 +792,9 @@ final class ServiceGenerator {
   /// The statements adding the fields of the [_isMergedSpread] parameters.
   ///
   /// They run after every other query statement and only add keys that are not
-  /// sent yet, so a field contributed by a later `allOf` member never replaces
-  /// or repeats the value of another parameter.
+  /// there yet, so a field contributed by a later `allOf` member gives way to
+  /// a parameter of the same name. The bracketed keys that Dio derives from a
+  /// nested map are not compared, as for any other object parameter.
   List<Code> _buildMergedSpreadStatements(
     List<ParameterObject> queryParams,
     _ParameterNames names,
@@ -804,7 +805,7 @@ final class ServiceGenerator {
         '!queryParameters.containsKey(e.key)',
       if (queryParams.any(_isReserved))
         '!reservedQuery.any((pair) => '
-            r"pair.startsWith('${Uri.encodeQueryComponent(e.key)}='))",
+            "Uri.decodeQueryComponent(pair.split('=').first) == e.key)",
     ].join(' && ');
     final statements = <Code>[];
     for (final p in queryParams.where(_isMergedSpread)) {
