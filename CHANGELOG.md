@@ -7,13 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed (breaking)
+
+- **Cookie parameters are generated.** `in: cookie` parameters were skipped with a warning. They are now typed named arguments, sent in one `Cookie` header in the `form` style, so a required one is a new required argument. Browsers do not let scripts set that header, so they are not sent on Flutter web. ([#54](https://github.com/AngeloAvv/dart_openapi_generator/issues/54))
+
+### Fixed
+
+- **An `&` in an `allowReserved` value no longer adds a query pair.** `&` and `+` inside a value were written as they are, so `a&admin=true` sent a second pair and `+` was read as a space by many servers. They are now sent as `%26` and `%2B`. ([#125](https://github.com/AngeloAvv/dart_openapi_generator/issues/125))
+- **A query API key is sent once.** A field or pair of an `allowReserved` parameter with the name of the key was sent next to the credential. `apiKeyQueryAuth` now removes such pairs from the request path. ([#125](https://github.com/AngeloAvv/dart_openapi_generator/issues/125))
+
 ## [0.8.1] - 2026-12-28
 
 ### Changed (breaking)
 
 - **Inline maps are typed after their value schema.** A property with only `additionalProperties: <schema>` was a `Map<String, dynamic>` holding raw JSON. It is now a `Map<String, V>`, decoded and encoded value by value, in array items and nested maps too. A `number` value with no `format` is a `num`, so large integers are not rounded, and the number enums and maps reached from an inline map are `num` as well. The models reached from a map value get an `additionalProperties` field that keeps the undeclared keys, as the raw map did, unless the schema sets `additionalProperties: false`.
 - Fields, parameters and return types of the schemas above change type, for example `String` or `Map<String, dynamic>` to a generated union class or `Object`.
-- **Cookie parameters are generated.** `in: cookie` parameters were skipped with a warning. They are now typed named arguments, sent in one `Cookie` header in the `form` style, so a required one is a new required argument. Browsers do not let scripts set that header, so they are not sent on Flutter web. ([#54](https://github.com/AngeloAvv/dart_openapi_generator/issues/54))
 
 ### Changed
 
@@ -21,8 +29,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **An `allowReserved` value can no longer add query pairs.** `&` and `+` inside a value were written as they are, so `a&admin=true` sent a second pair and `+` was read as a space by many servers. They are now sent as `%26` and `%2B`. ([#125](https://github.com/AngeloAvv/dart_openapi_generator/issues/125))
-- **A query API key is sent once.** A field or pair of an `allowReserved` parameter with the name of the key was sent next to the credential. `apiKeyQueryAuth` now removes such pairs from the request path. ([#125](https://github.com/AngeloAvv/dart_openapi_generator/issues/125))
 - **Equal models with maps have equal hash codes.** `hashCode` depended on the order of the map entries, which `==` ignores.
 - **A nullable `$ref` that is part of a cycle stays nullable.** A `null` array item or map value of such a type threw.
 - **JSON responses are typed from their schema like model properties.** Only a named model and an array of named models were decoded correctly. A primitive response was a `Map<String, dynamic>` and failed at runtime on `42`; arrays of primitives, nested arrays and enums generated code that does not compile; and an inline object on a status other than `200`/`201` got an unused model. Primitives, enums, arrays (nested, of inline objects, of `additionalProperties` maps) and inline objects on any `2XX` status are now typed and decoded. An inline array item that is an enum, a union or an object with declared properties gets an `<Operation>ResponseItem` model (an object with only `additionalProperties` is a map), with a status suffix before `Item` on statuses other than `200`/`201` (`ListItemsStatus202responseItem`) and one more `Item` per nested array; a component array keeps the item type of its `typedef`. Map values in a response follow the number rules of inline maps (`1.0` is an `integer`, an unformatted `number` is a `num`), and a component that only wraps an inline enum is that enum, not an empty class. ([#36](https://github.com/AngeloAvv/dart_openapi_generator/issues/36))

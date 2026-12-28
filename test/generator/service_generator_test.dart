@@ -1479,6 +1479,48 @@ void main() {
       expect(src, contains('Uri.encodeComponent(id2)'));
     });
 
+    test('cookies leave the names of repeated arguments as they were', () {
+      final src = sourceFor([
+        param('id', 'query'),
+        param('id', 'header'),
+        param('id2', 'cookie'),
+      ]);
+      expect(src, contains("queryParameters['id'] = id;"));
+      expect(src, contains("specHeaders['id'] = id2;"));
+      expect(src, contains("'id2=' + Uri.encodeComponent(id22)"));
+    });
+
+    test('the body content type argument takes a free name', () {
+      final src = _source(
+        _makeDoc(
+          operations: [
+            OperationItem(
+              path: '/upload',
+              method: 'post',
+              operationId: 'upload',
+              tags: const ['secure'],
+              parameters: [
+                param('contentType', 'cookie'),
+                param('bodyContentType', 'cookie'),
+              ],
+              requestBody: const RequestBodyObject(
+                mediaType: 'application/octet-stream',
+                required: true,
+              ),
+              responses: const {'200': _ok200},
+              security: const [],
+            ),
+          ],
+        ),
+        'services/secure_api.dart',
+      );
+      expect(
+        src,
+        contains("String bodyContentType2 = 'application/octet-stream'"),
+      );
+      expect(src, contains('contentType: bodyContentType2'));
+    });
+
     test('another style is warned about and sent as form', () {
       final warnings = <String>[];
       final src = sourceFor([

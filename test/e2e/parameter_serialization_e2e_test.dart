@@ -148,11 +148,14 @@ void main() {
     });
 
     test('other pairs of the path are left as they were', () {
-      expect(queries[14], startsWith('/keyed?z=%2'));
-      expect(queries[14], contains('b=c%20d&api_key=secret'));
-      expect(queries[14], isNot(contains('api%5Fkey')));
-      expect(queries[14], isNot(contains('api_key=1')));
+      // Dio itself re-encodes the malformed escapes of `bad%zz=%`.
+      expect(queries[14], '/keyed?z=%2F&bad%25zz=%25&b=c%20d&api_key=secret');
       expect(queries[15], '/keyed?api_key=secret');
+    });
+
+    test('a fragment of the path is kept apart from its query', () {
+      // Dio appends the query map after whatever the path ends with.
+      expect(queries[17], '/keyed#frag&keep=1?api_key=secret');
     });
 
     test('a request that does not require the scheme is left alone', () {

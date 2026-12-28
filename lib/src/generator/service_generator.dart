@@ -1099,7 +1099,7 @@ final class ServiceGenerator {
   }
 
   /// Keep reserved query characters, escaping '#' so it cannot start a fragment,
-  /// '&' so a value cannot add a pair and '+' so it is not read as a space.
+  /// '&' so it cannot separate pairs and '+' so it is not read as a space.
   /// Uri also percent-encodes square brackets in the final query.
   String _reserved(String e) =>
       "Uri.encodeFull($e).replaceAll('#', '%23')"
@@ -3018,9 +3018,11 @@ final class ServiceGenerator {
     // A media type range (`*/*`, `image/*`) is not a valid Content-Type: the
     // caller has to name one.
     final defaultContentType = mediaType.contains('*') ? null : mediaType;
-    final paramNames = _parameterNames(op).values.toSet();
+    final taken = {..._parameterNames(op).values};
     final contentTypeParam =
-        paramNames.contains('contentType') ? 'bodyContentType' : 'contentType';
+        taken.add('contentType')
+            ? 'contentType'
+            : uniqueName('bodyContentType', taken);
     return _BodyPlan(
       type: 'Object',
       required: requestBody.required,
@@ -3449,7 +3451,6 @@ final class ServiceGenerator {
     List<ParameterObject>? parameters,
   ]) {
     final all = parameters ?? op.parameters;
-    // Cookie names are allocated last, so they never rename another argument.
     final params = [
       for (final p in all)
         if (p.location == 'path' ||
@@ -3457,14 +3458,26 @@ final class ServiceGenerator {
             p.location == 'querystring' ||
             p.location == 'header')
           p,
+    ];
+    final cookies = [
       for (final p in all)
         if (p.location == 'cookie') p,
     ];
-    final names = allocateUniqueNames([
-      for (final p in params) toMemberIdentifier(p.name),
-    ], reserved: _reservedParameterNames);
-    return Map.identity()
-      ..addAll({for (var i = 0; i < params.length; i++) params[i]: names[i]});
+    List<String> allocate(List<ParameterObject> group, Set<String> reserved) =>
+        allocateUniqueNames([
+          for (final p in group) toMemberIdentifier(p.name),
+        ], reserved: reserved);
+    // Cookie names are allocated after the others are final, so they never
+    // rename another argument.
+    final names = allocate(params, _reservedParameterNames);
+    final cookieNames = allocate(cookies, {
+      ..._reservedParameterNames,
+      ...names,
+    });
+    return Map.identity()..addAll({
+      for (var i = 0; i < params.length; i++) params[i]: names[i],
+      for (var i = 0; i < cookies.length; i++) cookies[i]: cookieNames[i],
+    });
   }
 
   static const _standardMethods = {

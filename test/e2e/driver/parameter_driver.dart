@@ -114,6 +114,7 @@ Future<void> main(List<String> args, SendPort port) async {
   );
   await dio.get<void>('/keyed?api_key=1&api_key=2', options: keyed);
   await dio.get<void>('/keyed?api_key=mine');
+  await dio.get<void>('/keyed?api_key=old#frag&keep=1', options: keyed);
 
   port.send([pathCount, adapter.targets, adapter.headers]);
 }
