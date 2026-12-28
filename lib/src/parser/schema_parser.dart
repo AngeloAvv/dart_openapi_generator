@@ -72,12 +72,7 @@ final class SchemaParser {
   /// PascalCase, suffixed with a counter while the name is taken.
   String allocateClassName(String base) {
     final pascal = toPascalCase(base);
-    var candidate = pascal;
-    var counter = 2;
-    while (_takenClassNames.contains(toPascalCase(candidate))) {
-      candidate = '$pascal$counter';
-      counter++;
-    }
+    final candidate = _availableName(pascal);
     _takenClassNames.add(toPascalCase(candidate));
     return candidate;
   }
@@ -127,6 +122,7 @@ final class SchemaParser {
     String? name, {
     String? owner,
     bool inherit = false,
+    bool isParameter = false,
   }) {
     // Resolve the target without changing the schema shared by other uses.
     final ref = raw[r'$ref'];
@@ -146,7 +142,13 @@ final class SchemaParser {
 
     // 3. allOf → AllOfSchema
     if (raw.containsKey('allOf')) {
-      return _parseAllOf(raw, jsonPointer, name, owner);
+      return _parseAllOf(
+        raw,
+        jsonPointer,
+        name,
+        owner,
+        isParameter: isParameter,
+      );
     }
 
     // 4. oneOf → OneOfSchema
@@ -343,8 +345,9 @@ final class SchemaParser {
     Map<String, dynamic> raw,
     String pointer,
     String? name,
-    String? owner,
-  ) {
+    String? owner, {
+    bool isParameter = false,
+  }) {
     final allOfList = raw['allOf'] as List?;
     if (allOfList == null || allOfList.isEmpty) {
       throw OpenApiParseException(
@@ -354,8 +357,8 @@ final class SchemaParser {
       );
     }
     // `properties` and a typed `additionalProperties` declared beside the
-    // `allOf` of a component schema are one more object member. It goes first,
-    // so that on a name conflict its property is the one kept when the members
+    // `allOf` of a component or a parameter are one more object member. It goes
+    // first, so that on a name conflict its property is the one kept when the members
     // are merged. A `required`-only sibling adds no fields but still makes
     // inherited ones required. A boolean `additionalProperties` adds nothing
     // by itself. When no member is an object (an alias of an enum, a primitive
@@ -382,7 +385,15 @@ final class SchemaParser {
         raw.containsKey('additionalProperties') ||
         raw.containsKey('properties') ||
         raw.containsKey('required');
-    final hasSiblings = name != null && (addsMembers || definesObject);
+    // A single-reference inline wrapper keeps its component's public type.
+    // Only a merged parameter owns sibling fields and their inline enums.
+    final wrapsReference =
+        allOfList.length == 1 &&
+        allOfList.single is Map &&
+        (allOfList.single as Map)[r'$ref'] is String;
+    final hasSiblings =
+        (name != null || (isParameter && !wrapsReference)) &&
+        (addsMembers || definesObject);
     // The siblings are parsed before the members: they win a name conflict
     // when merged, so their inline enums must claim the hoisted names first.
     // Whether they apply depends on the members, so what they hoisted is taken
@@ -891,6 +902,7 @@ final class SchemaParser {
       ),
       AllOfSchema() => AllOfSchema(
         name: name,
+        isParameterModel: schema.isParameterModel,
         description: description,
         isNullable: isNullable,
         schemas: schema.schemas,
@@ -1353,6 +1365,104 @@ final class SchemaParser {
     );
   }
 
+  /// Parses the schema of the parameter [name] of [owner], an operation or a
+  /// path. An inline `allOf` that composes an object gets a model of its own,
+  /// `<Owner><Name>Parameter`; one of scalars or arrays keeps the type of its
+  /// first member.
+  ///
+  /// Claims class names, so it must only be called for parameters in use.
+  SchemaObject parseParameter(
+    Map<String, dynamic> raw,
+    String pointer,
+    String owner,
+    String name,
+  ) {
+    final schema = parseWithName(raw, pointer, null, isParameter: true);
+    if (schema is! AllOfSchema ||
+        schema.name != null ||
+        schema.schemas.length < 2 ||
+        !_hasObjectMember(schema)) {
+      return schema;
+    }
+    // Inline fields are hoisted only now: a reference resolved while parsing
+    // the members can have taken the preferred name.
+    final model = allocateClassName('$owner${toPascalCase(name)}Parameter');
+    return _hoisted[model] = AllOfSchema(
+      name: model,
+      isParameterModel: true,
+      description: schema.description,
+      isNullable: schema.isNullable,
+      schemas: [
+        for (final member in schema.schemas)
+          if (member is ObjectSchema && member.name == null)
+            _nameParameterFields(member, model)
+          else
+            member,
+        if (_acceptsExtras(raw) && _implicitlyOpen(schema.schemas))
+          const ObjectSchema(
+            properties: [],
+            required: [],
+            additionalProperties: true,
+          ),
+      ],
+    );
+  }
+
+  ObjectSchema _nameParameterFields(ObjectSchema member, String model) =>
+      ObjectSchema(
+        description: member.description,
+        isNullable: member.isNullable,
+        required: member.required,
+        additionalProperties: member.additionalProperties,
+        properties: [
+          for (final field in member.properties)
+            SchemaProperty(
+              specName: field.specName,
+              schema: _hoistInlineSchemas(field.schema, model, field.specName),
+              description: field.description,
+              isRequired: field.isRequired,
+              isReadOnly: field.isReadOnly,
+              isWriteOnly: field.isWriteOnly,
+              constraints: field.constraints,
+            ),
+        ],
+      );
+
+  /// Whether the parameter `allOf` [raw] takes undeclared keys: it says so, or
+  /// it says nothing and starts with an inline object, which on its own would
+  /// be a map.
+  static bool _acceptsExtras(Map<dynamic, dynamic> raw) {
+    final extras = raw['additionalProperties'];
+    if (extras != null) return extras == true;
+    Object? first = raw;
+    while (first is Map && first['allOf'] is List) {
+      first = (first['allOf'] as List).first;
+    }
+    return first is Map && !first.containsKey(r'$ref');
+  }
+
+  /// Whether no member declares an `additionalProperties` policy.
+  static bool _implicitlyOpen(List<SchemaObject> members) {
+    final seen = Set<AllOfSchema>.identity();
+    bool open(SchemaObject member) => switch (member) {
+      ObjectSchema() => member.additionalProperties == null,
+      AllOfSchema() => !seen.add(member) || member.schemas.every(open),
+      AnySchema() => true,
+      _ => false,
+    };
+    return members.every(open);
+  }
+
+  static bool _hasObjectMember(AllOfSchema schema) {
+    final seen = Set<AllOfSchema>.identity();
+    bool visit(SchemaObject member) =>
+        member is ObjectSchema ||
+        (member is AllOfSchema &&
+            seen.add(member) &&
+            member.schemas.any(visit));
+    return visit(schema);
+  }
+
   /// Names the inline items of the inline array response [schema] after
   /// [owner], so that they get a model. A component array is left as it is:
   /// it is shared, and its typedef already declares the item type.
@@ -1394,15 +1504,20 @@ final class SchemaParser {
         );
   }
 
-  /// Names [schema] after [base], suffixed with a counter while the name is
-  /// taken, and records it in [_hoisted].
-  SchemaObject _registerHoisted(SchemaObject schema, String base) {
+  String _availableName(String base) {
     var candidate = base;
     var counter = 2;
     while (_takenClassNames.contains(toPascalCase(candidate))) {
       candidate = '$base$counter';
       counter++;
     }
+    return candidate;
+  }
+
+  /// Names [schema] after [base], suffixed with a counter while the name is
+  /// taken, and records it in [_hoisted].
+  SchemaObject _registerHoisted(SchemaObject schema, String base) {
+    final candidate = _availableName(base);
     _takenClassNames.add(toPascalCase(candidate));
     final named = _rebuild(
       schema,

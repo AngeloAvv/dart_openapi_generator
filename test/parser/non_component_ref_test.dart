@@ -29,6 +29,150 @@ SpecDocument _parseSpec(
 Map<String, dynamic> _ref(String pointer) => {r'$ref': pointer};
 
 void main() {
+  test(
+    'a parameter and a reference with the same base keep separate enums',
+    () {
+      final target = _ref(r'#/components/schemas/Search/$defs/FilterParameter');
+      Map<String, dynamic> modes(List<String> values) => {
+        'mode': {'type': 'string', 'enum': values},
+      };
+      final doc = _parseSpec(
+        {
+          'Search': {
+            'type': 'object',
+            r'$defs': {
+              'FilterParameter': {
+                'type': 'object',
+                'properties': modes(['fast', 'slow']),
+              },
+            },
+          },
+        },
+        {
+          '/search': {
+            'get': {
+              'operationId': 'search',
+              'parameters': [
+                {
+                  'name': 'filter',
+                  'in': 'query',
+                  'schema': {
+                    'properties': modes(['fast']),
+                    'allOf': [
+                      target,
+                      {'type': 'object'},
+                    ],
+                  },
+                },
+                {'name': 'other', 'in': 'query', 'schema': target},
+              ],
+            },
+          },
+        },
+      );
+      final params = doc.operations.single.parameters;
+      final merged = params.first.schema as AllOfSchema;
+      final referenced = params.last.schema as ObjectSchema;
+      EnumSchema mode(ObjectSchema schema) =>
+          schema.properties.single.schema as EnumSchema;
+      expect(referenced.name, 'SearchFilterParameter');
+      expect(merged.name, 'SearchFilterParameter2');
+      expect(mode(referenced).values, ['fast', 'slow']);
+      expect(mode(merged.schemas.first as ObjectSchema).values, ['fast']);
+    },
+  );
+
+  for (final overridden in [true, false]) {
+    test('a later response keeps its name when a path parameter is '
+        '${overridden ? "overridden" : "shared"}', () {
+      const filter = {'name': 'filter', 'in': 'query'};
+      final doc = _parseSpec(
+        {
+          'Order': {
+            'type': 'object',
+            r'$defs': {
+              'FilterParameter': {
+                'type': 'object',
+                'properties': {
+                  'id': {'type': 'string'},
+                },
+              },
+            },
+          },
+        },
+        {
+          '/order': {
+            'parameters': [
+              {
+                ...filter,
+                'schema': {
+                  'allOf': [
+                    {'type': 'object'},
+                    {'type': 'object'},
+                  ],
+                  'properties': {
+                    'mode': {
+                      'type': 'string',
+                      'enum': ['fast', 'slow'],
+                    },
+                  },
+                },
+              },
+            ],
+            for (final method in ['get', 'post'])
+              method: {
+                if (overridden)
+                  'parameters': [
+                    {
+                      ...filter,
+                      'schema': {'type': 'string'},
+                    },
+                  ],
+                'responses': {
+                  '204': {'description': 'ok'},
+                },
+              },
+          },
+          '/later': {
+            'get': {
+              'responses': {
+                '200': {
+                  'description': 'ok',
+                  'content': {
+                    'application/json': {
+                      'schema': _ref(
+                        r'#/components/schemas/Order/$defs/FilterParameter',
+                      ),
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      );
+      expect(
+        doc.operations.last.responses['200']!.schema!.name,
+        'OrderFilterParameter',
+      );
+      expect(
+        doc.schemas.keys,
+        unorderedEquals([
+          'Order',
+          'OrderFilterParameter',
+          if (!overridden) 'OrderFilterParameter2',
+          if (!overridden) 'OrderFilterParameter2Mode',
+        ]),
+      );
+      for (final op in doc.operations.take(2)) {
+        expect(
+          op.parameters.single.schema.name,
+          overridden ? null : 'OrderFilterParameter2',
+        );
+      }
+    });
+  }
+
   group(r'$ref to a non-component pointer', () {
     final order = {
       'type': 'object',

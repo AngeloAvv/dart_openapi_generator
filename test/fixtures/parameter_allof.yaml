@@ -1,0 +1,116 @@
+openapi: 3.0.3
+info: {title: T, version: "1"}
+paths:
+  /search:
+    get:
+      operationId: search
+      tags: [items]
+      parameters:
+        - name: filter
+          in: query
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Item'
+              - $ref: '#/components/schemas/Extra'
+              - type: object
+                properties:
+                  sort: {type: string, enum: [asc, desc]}
+            properties:
+              limit: {type: integer}
+              mode: {type: string, enum: [fast, slow]}
+        - name: detail
+          in: query
+          style: deepObject
+          explode: true
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Item'
+            properties: {offset: {type: integer}}
+        - name: original
+          in: query
+          explode: false
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Item'
+        - name: term
+          in: query
+          schema:
+            allOf: [{type: string}, {type: string, minLength: 1}]
+        - name: ids
+          in: query
+          schema:
+            allOf:
+              - {type: array, items: {type: integer}}
+              - {type: array, items: {type: integer}, minItems: 1}
+      responses:
+        '204': {description: ok}
+  /list:
+    get:
+      operationId: list
+      tags: [items]
+      parameters:
+        - {name: tags, in: query, required: true, style: pipeDelimited, explode: false, schema: {type: array, items: {type: string}}}
+        - name: filter
+          in: query
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Item'
+              - {type: object, properties: {tags: {type: string}}}
+      responses:
+        '204': {description: ok}
+  /merged:
+    get:
+      operationId: merged
+      tags: [items]
+      parameters:
+        - {name: before, in: query, schema: {$ref: '#/components/schemas/Extra'}}
+        - {name: page, in: query, schema: {type: integer}}
+        - name: filter
+          in: query
+          schema:
+            additionalProperties: true
+            allOf:
+              - {type: object, properties: {id: {type: string}}}
+              - $ref: '#/components/schemas/Extra'
+        - {name: id, in: query, schema: {type: string}}
+        - {name: after, in: query, schema: {$ref: '#/components/schemas/Extra'}}
+        - {name: raw, in: query, allowReserved: true, schema: {$ref: '#/components/schemas/Extra'}}
+        - {name: nested, in: query, style: deepObject, explode: true, schema: {$ref: '#/components/schemas/Extra'}}
+        - {name: separate, in: query, explode: false, schema: {$ref: '#/components/schemas/Extra'}}
+      responses:
+        '204': {description: ok}
+    post:
+      operationId: combined
+      tags: [items]
+      parameters:
+        - name: filter
+          in: query
+          required: true
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Item'
+              - {type: object, required: [page], properties: {page: {type: integer}}}
+        - {name: page, in: query, required: true, schema: {type: integer}}
+      responses:
+        '204': {description: ok}
+    put:
+      operationId: reserved
+      tags: [items]
+      parameters:
+        - {name: legacy, in: query, schema: {type: object, additionalProperties: true}}
+        - {name: deep, in: query, style: deepObject, explode: true, allowReserved: true, schema: {$ref: '#/components/schemas/Extra'}}
+        - {name: page, in: query, required: true, schema: {type: integer}}
+        - name: filter
+          in: query
+          allowReserved: true
+          schema:
+            allOf:
+              - allOf:
+                  - {type: object, properties: {id: {type: string}}}
+              - $ref: '#/components/schemas/Extra'
+      responses:
+        '204': {description: ok}
+components:
+  schemas:
+    Item: {type: object, properties: {id: {type: string}}}
+    Extra: {type: object, properties: {page: {type: integer}}}

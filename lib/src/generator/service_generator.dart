@@ -688,6 +688,7 @@ final class ServiceGenerator {
         queryParams.where((p) => !_isReserved(p)).toList(),
         names,
       ),
+      ..._buildMergedSpreadStatements(queryParams, names),
       for (final statement in body.statements) Code(statement),
       ..._buildDioCallStatements(
         op,
@@ -774,12 +775,72 @@ final class ServiceGenerator {
     ];
   }
 
+  /// Whether [p] is an inline `allOf` whose fields become query keys of their
+  /// own (an exploded `form` object).
+  bool _isMergedSpread(ParameterObject p) {
+    final schema = p.schema;
+    if (p.location != 'query' ||
+        p.contentMediaType != null ||
+        schema is! AllOfSchema ||
+        !schema.isParameterModel) {
+      return false;
+    }
+    final style = ParameterSerialization.resolve(p, ParameterValueKind.object);
+    return style.style == ParameterStyle.form && style.explode;
+  }
+
+  /// The statements adding the fields of the [_isMergedSpread] parameters.
+  ///
+  /// They run after every other query statement and only add keys that are not
+  /// there yet, so a field contributed by a later `allOf` member gives way to
+  /// a parameter of the same name. The bracketed keys that Dio derives from a
+  /// nested map are not compared, as for any other object parameter.
+  List<Code> _buildMergedSpreadStatements(
+    List<ParameterObject> queryParams,
+    _ParameterNames names,
+  ) {
+    final unsent = [
+      'e.value != null',
+      if (queryParams.any((p) => !_isReserved(p)))
+        '!queryParameters.containsKey(e.key)',
+      if (queryParams.any(_isReserved))
+        '!reservedQuery.any((pair) => '
+            "Uri.decodeQueryComponent(pair.split('=').first) == e.key)",
+    ].join(' && ');
+    final statements = <Code>[];
+    for (final p in queryParams.where(_isMergedSpread)) {
+      // Only for its warnings: [_isMergedSpread] has checked the result.
+      ParameterSerialization.resolve(
+        p,
+        ParameterValueKind.object,
+        onWarning: onWarning,
+      );
+      final dart = names[p]!;
+      final guard = p.isAlwaysSent ? '' : 'if ($dart != null) ';
+      final add =
+          p.allowReserved
+              ? "reservedQuery.add(Uri.encodeQueryComponent(e.key) + '=' + "
+                  "${_reserved('e.value.toString()')});"
+              : 'queryParameters[e.key] = e.value;';
+      statements.add(
+        Code(
+          '$guard{ for (final e in ${_entriesText(dart, p.schema)}) { '
+          'if ($unsent) { $add } } }',
+        ),
+      );
+    }
+    return statements;
+  }
+
   List<Code> _buildQueryStatements(
     List<ParameterObject> queryParams,
     _ParameterNames names,
   ) {
     if (queryParams.isEmpty) return const [];
-    final entries = [for (final p in queryParams) (p, _queryEntry(p, names))];
+    final entries = [
+      for (final p in queryParams)
+        if (!_isMergedSpread(p)) (p, _queryEntry(p, names)),
+    ];
     return [
       declareFinal('queryParameters')
           .assign(
@@ -1070,7 +1131,7 @@ final class ServiceGenerator {
     if (reserved.isEmpty) return const [];
     return [
       const Code('final reservedQuery = <String>[];'),
-      for (final p in reserved)
+      for (final p in reserved.where((p) => !_isMergedSpread(p)))
         if (p.isAlwaysSent)
           Code(_reservedStatement(p, names))
         else
