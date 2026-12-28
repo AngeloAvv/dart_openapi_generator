@@ -191,6 +191,7 @@ final class FormBodyEncoder {
   /// `encoding.contentType` turns a scalar into a part of that type.
   List<String> multipartStatements(List<FormProperty> properties) {
     final lines = <String>[];
+    var hasBodyJson = false;
     for (final p in properties) {
       final encoding = p.encoding;
       if (encoding?.hasHeaders ?? false) {
@@ -204,10 +205,14 @@ final class FormBodyEncoder {
       final schema = _effective(p.schema);
       // Nested lists and maps can hold Dart values that `jsonEncode`
       // cannot write: its wire form is taken from the codec of the body.
-      final wire =
-          _needsBodyCodec(schema)
-              ? 'body.toJson()[${dartStringLiteral(p.wireName)}]'
-              : null;
+      String? wire;
+      if (_needsBodyCodec(schema)) {
+        if (!hasBodyJson) {
+          lines.add('late final _bodyJson = body.toJson();');
+          hasBodyJson = true;
+        }
+        wire = '_bodyJson[${dartStringLiteral(p.wireName)}]';
+      }
       final List<String> adds;
       if (schema is ArraySchema && !isBinarySchema(schema)) {
         final itemAdd = _partAdd(
