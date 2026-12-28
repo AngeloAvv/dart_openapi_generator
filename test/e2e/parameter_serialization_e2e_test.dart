@@ -153,9 +153,9 @@ void main() {
       expect(queries[15], '/keyed?api_key=secret');
     });
 
-    test('a fragment of the path is kept apart from its query', () {
-      // Dio appends the query map after whatever the path ends with.
-      expect(queries[17], '/keyed#frag&keep=1?api_key=secret');
+    test('a fragment of the path is dropped, so the key is sent', () {
+      expect(queries[17], '/keyed?api_key=secret');
+      expect(queries[18], '/keyed?api_key=secret');
     });
 
     test('a request that does not require the scheme is left alone', () {

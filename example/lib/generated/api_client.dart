@@ -72,7 +72,9 @@ class ExampleApiClient {
         onRequest: (dio_.RequestOptions options,
             dio_.RequestInterceptorHandler handler) {
           if (_requires(options, scheme)) {
-            options.path = _withoutQueryPair(options.path, paramName);
+            // The fragment is never sent, and Dio would append the key to it.
+            options.path =
+                _withoutQueryPair(options.path.split('#').first, paramName);
             options.queryParameters[paramName] = apiKey;
           }
           handler.next(options);
@@ -132,10 +134,8 @@ class ExampleApiClient {
     String path,
     String name,
   ) {
-    final hash = path.indexOf('#');
-    final end = hash < 0 ? path.length : hash;
     final start = path.indexOf('?');
-    if (start < 0 || start > end) return path;
+    if (start < 0) return path;
     bool isNamed(String pair) {
       try {
         return Uri.decodeQueryComponent(pair.split('=').first) == name;
@@ -145,11 +145,9 @@ class ExampleApiClient {
       }
     }
 
-    final pairs = path.substring(start + 1, end).split('&');
+    final pairs = path.substring(start + 1).split('&');
     if (!pairs.any(isNamed)) return path;
     final kept = pairs.where((p) => p.isNotEmpty && !isNamed(p)).join('&');
-    return path.substring(0, start) +
-        (kept.isEmpty ? '' : '?$kept') +
-        path.substring(end);
+    return path.substring(0, start) + (kept.isEmpty ? '' : '?$kept');
   }
 }

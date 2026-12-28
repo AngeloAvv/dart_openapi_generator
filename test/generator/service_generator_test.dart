@@ -1490,6 +1490,19 @@ void main() {
       expect(src, contains("'id2=' + Uri.encodeComponent(id22)"));
     });
 
+    test('specCookies is only reserved next to a cookie', () {
+      expect(
+        sourceFor([param('specCookies', 'query')]),
+        contains("queryParameters['specCookies'] = specCookies;"),
+      );
+      final src = sourceFor([
+        param('specCookies', 'query'),
+        param('session', 'cookie'),
+      ]);
+      expect(src, contains("queryParameters['specCookies'] = specCookies2;"));
+      expect(src, contains('final specCookies = <String>[];'));
+    });
+
     test('the body content type argument takes a free name', () {
       final src = _source(
         _makeDoc(

@@ -3421,7 +3421,6 @@ final class ServiceGenerator {
     'onSendProgress',
     'onReceiveProgress',
     'specHeaders',
-    'specCookies',
     'queryParameters',
     'reservedQuery',
     'requestPath',
@@ -3469,11 +3468,13 @@ final class ServiceGenerator {
         ], reserved: reserved);
     // Cookie names are allocated after the others are final, so they never
     // rename another argument.
-    final names = allocate(params, _reservedParameterNames);
-    final cookieNames = allocate(cookies, {
+    final reserved = {
       ..._reservedParameterNames,
-      ...names,
-    });
+      // The local the cookie pairs are collected in.
+      if (cookies.isNotEmpty) 'specCookies',
+    };
+    final names = allocate(params, reserved);
+    final cookieNames = allocate(cookies, {...reserved, ...names});
     return Map.identity()..addAll({
       for (var i = 0; i < params.length; i++) params[i]: names[i],
       for (var i = 0; i < cookies.length; i++) cookies[i]: cookieNames[i],
