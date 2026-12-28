@@ -191,6 +191,7 @@ final class FormBodyEncoder {
   /// `encoding.contentType` turns a scalar into a part of that type.
   List<String> multipartStatements(List<FormProperty> properties) {
     final lines = <String>[];
+    var hasBodyJson = false;
     for (final p in properties) {
       final encoding = p.encoding;
       if (encoding?.hasHeaders ?? false) {
@@ -202,12 +203,16 @@ final class FormBodyEncoder {
       final access = 'body.${p.fieldName}';
       final value = p.isNullable ? '$access!' : access;
       final schema = _effective(p.schema);
-      // An inline map holds Dart values (a `DateTime`, say) that `jsonEncode`
+      // Nested lists and maps can hold Dart values that `jsonEncode`
       // cannot write: its wire form is taken from the codec of the body.
-      final wire =
-          _holdsInlineMap(schema)
-              ? 'body.toJson()[${dartStringLiteral(p.wireName)}]'
-              : null;
+      String? wire;
+      if (_needsBodyCodec(schema)) {
+        if (!hasBodyJson) {
+          lines.add('late final _bodyJson = body.toJson();');
+          hasBodyJson = true;
+        }
+        wire = '_bodyJson[${dartStringLiteral(p.wireName)}]';
+      }
       final List<String> adds;
       if (schema is ArraySchema && !isBinarySchema(schema)) {
         final itemAdd = _partAdd(
@@ -216,7 +221,11 @@ final class FormBodyEncoder {
           'item',
           isItem: true,
         );
-        final items = wire == null ? value : '$wire as List<dynamic>';
+        final source = wire == null ? value : '($wire as List<dynamic>)';
+        final items =
+            isNullableThroughAliases(schema.items)
+                ? '$source.nonNulls'
+                : source;
         adds = ['for (final item in $items) {', itemAdd, '}'];
       } else if (schema is ArraySchema) {
         adds = [
@@ -239,9 +248,12 @@ final class FormBodyEncoder {
     return lines;
   }
 
-  /// Whether [schema] is a map declared in place, or an array of them.
-  bool _holdsInlineMap(SchemaObject schema) => switch (_effective(schema)) {
-    ArraySchema(:final items) => _holdsInlineMap(items),
+  /// Whether a JSON part needs the recursive conversions of the model.
+  bool _needsBodyCodec(SchemaObject schema) => switch (_effective(schema)) {
+    ArraySchema(:final items) =>
+      _effective(items) is ArraySchema
+          ? !isBinarySchema(_effective(items))
+          : _needsBodyCodec(items),
     ObjectSchema(name: null, properties: [], :final additionalProperties) =>
       additionalProperties is SchemaObject,
     _ => false,
