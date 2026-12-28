@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Local file references.** Split schemas, parameters, responses, request bodies, headers and path items across YAML and JSON files. Nested `$ref` paths resolve from the containing file, and `build_runner` tracks referenced files in the target sources. HTTP and HTTPS references still fail the build. ([#64](https://github.com/AngeloAvv/dart_openapi_generator/issues/64))
+
 ### Changed (breaking)
 
 - **Cookie parameters are generated.** `in: cookie` parameters were skipped with a warning. They are now typed named arguments, sent in one `Cookie` header in the `form` style, so a required one is a new required argument. Browsers do not let scripts set that header, so they are not sent on Flutter web. ([#54](https://github.com/AngeloAvv/dart_openapi_generator/issues/54))

@@ -1,4 +1,8 @@
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:build/build.dart';
+import 'package:path/path.dart' as p;
 
 import '../decimal_type.dart';
 import '../dependency_check.dart';
@@ -17,56 +21,68 @@ import '../name_registry/keyword_escaper.dart';
 import '../name_registry/name_converter.dart';
 import '../name_registry/name_registry.dart';
 import '../name_registry/service_names.dart';
+import '../parser/local_documents.dart';
 import '../parser/openapi_parser.dart';
+import '../parser/source_map.dart';
 import '../parser/spec_sniffer.dart';
 import '../parser/version_validator.dart';
 import '../spec_loader.dart';
 import '../writer/file_writer.dart';
 
-/// Build-time generator that emits model classes, service classes, and the
-/// aggregator client for the OpenAPI spec configured in `build.yaml`.
-///
-/// Unlike a typical [Builder], the entire codegen pipeline (spec read, parse,
-/// generate, format) already ran **synchronously in the builder factory**
-/// (see `dartOpenApiBuilder` in `lib/builder.dart`) before this instance was
-/// constructed — that's what let [buildExtensions] declare the real,
-/// project-specific list of output files up front, so build_runner tracks
-/// them in its asset graph. [build] itself is purely mechanical: it writes
-/// the precomputed [outputFiles] via [BuildStep.writeAsString].
+typedef GeneratedFiles = ({Map<String, String> files, List<String> warnings});
+
+/// The synchronous factory declares the complete output list up front so
+/// downstream builders can import the generated client on the first pass.
+/// A watch session reuses this instance across edits to the spec files.
 final class OpenApiBuilder implements Builder {
   final GeneratorConfig config;
+  late final Set<String> _declared;
+  late GeneratedFiles _output;
+  var _inputs = <String, Uint8List>{};
 
-  /// Precomputed at factory time: relative path (under [config.outputDir])
-  /// → final formatted Dart source.
-  final Map<String, String> outputFiles;
+  OpenApiBuilder(this.config) {
+    _output = _generate(_inputs, const {});
+    _declared = _output.files.keys.toSet();
+  }
 
-  /// Warnings collected while [generateFiles] ran in the builder factory
-  /// (before a [BuildStep]/`log` zone existed). Flushed to `log.warning` in
-  /// [build], which does run inside build_runner's logging zone.
-  final List<String> warnings;
+  GeneratedFiles _generate(
+    Map<String, Uint8List> inputs,
+    Map<String, Uint8List> assets,
+  ) => generateFiles(
+    config,
+    read: (path) {
+      final absolute = p.normalize(p.absolute(path));
+      return inputs[absolute] = assets[absolute] ?? readLocalSpec(path);
+    },
+  );
 
-  const OpenApiBuilder(this.config, this.outputFiles, this.warnings);
-
-  /// Runs the full codegen pipeline synchronously and returns the finished
-  /// `{relativePath: formattedSource}` map plus any advisory warnings raised
-  /// along the way. Called once, from the builder factory, before any
-  /// [OpenApiBuilder] is constructed.
-  static ({Map<String, String> files, List<String> warnings}) generateFiles(
-    GeneratorConfig config,
-  ) {
+  /// Runs the full codegen pipeline synchronously.
+  static GeneratedFiles generateFiles(
+    GeneratorConfig config, {
+    Uint8List Function(String) read = readLocalSpec,
+  }) {
     final warnings = <String>[];
     void onWarning(String message) => warnings.add(message);
 
-    final specBytes = readLocalSpec(config.inputSpec);
+    final specBytes = read(config.inputSpec);
 
     final sniffResult = sniffSpec(specBytes);
-    final sniffSourceMap = switch (sniffResult) {
-      YamlSniffResult(:final sourceMap) => sourceMap,
-      JsonSniffResult(:final sourceMap) => sourceMap,
-    };
+    final documents = LocalDocuments(config.inputSpec, read);
+    final sniffSourceMap = SourceMap.withDocuments(
+      sniffResult.sourceMap,
+      documents.sourceMapFor,
+    );
     validateVersion(sniffResult.map['openapi'] as String?, sniffSourceMap);
-    checkStrongTypeDependencies(config, sniffResult.map);
-    final parseResult = parseSpec(sniffResult.map, sniffSourceMap);
+    final parseResult = parseSpec(
+      sniffResult.map,
+      sniffSourceMap,
+      documents: documents,
+    );
+
+    checkStrongTypeDependencies(config, [
+      sniffResult.map,
+      ...documents.targets,
+    ]);
 
     // Classify every `oneOf` branch once; the registry, the layout and both
     // generators all read that single plan.
@@ -196,21 +212,76 @@ final class OpenApiBuilder implements Builder {
   // and silently discards every write as "unexpected output".
   @override
   Map<String, List<String>> get buildExtensions => {
-    r'$package$': [for (final path in outputFiles.keys) _joinOutputPath(path)],
+    r'$package$': [for (final path in _declared) _joinOutputPath(path)],
   };
 
   @override
   Future<void> build(BuildStep buildStep) async {
-    // Warnings were collected synchronously in the builder factory (before a
-    // `log` zone existed) — flush them now that we're running inside
-    // build_runner's logging zone.
-    for (final warning in warnings) {
+    await _refresh(buildStep);
+    for (final warning in _output.warnings) {
       log.warning(warning);
     }
-    for (final entry in outputFiles.entries) {
+    for (final entry in _output.files.entries) {
       final id = AssetId(buildStep.inputId.package, _joinOutputPath(entry.key));
       await buildStep.writeAsString(id, entry.value);
     }
+  }
+
+  /// BuildStep reads make changes to transitive references invalidate the
+  /// build. Reuse the factory output only while every input is unchanged.
+  Future<void> _refresh(BuildStep step) async {
+    final assets = <String, Uint8List>{};
+    var changed = false;
+    for (final MapEntry(key: path, value: previous) in _inputs.entries) {
+      final id = _asset(step, path);
+      if (id != null && await step.canRead(id)) {
+        final bytes = await step.readAsBytes(id);
+        assets[path] = bytes is Uint8List ? bytes : Uint8List.fromList(bytes);
+      } else if (File(path).existsSync()) {
+        // Absolute paths outside the package and excluded sources are still
+        // valid for one-shot builds. A deleted file must not reuse old bytes.
+        if (_inputs.length > 1) {
+          log.warning(
+            'Cannot watch "$path". Include the spec files '
+            'in the package target sources in build.yaml.',
+          );
+        }
+        assets[path] = readLocalSpec(path);
+      }
+      changed |= !_sameBytes(assets[path], previous);
+    }
+    if (!changed) return;
+
+    final inputs = <String, Uint8List>{};
+    final output = _generate(inputs, assets);
+    // A changed file can introduce references absent from the previous build.
+    for (final path in inputs.keys.where(
+      (path) => !_inputs.containsKey(path),
+    )) {
+      final id = _asset(step, path);
+      if (id != null) await step.canRead(id);
+    }
+    if (output.files.keys.any((key) => !_declared.contains(key))) {
+      throw StateError(
+        'The spec now generates new files. Restart '
+        'build_runner watch to declare the new outputs.',
+      );
+    }
+    _inputs = inputs;
+    _output = output;
+  }
+
+  static AssetId? _asset(BuildStep step, String path) {
+    if (!p.isWithin(p.current, path)) return null;
+    return AssetId(step.inputId.package, p.split(p.relative(path)).join('/'));
+  }
+
+  static bool _sameBytes(List<int>? a, List<int> b) {
+    if (a == null || a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
   }
 
   String _joinOutputPath(String relativePath) {

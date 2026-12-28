@@ -37,6 +37,12 @@ OpenAPI spec files are supported — no remote/HTTPS spec URLs.
     ```yaml title="build.yaml"
     targets:
       $default:
+        sources:
+          - "$package$"
+          - "lib/**"
+          - "openapi/**"
+          - "test/**"
+          - "pubspec.yaml"
         builders:
           dart_openapi_generator:
             options:
@@ -54,7 +60,10 @@ OpenAPI spec files are supported — no remote/HTTPS spec URLs.
     dart run build_runner build
     ```
 
-    <Info>Use `dart run build_runner watch` to automatically regenerate when your spec changes.</Info>
+    <Info>Use `dart run build_runner watch` to regenerate when the spec or a referenced
+    file changes. The example includes `openapi/**` in the target sources. Preserve
+    any other source patterns your project needs. Restart the watcher if the
+    generator needs to create new output files.</Info>
 
     After generation, `lib/generated/` will contain:
 

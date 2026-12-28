@@ -1,0 +1,5 @@
+Count:
+  schema:
+    $ref: '#/Total'
+Total:
+  type: integer

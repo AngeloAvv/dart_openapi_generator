@@ -64,7 +64,7 @@ void main() {
       expect(identical(first, second), isTrue);
     });
 
-    test('rejects external \$ref (PARSE-04)', () {
+    test('requires a base path for a local file', () {
       final doc = _makeDoc();
       final (_, resolver) = _makeParser(doc);
       expectLater(
@@ -73,7 +73,7 @@ void main() {
           isA<OpenApiParseException>().having(
             (e) => e.message,
             'message',
-            contains('v0.2.x'),
+            contains('input spec path'),
           ),
         ),
       );

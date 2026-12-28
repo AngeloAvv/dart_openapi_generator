@@ -1,6 +1,7 @@
 import '../model/schema_object.dart';
 import '../model/spec_document.dart';
 import 'discriminated_base.dart';
+import 'local_documents.dart';
 import 'operation_naming.dart';
 import 'operation_parser.dart';
 import 'ref_resolver.dart';
@@ -28,7 +29,11 @@ final class OpenApiParser {
   ///
   /// [rawMap] is the plain `Map<String, dynamic>` of the spec root.
   /// [sourceMap] is used to attach source locations to thrown exceptions.
-  SpecDocument parse(Map<String, dynamic> rawMap, SourceMap sourceMap) {
+  SpecDocument parse(
+    Map<String, dynamic> rawMap,
+    SourceMap sourceMap, {
+    LocalDocuments? documents,
+  }) {
     // --- (0) Validate spec version before doing anything else ---
     validateVersion(rawMap['openapi'] as String?, sourceMap);
 
@@ -42,7 +47,7 @@ final class OpenApiParser {
     final baseUrl = servers.isEmpty ? '' : servers.first.defaultUrl;
 
     // --- (2) Build parser stack ---
-    final refResolver = RefResolver(rawMap, sourceMap);
+    final refResolver = RefResolver(rawMap, sourceMap, documents: documents);
     final componentNames = {
       for (final key
           in ((rawMap['components'] as Map?)?['schemas'] as Map? ?? const {})
@@ -80,6 +85,8 @@ final class OpenApiParser {
       });
     }
 
+    refResolver.registerImports(schemas);
+
     // Eagerly resolve all component schemas so cycle detection runs now.
     final resolvedSchemas = <String, SchemaObject>{};
     for (final entry in schemas.entries) {
@@ -97,7 +104,7 @@ final class OpenApiParser {
     // A discriminated base extended through allOf is a union of its subtypes.
     final promoted = promoteDiscriminatedBases(
       resolvedSchemas,
-      schemas,
+      refResolver.componentDefinitions(schemas),
       sourceMap,
     );
     for (final MapEntry(key: name, value: schema) in promoted.entries) {
@@ -218,8 +225,12 @@ final class ParseResult {
 /// pipeline and return a [ParseResult].
 ///
 /// Throws [OpenApiParseException] on any validation or parse failure.
-ParseResult parseSpec(Map<String, dynamic> rawMap, SourceMap sourceMap) {
+ParseResult parseSpec(
+  Map<String, dynamic> rawMap,
+  SourceMap sourceMap, {
+  LocalDocuments? documents,
+}) {
   final parser = const OpenApiParser();
-  final document = parser.parse(rawMap, sourceMap);
+  final document = parser.parse(rawMap, sourceMap, documents: documents);
   return ParseResult(document, sourceMap);
 }

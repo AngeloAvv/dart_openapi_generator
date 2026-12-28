@@ -19,12 +19,15 @@ sealed class SniffResult {
   /// All subsequent parsing works from this map.
   final Map<String, dynamic> map;
 
+  SourceMap get sourceMap;
+
   const SniffResult(this.map);
 }
 
 /// YAML-format spec result. [sourceMap] was populated during [loadYamlNode] traversal.
 @immutable
 final class YamlSniffResult extends SniffResult {
+  @override
   final SourceMap sourceMap;
   const YamlSniffResult(super.map, this.sourceMap);
 }
@@ -33,6 +36,7 @@ final class YamlSniffResult extends SniffResult {
 @immutable
 final class JsonSniffResult extends SniffResult {
   /// Always [SourceMap.empty] — JSON input provides no span information.
+  @override
   final SourceMap sourceMap;
   const JsonSniffResult(super.map) : sourceMap = const SourceMap.empty();
 }
@@ -41,7 +45,7 @@ final class JsonSniffResult extends SniffResult {
 /// and returns a [SniffResult] with the plain map and (for YAML) a [SourceMap].
 ///
 /// Detection strategy: find the first non-whitespace byte.
-///   - `{` (0x7B) → JSON: parse with [jsonDecode].
+///   - `{` (0x7B) → JSON, unless [yaml] identifies a YAML flow mapping.
 ///   - Anything else → YAML: parse with [loadYamlNode] to preserve spans.
 ///
 /// Throws [OpenApiParseException] if:
@@ -49,7 +53,7 @@ final class JsonSniffResult extends SniffResult {
 ///   - JSON parsing fails ([FormatException])
 ///   - YAML parsing fails ([YamlException])
 ///   - Parsed root is not a Map (malformed spec)
-SniffResult sniffSpec(Uint8List bytes) {
+SniffResult sniffSpec(Uint8List bytes, {bool yaml = false}) {
   if (bytes.isEmpty) {
     throw const OpenApiParseException('Spec file is empty.', jsonPointer: '#');
   }
@@ -64,7 +68,7 @@ SniffResult sniffSpec(Uint8List bytes) {
     );
   }
 
-  if (trimmed.codeUnitAt(0) == 0x7B) {
+  if (!yaml && trimmed.codeUnitAt(0) == 0x7B) {
     // JSON path
     final dynamic decoded;
     try {

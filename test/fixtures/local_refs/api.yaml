@@ -1,0 +1,15 @@
+openapi: 3.1.0
+paths: {}
+components:
+  schemas:
+    User:
+      type: object
+      properties:
+        id: {type: integer}
+    Directory:
+      type: object
+      properties:
+        owner:
+          $ref: './schemas/people.json#/User'
+        deputy:
+          $ref: 'schemas/../schemas/people.json#/%55ser'

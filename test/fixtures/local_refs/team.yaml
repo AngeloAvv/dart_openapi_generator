@@ -1,0 +1,6 @@
+type: object
+properties:
+  lead:
+    $ref: 'schemas/people.json#/User'
+  contact:
+    $ref: './api.yaml#/components/schemas/User'

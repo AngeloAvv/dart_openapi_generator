@@ -743,7 +743,11 @@ final class SchemaParser {
                         .resolve(rawDefault, '$pointer/discriminator')
                         .name ??
                     rawDefault.split('/').last
-                : rawDefault.split('/').last;
+                : _refResolver.pointerTargetName(
+                      rawDefault,
+                      '$pointer/discriminator/defaultMapping',
+                    ) ??
+                    rawDefault.split('/').last;
         if (!variants.any((v) => v.name == discriminatorDefaultMapping)) {
           throw OpenApiParseException(
             '"discriminator.defaultMapping" names "$rawDefault", which is not '
@@ -1287,11 +1291,19 @@ final class SchemaParser {
               ..._constraintsOf(value),
               if (value[r'$ref'] is String && value['default'] != null)
                 'default': value['default'] as Object,
-              if (_refResolver.declaresFlag(value, 'deprecated'))
+              if (_refResolver.declaresFlag(value, 'deprecated', propPointer))
                 'deprecated': true,
             },
-            isReadOnly: _refResolver.declaresFlag(value, 'readOnly'),
-            isWriteOnly: _refResolver.declaresFlag(value, 'writeOnly'),
+            isReadOnly: _refResolver.declaresFlag(
+              value,
+              'readOnly',
+              propPointer,
+            ),
+            isWriteOnly: _refResolver.declaresFlag(
+              value,
+              'writeOnly',
+              propPointer,
+            ),
           ),
         );
       });

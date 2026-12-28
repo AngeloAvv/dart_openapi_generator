@@ -1,0 +1,10 @@
+{
+  "User": {
+    "type": "object",
+    "properties": {
+      "name": {"$ref": "#/Name"},
+      "team": {"$ref": "../team.yaml"}
+    }
+  },
+  "Name": {"type": "string", "readOnly": true}
+}

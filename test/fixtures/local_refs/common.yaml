@@ -1,0 +1,29 @@
+Health:
+  get:
+    operationId: getHealth
+    tags: [Health]
+    responses:
+      '204':
+        description: Healthy
+Tenant:
+  in: header
+  name: tenant
+  schema:
+    $ref: './schemas/people.json#/Name'
+Body:
+  required: true
+  content:
+    application/json:
+      schema:
+        $ref: 'schemas/item.yaml'
+Created:
+  $ref: '#/Response'
+Response:
+  description: Created
+  headers:
+    X-Count:
+      $ref: 'headers.yaml#/Count'
+  content:
+    application/json:
+      schema:
+        $ref: 'schemas/item.yaml#'
