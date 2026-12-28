@@ -1285,8 +1285,14 @@ final class ServiceGenerator {
       if (!_isUntypedQuerystringForm(p)) return 'reservedQuery.addAll($parts);';
       if (_structuredUnion(p.schema) case final union?) {
         final pairs = _formPairs('v.entries', key: 'e.key.toString()');
+        final rejected =
+            unionShapes(union).list
+                ? 'final List<Object?> v => throw ArgumentError.value(v, '
+                    '${dartStringLiteral(dart)}, '
+                    "'A list cannot be form encoded.'), "
+                : '';
         return 'reservedQuery.addAll(switch (${_unionValue(union, dart)}) { '
-            'final Map<Object?, Object?> v => $pairs, _ => $parts });';
+            'final Map<Object?, Object?> v => $pairs, ${rejected}_ => $parts });';
       }
       final pairs = _formPairs('$dart.entries', key: 'e.key.toString()');
       return 'reservedQuery.addAll($dart is Map ? $pairs : $parts);';
@@ -1905,10 +1911,12 @@ final class ServiceGenerator {
     if (mediaType == null || _isJsonParam(p)) return p;
     if (p.location == 'querystring' &&
         classifyMediaType(mediaType) == MediaTypeKind.formUrlEncoded) {
-      // A root array has no field names for form encoding.
+      // A root array has no field names for form encoding. A union that also
+      // takes an object keeps its type, so that the object is still encoded.
       final schema = aliasTarget(p.schema);
+      final shapes = schema is OneOfSchema ? unionShapes(schema) : null;
       if (schema is! ArraySchema &&
-          !(schema is OneOfSchema && unionShapes(schema).list)) {
+          (shapes == null || !shapes.list || shapes.map)) {
         return p;
       }
     }

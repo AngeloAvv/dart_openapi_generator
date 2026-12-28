@@ -46,4 +46,37 @@ Future<void> main(List<String> args, SendPort port) async {
       expect(generated.files.values.join(), contains('String? pairs'));
     },
   );
+
+  test(
+    'a form querystring union encodes its object and rejects a list',
+    () async {
+      final generated = await generateFixture('querystring_array.yaml');
+      expect(generated.warnings, isNot(contains(contains('"filter"'))));
+      expect(
+        await runGeneratedSource(generated.files, r"""
+import 'dart:isolate';
+import 'package:dio/dio.dart';
+import 'generated/generated.dart';
+
+Future<void> main(List<String> args, SendPort port) async {
+  final dio = Dio();
+  final sent = <String>[];
+  dio.interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
+    sent.add(options.uri.query);
+    handler.resolve(Response(requestOptions: options, statusCode: 204));
+  }));
+  final search = ApiClient(dio: dio).search;
+  await search.mixedSearch(filter: {'a': 'x y', 'b': [1, 2]});
+  try {
+    await search.mixedSearch(filter: ['a']);
+  } on ArgumentError {
+    sent.add('rejected');
+  }
+  port.send(sent);
+}
+"""),
+        ['a=x+y&b=1&b=2', 'rejected'],
+      );
+    },
+  );
 }
