@@ -62,6 +62,18 @@ final class StrongScalars {
           ? decimalImport
           : null;
 
+  /// The package imports of the strong types named by the generated [source].
+  /// The same word in a doc comment, a path or a key is not a type.
+  List<String> importsIn(String source) {
+    final code = source.replaceAll(RegExp(r'^\s*///.*$', multiLine: true), '');
+    bool names(String type) =>
+        RegExp('(?<![\\w\$/\'"-])$type(?![\\w\$/\'"-])').hasMatch(code);
+    return [
+      if (decimalType == DecimalType.decimal && names('Decimal')) decimalImport,
+      if (uuidType == UuidType.uuidValue && names('UuidValue')) uuidImport,
+    ];
+  }
+
   /// `UuidValue`, `Decimal`, `DateTime` or `Uri`.
   String? dartType(String type, String? format) {
     if (!isStrong(type, format)) return null;

@@ -47,6 +47,69 @@ paths:
           application/json:
             schema: {type: array, items: {$ref: '#/components/schemas/Pet'}}
       responses: {'204': {description: ok}}
+  /ledgers:
+    get:
+      operationId: listLedgers
+      tags: [ledgers]
+      parameters:
+        - name: totals
+          in: query
+          content:
+            application/json:
+              schema: &totals
+                type: object
+                properties:
+                  amount: {type: string, format: decimal}
+                  day: {type: string, format: date-time}
+                additionalProperties: {type: number, format: decimal}
+        - name: merged
+          in: query
+          schema: &merged
+            allOf:
+              - {type: object, additionalProperties: {type: string, format: decimal}}
+              - {type: object, properties: {owner: {type: string, format: uuid}}}
+      responses: {'204': {description: ok}}
+    post:
+      operationId: addLedgers
+      tags: [ledgers]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: array, items: *totals}
+      responses: {'204': {description: ok}}
+    put:
+      operationId: mergeLedgers
+      tags: [ledgers]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: array, items: *merged}
+      responses: {'204': {description: ok}}
+  /days:
+    post:
+      operationId: addDays
+      tags: [days]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items: {allOf: [{type: object, additionalProperties: {type: string, format: date-time}}]}
+      responses: {'204': {description: ok}}
+  /Decimal:
+    post:
+      operationId: setRates
+      description: Every rate is a Decimal of the model.
+      tags: [rates]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: {type: string, format: decimal}}
+      responses: {'204': {description: ok}}
 components:
   schemas:
     Color: {type: string, enum: [dark-red, blue]}
