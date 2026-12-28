@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Inline maps are typed after their value schema.** A property with only `additionalProperties: <schema>` was a `Map<String, dynamic>` holding raw JSON. It is now a `Map<String, V>`, decoded and encoded value by value, in array items and nested maps too. A `number` value with no `format` is a `num`, so large integers are not rounded, and the number enums and maps reached from an inline map are `num` as well. The models reached from a map value get an `additionalProperties` field that keeps the undeclared keys, as the raw map did, unless the schema sets `additionalProperties: false`.
 - Fields, parameters and return types of the schemas above change type, for example `String` or `Map<String, dynamic>` to a generated union class or `Object`.
+- **Cookie parameters are generated.** `in: cookie` parameters were skipped with a warning. They are now typed named arguments, sent in one `Cookie` header in the `form` style, so a required one is a new required argument. Browsers do not let scripts set that header, so they are not sent on Flutter web. ([#54](https://github.com/AngeloAvv/dart_openapi_generator/issues/54))
 
 ### Changed
 

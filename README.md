@@ -205,7 +205,7 @@ class UsersApi {
 }
 ```
 
-Cookie parameters are not supported. A build warning is emitted and the parameter is omitted. Use Dio interceptors for cookie-based auth.
+Cookie parameters are typed named arguments like header parameters, sent together in one `Cookie` header in the `form` style, with values percent-encoded. A `Cookie` entry in the `headers` argument replaces it. Browsers do not let scripts set the `Cookie` header, so they are not sent on Flutter web. A cookie `apiKey` security scheme generates no auth helper.
 
 ### Request and response media types
 
@@ -311,8 +311,8 @@ final client = MyApiClient(
 | Path parameters | Supported; `style` (`simple`, `label`, `matrix`) and `explode` honoured for primitives, arrays and objects, each piece URI-encoded via `Uri.encodeComponent` |
 | Query parameters | Supported (required and optional); `style` (`form`, `spaceDelimited`, `pipeDelimited`, `deepObject`) and `explode` honoured, arrays typed from `items`; `allowReserved` keeps RFC 3986 reserved characters unencoded, except `#`, `&` and `+` |
 | Header parameters | Supported (required and optional); typed from the schema and serialized with the `simple` style |
-| Parameters with `content` (path, query, header) | Typed from the media type's schema; `application/json` is sent JSON-encoded, `text/*` as is, other media types warned about |
-| Cookie parameters | Not supported; build warning emitted |
+| Parameters with `content` (path, query, header, cookie) | Typed from the media type's schema; `application/json` is sent JSON-encoded, `text/*` as is, other media types warned about |
+| Cookie parameters | Supported (required and optional); sent in one `Cookie` header, `form` style (`explode` honoured), values percent-encoded; not sent on Flutter web |
 | Request body (JSON) | `application/json`, `; charset=…` and `*/*+json` resolved to a typed `body` parameter |
 | Request body (`application/x-www-form-urlencoded`) | Typed `body` parameter, url-encoded; `style`/`explode` of arrays honoured, unsupported encodings warned about |
 | Request body (`multipart/form-data`) | Typed `body` parameter, encoded into a new `FormData` per call; binary properties → `MultipartFile` |

@@ -1,0 +1,56 @@
+openapi: 3.0.3
+info:
+  title: Cookie parameters
+  version: "1"
+paths:
+  /session/{id}:
+    parameters:
+      - {$ref: '#/components/parameters/Session'}
+    get:
+      tags: [items]
+      operationId: get_session
+      parameters:
+        - {name: id, in: cookie, schema: {type: integer}}
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        '204': {description: ok}
+  /cookies:
+    get:
+      tags: [items]
+      operationId: cookies
+      parameters:
+        - {name: flag, in: cookie, schema: {type: boolean}}
+        - {name: text, in: cookie, schema: {type: string}}
+        - {name: kind, in: cookie, schema: {$ref: '#/components/schemas/Kind'}}
+        - {name: since, in: cookie, schema: {type: string, format: date-time}}
+        - {name: ids, in: cookie, schema: {type: array, items: {type: integer}}}
+        - {name: csv, in: cookie, explode: false, schema: {type: array, items: {type: string}}}
+        - {name: filter, in: cookie, schema: {$ref: '#/components/schemas/Filter'}}
+        - {name: packed, in: cookie, explode: false, schema: {$ref: '#/components/schemas/Filter'}}
+        - name: json
+          in: cookie
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Filter'}
+        - {name: either, in: cookie, schema: {oneOf: [{type: string}, {type: array, items: {type: string}}]}}
+        - {name: X-Trace, in: header, schema: {type: string}}
+      responses:
+        '204': {description: ok}
+components:
+  parameters:
+    Session:
+      name: session
+      in: cookie
+      required: true
+      description: The session token.
+      schema: {type: string}
+  schemas:
+    Kind:
+      type: string
+      enum: [a, b]
+    Filter:
+      type: object
+      properties:
+        name: {type: string}
+        min: {type: integer}
+        a;b=c: {type: string}
