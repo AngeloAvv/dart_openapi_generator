@@ -39,7 +39,14 @@ Future<void> main(List<String> args, SendPort port) async {
     ..httpClientAdapter = recorder;
   final client = ApiClient(dio: dio);
   final dates = {'from': DateTime.utc(2026, 1, 2)};
+  final at = dates['from'];
   await client.events.listEvents(
+    // Declared keys and others, at both levels.
+    window: {
+      'at': at,
+      'since': at,
+      'inner': {'at': at, 'label': 'x', 'since': at},
+    },
     dates: dates,
     colors: {'x': Color.darkRed},
     filter: dates,

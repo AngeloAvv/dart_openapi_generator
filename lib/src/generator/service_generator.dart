@@ -1,3 +1,5 @@
+import 'dart:collection';
+
 import 'package:code_builder/code_builder.dart';
 
 import '../date_time_converter.dart';
@@ -1315,29 +1317,35 @@ final class ServiceGenerator {
     ];
     if (maps.isEmpty) return null;
     final additional = [for (final map in maps) ...map.additional];
-    // Without a schema for the other keys, they are converted leniently.
-    final rest = convert(
-      additional.isNotEmpty
-          ? additional
-          : [
-            for (final map in maps)
-              for (final property in map.properties) property.schema,
-          ],
-    );
+    // Without a schema for the other keys, they are converted leniently, from
+    // the leaves alone: a nested schema converted here as well as under its own
+    // key would double the work and the code at every level.
+    final others =
+        additional.isNotEmpty
+            ? additional
+            : [
+              for (final map in maps)
+                for (final property in map.properties)
+                  if (_isLeaf(property.schema)) property.schema,
+            ];
+    final rest = convert(others);
     final names = {
       for (final map in maps)
         for (final property in map.properties) property.specName,
     };
     final cases = <String, String>{};
     for (final name in names) {
-      final wire = convert([
+      final schemas = [
         for (final map in maps)
           if (map.properties.where((p) => p.specName == name)
               case final declared when declared.isNotEmpty)
             for (final property in declared) property.schema
           else
             ...map.additional,
-      ]);
+      ];
+      // The very same schemas are converted the same way: `rest` covers them.
+      if (_areSame(schemas, others)) continue;
+      final wire = convert(schemas);
       if (wire != null && wire != rest) cases[name] = wire;
     }
     if (cases.isEmpty) return rest;
@@ -1348,6 +1356,17 @@ final class ServiceGenerator {
       '_ => ${rest ?? item} }',
     ].join(' ');
   }
+
+  /// Whether no branch of [schema] is a list or an inline map, so converting it
+  /// goes no deeper.
+  bool _isLeaf(SchemaObject schema) => _branches([
+    schema,
+  ]).every((branch) => branch is! ArraySchema && _mapMembers(branch).isEmpty);
+
+  /// Whether [a] and [b] hold the very same schemas, in order.
+  bool _areSame(List<SchemaObject> a, List<SchemaObject> b) =>
+      a.length == b.length &&
+      Iterable<int>.generate(a.length).every((i) => identical(a[i], b[i]));
 
   /// The expression turning the item [value] of [schema] into its wire value,
   /// or null when it is sent as it is. Nested arrays are converted down to
@@ -1480,8 +1499,38 @@ final class ServiceGenerator {
     bool body = false,
   }) {
     if (schemas.isEmpty) return null;
-    final items = <SchemaObject>[];
     final branches = _branches(schemas).toList();
+    return _once([
+      'value',
+      value,
+      depth,
+      body,
+      ...branches,
+    ], () => _writeUnionWire(value, branches, depth, body));
+  }
+
+  /// The expressions already written for a union. Maps of one union share their
+  /// nested schemas, which would otherwise be written again for each set of
+  /// branches holding them, doubling the work at every level.
+  final _written = HashMap<List<Object>, String?>(
+    equals:
+        (a, b) =>
+            a.length == b.length &&
+            Iterable<int>.generate(a.length).every((i) => a[i] == b[i]),
+    hashCode: Object.hashAll,
+  );
+
+  String? _once(List<Object> key, String? Function() write) =>
+      _written.containsKey(key) ? _written[key] : _written[key] = write();
+
+  /// [_unionWire] of the [branches] of a union.
+  String? _writeUnionWire(
+    String value,
+    List<SchemaObject> branches,
+    int depth,
+    bool body,
+  ) {
+    final items = <SchemaObject>[];
     final arms = <String, String>{};
     var hasClass = false;
     for (final branch in branches) {
@@ -2088,6 +2137,20 @@ final class ServiceGenerator {
     int depth,
   ) {
     final branches = _branches(schemas).toList();
+    return _once([
+      'json',
+      value,
+      depth,
+      ...branches,
+    ], () => _writeUnionJsonText(value, branches, depth))!;
+  }
+
+  /// [_unionJsonText] of the [branches] of a union.
+  String _writeUnionJsonText(
+    String value,
+    List<SchemaObject> branches,
+    int depth,
+  ) {
     final items = [
       for (final branch in branches)
         if (branch is ArraySchema) branch.items,
@@ -2641,11 +2704,10 @@ final class ServiceGenerator {
         }
         if (required && nullable && !isUntypedSchema(schema)) {
           final wire =
-              _hasWireItems(schema)
-                  ? _wireArrayExpr(schema as ArraySchema, 'body', false, 0)
-                  : type.startsWith('List<') || type == 'Map<String, dynamic>'
+              _wireArrayExpr(schema, 'body', false, 0) ??
+              (type.startsWith('List<') || type == 'Map<String, dynamic>'
                   ? 'body'
-                  : 'body.toJson()';
+                  : 'body.toJson()');
           return _BodyPlan(
             type: '$type?',
             required: true,
@@ -2655,6 +2717,7 @@ final class ServiceGenerator {
           );
         }
         final isScalar = schema is PrimitiveSchema || schema is EnumSchema;
+        final items = _wireArrayExpr(schema, 'body', !required, 0);
         return _BodyPlan(
           type: type,
           required: required,
@@ -2664,17 +2727,8 @@ final class ServiceGenerator {
                   ? _untypedJsonBodyExpr()
                   : isScalar
                   ? _scalarJsonBodyExpr(schema, required)
-                  : _hasWireItems(schema)
-                  ? CodeExpression(
-                    Code(
-                      _wireArrayExpr(
-                        schema as ArraySchema,
-                        'body',
-                        !required,
-                        0,
-                      ),
-                    ),
-                  )
+                  : items != null
+                  ? CodeExpression(Code(items))
                   : _buildBodyExpr(type, required),
           needsJsonEncode: isUntypedSchema(schema) || isScalar,
           // Dio sends a map as `application/json` by default; any other JSON
@@ -2968,23 +3022,25 @@ final class ServiceGenerator {
     return _isNullableItem(items) && !type.endsWith('?') ? '$type?' : type;
   }
 
-  /// Whether array items need conversion before JSON encoding.
-  bool _hasWireItems(SchemaObject schema) =>
-      schema is ArraySchema && _bodyItemWire(schema.items, 'e', 1) != null;
-
   bool _isStrongSchema(SchemaObject schema) =>
       schema is PrimitiveSchema &&
       _scalars.isStrong(schema.primitiveType, schema.format);
 
-  /// Convert nested array items using the configured scalar encoders.
-  String _wireArrayExpr(
-    ArraySchema schema,
+  /// The expression converting the items of [value], a JSON array body of
+  /// [schema], with the configured scalar encoders, or null when it is not an
+  /// array or is sent as it is.
+  String? _wireArrayExpr(
+    SchemaObject schema,
     String value,
     bool nullable,
     int depth,
   ) {
+    if (schema is! ArraySchema) return null;
     final item = 'e$depth';
-    final wire = _bodyItemWire(schema.items, item, depth + 1) ?? item;
+    // Written once: asking first whether there is anything to convert would
+    // double the work at every level of nested arrays.
+    final wire = _bodyItemWire(schema.items, item, depth + 1);
+    if (wire == null) return null;
     return '$value${nullable ? '?.' : '.'}map(($item) => $wire).toList()';
   }
 
@@ -2993,9 +3049,7 @@ final class ServiceGenerator {
   String? _bodyItemWire(SchemaObject items, String item, int depth) {
     final nullable = _isNullableItem(items);
     if (aliasTarget(items) case final ArraySchema array) {
-      return _hasWireItems(array)
-          ? _wireArrayExpr(array, item, nullable, depth)
-          : null;
+      return _wireArrayExpr(array, item, nullable, depth);
     }
     if (_classlessUnion(items) != null) {
       return _unionWire(item, [items], depth: depth, body: true);

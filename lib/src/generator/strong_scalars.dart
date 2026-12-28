@@ -63,11 +63,12 @@ final class StrongScalars {
           : null;
 
   /// The package imports of the strong types named by the generated [source].
-  /// The same word in a doc comment, a path or a key is not a type.
+  /// The same word in a comment or in the text of a string, such as a doc, a
+  /// path or a key, is not a type.
   List<String> importsIn(String source) {
-    final code = source.replaceAll(RegExp(r'^\s*///.*$', multiLine: true), '');
+    final code = _codeOf(source);
     bool names(String type) =>
-        RegExp('(?<![\\w\$/\'"-])$type(?![\\w\$/\'"-])').hasMatch(code);
+        RegExp('(?<![\\w\$])$type(?![\\w\$])').hasMatch(code);
     return [
       if (decimalType == DecimalType.decimal && names('Decimal')) decimalImport,
       if (uuidType == UuidType.uuidValue && names('UuidValue')) uuidImport,
@@ -126,4 +127,101 @@ final class StrongScalars {
   /// A `date` is written as `yyyy-MM-dd`.
   String _dateText(String access) =>
       '$access.toIso8601String().substring(0, 10)';
+}
+
+final _identifierChar = RegExp(r'[\w$]');
+
+/// The code of the Dart [source]: without its comments and the text of its
+/// string literals, but with what their interpolations hold.
+String _codeOf(String source) {
+  final code = StringBuffer();
+  var i = 0;
+  bool at(String text) => source.startsWith(text, i);
+  bool isIdentifierChar(int index) =>
+      index >= 0 &&
+      index < source.length &&
+      _identifierChar.hasMatch(source[index]);
+
+  // Block comments nest in Dart.
+  void skipBlockComment() {
+    var depth = 0;
+    do {
+      if (at('/*')) {
+        depth++;
+        i += 2;
+      } else if (at('*/')) {
+        depth--;
+        i += 2;
+      } else {
+        i++;
+      }
+    } while (depth > 0 && i < source.length);
+  }
+
+  // Reads code to the end of [source] or, inside an interpolation, past the
+  // brace closing it.
+  void read({required bool interpolation}) {
+    // Reads the string literal starting at its opening quote.
+    void readString({required bool raw}) {
+      final single = source[i];
+      final quote = at(single * 3) ? single * 3 : single;
+      i += quote.length;
+      while (i < source.length && !at(quote)) {
+        if (!raw && at(r'\')) {
+          i += 2;
+        } else if (!raw && at(r'${')) {
+          i += 2;
+          code.write(' ');
+          read(interpolation: true);
+          code.write(' ');
+        } else if (!raw && at(r'$')) {
+          // `$name`: the name holds no `$`.
+          i++;
+          code.write(' ');
+          while (isIdentifierChar(i) && !at(r'$')) {
+            code.write(source[i++]);
+          }
+          code.write(' ');
+        } else {
+          i++;
+        }
+      }
+      i += quote.length;
+    }
+
+    var braces = 0;
+    while (i < source.length) {
+      final char = source[i];
+      if (at('//')) {
+        final end = source.indexOf('\n', i);
+        i = end < 0 ? source.length : end;
+      } else if (at('/*')) {
+        skipBlockComment();
+        code.write(' ');
+      } else if (char == "'" || char == '"') {
+        readString(raw: false);
+        code.write(' ');
+      } else if (char == 'r' &&
+          !isIdentifierChar(i - 1) &&
+          (source.startsWith("'", i + 1) || source.startsWith('"', i + 1))) {
+        i++;
+        readString(raw: true);
+        code.write(' ');
+      } else {
+        if (char == '{') braces++;
+        if (char == '}') {
+          if (interpolation && braces == 0) {
+            i++;
+            return;
+          }
+          braces--;
+        }
+        code.write(char);
+        i++;
+      }
+    }
+  }
+
+  read(interpolation: false);
+  return code.toString();
 }

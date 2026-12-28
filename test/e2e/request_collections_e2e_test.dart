@@ -18,6 +18,9 @@ void main() {
           'from': day,
           'x': 'dark-red',
           'filter': '{"from":"$day"}',
+          'window':
+              '{"at":"$day","since":"$day",'
+              '"inner":{"at":"$day","label":"x","since":"$day"}}',
           'nested': '{"days":[{"from":"$day"}]}',
         },
         'from,$day',
