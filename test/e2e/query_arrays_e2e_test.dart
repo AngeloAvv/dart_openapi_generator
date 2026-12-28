@@ -34,26 +34,27 @@ Future<void> main(List<String> args, SendPort port) async {
     );
   });
 
-  test(
-    'a form querystring array falls back to a raw string with a warning',
-    () async {
-      final generated = await generateFixture('querystring_array.yaml');
-      expect(
-        generated.warnings,
-        contains(allOf(contains('search'), contains('"q"'))),
-      );
-      expect(generated.files.values.join(), contains('String? q'));
-      expect(generated.files.values.join(), contains('String? pairs'));
-    },
-  );
+  test('a form querystring array is a pre-encoded string', () async {
+    final generated = await generateFixture('querystring_array.yaml');
+    final source = generated.files.values.join();
+    expect(source, contains('String? q'));
+    expect(source, contains('Object? pairs'));
+    expect(source, contains('Terms? terms'));
+    expect(source, contains('Criteria? criteria'));
+    expect(
+      generated.warnings,
+      containsAll([
+        allOf(contains('"q"'), contains('sent as a String')),
+        for (final name in ['pairs', 'filter', 'terms', 'criteria'])
+          allOf(contains('"$name"'), contains('throws an ArgumentError')),
+      ]),
+    );
+  });
 
-  test(
-    'a form querystring union encodes its object and rejects a list',
-    () async {
-      final generated = await generateFixture('querystring_array.yaml');
-      expect(generated.warnings, isNot(contains(contains('"filter"'))));
-      expect(
-        await runGeneratedSource(generated.files, r"""
+  test('a form querystring union rejects only its lists', () async {
+    final generated = await generateFixture('querystring_array.yaml');
+    expect(
+      await runGeneratedSource(generated.files, r"""
 import 'dart:isolate';
 import 'package:dio/dio.dart';
 import 'generated/generated.dart';
@@ -66,17 +67,39 @@ Future<void> main(List<String> args, SendPort port) async {
     handler.resolve(Response(requestOptions: options, statusCode: 204));
   }));
   final search = ApiClient(dio: dio).search;
-  await search.mixedSearch(filter: {'a': 'x y', 'b': [1, 2]});
-  try {
-    await search.mixedSearch(filter: ['a']);
-  } on ArgumentError {
-    sent.add('rejected');
+  const encoded = 'a=1&b=%20x';
+  const map = {'a': 'x y', 'b': [1, 2]};
+  await search.search(q: encoded);
+  await search.unionSearch(pairs: encoded);
+  await search.namedSearch(terms: Terms.fromJson(encoded));
+  await search.mixedSearch(filter: map);
+  await search.namedMixedSearch(criteria: Criteria.fromJson(map));
+  for (final call in [
+    () => search.unionSearch(pairs: ['a']),
+    () => search.namedSearch(terms: Terms.fromJson(['a'])),
+    () => search.mixedSearch(filter: ['a']),
+    () => search.namedMixedSearch(criteria: Criteria.fromJson(['a'])),
+  ]) {
+    try {
+      await call();
+    } on ArgumentError catch (e) {
+      sent.add('rejected ${e.name}');
+    }
   }
   port.send(sent);
 }
 """),
-        ['a=x+y&b=1&b=2', 'rejected'],
-      );
-    },
-  );
+      [
+        'a=1&b=%20x',
+        'a=1&b=%20x',
+        'a=1&b=%20x',
+        'a=x+y&b=1&b=2',
+        'a=x+y&b=1&b=2',
+        'rejected pairs',
+        'rejected terms',
+        'rejected filter',
+        'rejected criteria',
+      ],
+    );
+  });
 }

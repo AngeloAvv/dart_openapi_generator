@@ -1282,18 +1282,21 @@ final class ServiceGenerator {
       final parts =
           "$value.replaceAll('#', '%23')"
           ".split('&').where((part) => part.isNotEmpty)";
-      if (!_isUntypedQuerystringForm(p)) return 'reservedQuery.addAll($parts);';
-      if (_structuredUnion(p.schema) case final union?) {
+      final union = mediaType == null ? null : _structuredUnion(p.schema);
+      if (union != null) {
+        final shapes = unionShapes(union);
         final pairs = _formPairs('v.entries', key: 'e.key.toString()');
-        final rejected =
-            unionShapes(union).list
-                ? 'final List<Object?> v => throw ArgumentError.value(v, '
-                    '${dartStringLiteral(dart)}, '
-                    "'A list cannot be form encoded.'), "
-                : '';
-        return 'reservedQuery.addAll(switch (${_unionValue(union, dart)}) { '
-            'final Map<Object?, Object?> v => $pairs, ${rejected}_ => $parts });';
+        return [
+          'reservedQuery.addAll(switch (${_unionValue(union, dart)}) {',
+          if (shapes.map) 'final Map<Object?, Object?> v => $pairs,',
+          if (shapes.list)
+            'final List<Object?> v => throw ArgumentError.value(v, '
+                '${dartStringLiteral(dart)}, '
+                "'A list cannot be form encoded.'),",
+          '_ => $parts });',
+        ].join(' ');
       }
+      if (!_isUntypedQuerystringForm(p)) return 'reservedQuery.addAll($parts);';
       final pairs = _formPairs('$dart.entries', key: 'e.key.toString()');
       return 'reservedQuery.addAll($dart is Map ? $pairs : $parts);';
     }
@@ -1911,12 +1914,20 @@ final class ServiceGenerator {
     if (mediaType == null || _isJsonParam(p)) return p;
     if (p.location == 'querystring' &&
         classifyMediaType(mediaType) == MediaTypeKind.formUrlEncoded) {
-      // A root array has no field names for form encoding. A union that also
-      // takes an object keeps its type, so that the object is still encoded.
+      // A root array has no field names for form encoding. A union keeps its
+      // type for its other branches, and rejects a list at run time.
       final schema = aliasTarget(p.schema);
-      final shapes = schema is OneOfSchema ? unionShapes(schema) : null;
-      if (schema is! ArraySchema &&
-          (shapes == null || !shapes.list || shapes.map)) {
+      if (schema is! ArraySchema && schema is! OneOfSchema) return p;
+      final shapes = unionShapes(schema);
+      if (!shapes.list) return p;
+      if (shapes.map || shapes.scalar) {
+        if (operation != null) {
+          onWarning?.call(
+            'Operation "$operation": parameter "${p.name}" is described by '
+            '"content" of type "$mediaType", which cannot hold the array '
+            'branch of its union; a list given to it throws an ArgumentError.',
+          );
+        }
         return p;
       }
     }

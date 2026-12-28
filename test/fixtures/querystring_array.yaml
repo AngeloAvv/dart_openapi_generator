@@ -37,3 +37,35 @@ paths:
                   - {type: object, additionalProperties: true}
                   - {type: array, items: {type: string}}
       responses: {'204': {description: ok}}
+  /named:
+    get:
+      operationId: namedSearch
+      tags: [search]
+      parameters:
+        - name: terms
+          in: querystring
+          content:
+            application/x-www-form-urlencoded:
+              schema: {$ref: '#/components/schemas/Terms'}
+      responses: {'204': {description: ok}}
+  /namedMixed:
+    get:
+      operationId: namedMixedSearch
+      tags: [search]
+      parameters:
+        - name: criteria
+          in: querystring
+          content:
+            application/x-www-form-urlencoded:
+              schema: {$ref: '#/components/schemas/Criteria'}
+      responses: {'204': {description: ok}}
+components:
+  schemas:
+    Terms:
+      oneOf:
+        - {type: string}
+        - {type: array, items: {type: string}}
+    Criteria:
+      oneOf:
+        - {type: object, additionalProperties: true}
+        - {type: array, items: {type: string}}
