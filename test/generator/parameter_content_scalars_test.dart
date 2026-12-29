@@ -15,7 +15,7 @@ void main() {
 
   group('ServiceGenerator — content parameters of strong scalars', () {
     test('nested arrays are converted down to their items', () {
-      final rich = methodSource(service(), 'rich');
+      final rich = requestSource(service(), 'rich');
       expect(
         rich.replaceAll(RegExp(r'\s+'), ''),
         contains('matrix.map((e)=>e.map((e1)=>e1.toIso8601String()).toList())'),
@@ -23,7 +23,7 @@ void main() {
     });
 
     test('a Decimal number is written as a JSON number', () {
-      final rich = methodSource(service(), 'rich');
+      final rich = requestSource(service(), 'rich');
       expect(rich, contains("'amount': amount.toString()"));
       expect(rich, contains("'[' + amounts.map((e1) => e1.toString())"));
       expect(rich, isNot(contains('jsonEncode(amount')));

@@ -2,6 +2,7 @@ import '../model/media_type.dart';
 import '../model/openapi_parse_exception.dart';
 import '../model/schema_object.dart';
 import '../model/spec_document.dart';
+import '../name_registry/name_converter.dart';
 import 'operation_naming.dart';
 import 'ref_resolver.dart';
 import 'schema_parser.dart';
@@ -56,20 +57,27 @@ final class OperationParser {
   ///
   /// Errors are left to [parseOperations], which reports them.
   Set<String> inlineModelNames(Map<String, dynamic> paths, String specVersion) {
-    final (:primary, :variants) = _scanInlineNames(paths, specVersion);
+    final (:primary, :variants, created: _) = _scanInlineNames(
+      paths,
+      specVersion,
+    );
     return {...primary, ...variants};
   }
 
   /// The inline model names of [paths], split into those of the primary
   /// request bodies and responses, and those of the request bodies of the
   /// further media types, which are numbered around the first ones.
-  ({Set<String> primary, Set<String> variants}) _scanInlineNames(
-    Map<String, dynamic> paths,
-    String specVersion,
-  ) {
+  ///
+  /// [created] maps the base name of an operation to the model suffix of its
+  /// `201` (see [_ownModelSuffix]), numbered around the classes of the
+  /// components and of the other responses.
+  ({Set<String> primary, Set<String> variants, Map<String, String> created})
+  _scanInlineNames(Map<String, dynamic> paths, String specVersion) {
     final names = <String>{};
     final variantNames = <String>{};
     final pending = <(String, Map)>[];
+    final pendingCreated = <(String, String)>[];
+    final created = <String, String>{};
 
     // Whether the media type of [content] that would be typed carries an
     // inline schema (anything but a `$ref`).
@@ -109,20 +117,44 @@ final class OperationParser {
             }
           }
           if (op['responses'] case final Map responses) {
-            for (final MapEntry(:key, :value) in responses.entries) {
-              if (value is! Map) continue;
-              final (resolved, _) = _followRefs(
-                Map<String, dynamic>.from(value),
-                '$pointer/responses/$key',
-                'response',
-              );
-              if (isInline(resolved['content'])) {
-                names.add('$base${responseSuffix(key.toString())}');
+            final resolved = {
+              for (final MapEntry(:key, :value) in responses.entries)
+                if (value is Map)
+                  key.toString():
+                      _followRefs(
+                        Map<String, dynamic>.from(value),
+                        '$pointer/responses/$key',
+                        'response',
+                      ).$1,
+            };
+            for (final MapEntry(key: code, value: response)
+                in resolved.entries) {
+              if (isInline(response['content'])) {
+                final suffix = _ownModelSuffix(code, response, resolved['200']);
+                if (suffix != null) {
+                  pendingCreated.add((base, suffix));
+                } else {
+                  names.add('$base${responseSuffix(code)}');
+                }
               }
             }
           }
         }
       });
+      final classes = {
+        for (final name in {...names, ..._componentNames})
+          toClassIdentifier(name),
+      };
+      for (final (base, own) in pendingCreated) {
+        var suffix = own;
+        var n = 1;
+        while (!classes.add(toClassIdentifier('$base$suffix'))) {
+          n++;
+          suffix = '${own}_${n}_';
+        }
+        created[base] = suffix;
+        names.add('$base$suffix');
+      }
       // The further media types come after every primary name, in the order
       // the operations are parsed: the same suffixes are handed out there.
       final taken = {...names, ..._componentNames};
@@ -145,7 +177,7 @@ final class OperationParser {
     } on OpenApiParseException {
       // Reported by parseOperations.
     }
-    return (primary: names, variants: variantNames);
+    return (primary: names, variants: variantNames, created: created);
   }
 
   /// Whether the generator types the schema of [mediaType].
@@ -194,10 +226,8 @@ final class OperationParser {
     // Model names of the primary bodies and responses of every operation,
     // and then of the further media types as they are handed out: a model of
     // one request body never takes the name of another.
-    final modelNames = {
-      ..._scanInlineNames(paths, specVersion).primary,
-      ..._componentNames,
-    };
+    final scanned = _scanInlineNames(paths, specVersion);
+    final modelNames = {...scanned.primary, ..._componentNames};
 
     paths.forEach((pathKey, pathItemRaw) {
       if (pathItemRaw is! Map) return;
@@ -231,6 +261,7 @@ final class OperationParser {
             documentSecurity,
             baseNames[(pathKey.toString(), opPointer)]!,
             modelNames,
+            scanned.created[baseNames[(pathKey.toString(), opPointer)]!],
           ),
         );
       }
@@ -336,6 +367,7 @@ final class OperationParser {
     List<SecurityRequirement> documentSecurity,
     String baseName,
     Set<String> modelNames,
+    String? createdSuffix,
   ) {
     final operationId = op['operationId'] as String?;
     final summary = op['summary'] as String?;
@@ -376,20 +408,35 @@ final class OperationParser {
     // Responses
     final responsesRaw = op['responses'] as Map? ?? {};
     final responses = <String, ResponseObject>{};
-    responsesRaw.forEach((statusCode, responseRaw) {
-      if (responseRaw is! Map) return;
+    // `200` is parsed first: a `201` with a schema of its own must not take
+    // the model name of the `200` one (see [_ownModelSuffix]).
+    final ordered = [
+      for (final first in [true, false])
+        for (final entry in responsesRaw.entries)
+          if ((entry.key.toString() == '200') == first) entry,
+    ];
+    Map<String, dynamic>? response200;
+    for (final MapEntry(key: statusCode, value: responseRaw) in ordered) {
+      if (responseRaw is! Map) continue;
+      final code = statusCode.toString();
       final (response, responsePointer) = _followRefs(
         Map<String, dynamic>.from(responseRaw),
         '$pointer/responses/$statusCode',
         'response',
       );
-      responses[statusCode.toString()] = _parseResponse(
+      if (code == '200') response200 = response;
+      final modelSuffix =
+          _ownModelSuffix(code, response, response200) == null
+              ? null
+              : createdSuffix;
+      responses[code] = _parseResponse(
         response,
-        statusCode.toString(),
+        code,
         responsePointer,
-        '$baseName${responseSuffix(statusCode.toString())}',
+        '$baseName${modelSuffix ?? responseSuffix(code)}',
+        modelSuffix,
       );
-    });
+    }
 
     return () => OperationItem(
       path: path,
@@ -682,14 +729,96 @@ final class OperationParser {
     );
   }
 
+  /// The model suffix of the response [code], when its status does not give it:
+  /// a `201` whose inline schema differs from the one of the `200` needs a model
+  /// of its own. Read from the raw responses, so that the name is reserved
+  /// before anything is parsed exactly when it is used.
+  static String? _ownModelSuffix(
+    String code,
+    Map<String, dynamic> response,
+    Map<String, dynamic>? response200,
+  ) {
+    if (code != '201' || response200 == null) return null;
+    final schema = _rawSchema(response);
+    final schema200 = _rawSchema(response200);
+    return _mayNameModel(schema) &&
+            _mayNameModel(schema200) &&
+            !_sameSchema(schema, schema200)
+        ? 'Status201Response'
+        : null;
+  }
+
+  /// The raw schema of the content a generated method decodes into a model: the
+  /// selected one, if it is JSON.
+  static Object? _rawSchema(Map<String, dynamic> response) {
+    final content = response['content'];
+    if (content is! Map) return null;
+    final mediaType = selectMediaType(content.keys.map((k) => k.toString()));
+    if (mediaType == null ||
+        classifyMediaType(mediaType) != MediaTypeKind.json) {
+      return null;
+    }
+    final media = content[mediaType];
+    return media is Map ? media['schema'] : null;
+  }
+
+  /// Whether the raw [schema] of a response may give the response's name to a
+  /// model, its own or the one of its items: not a `$ref`, which has the name
+  /// of its target, nor a scalar or a value of any type.
+  static bool _mayNameModel(Object? schema) {
+    if (schema is! Map || schema.containsKey(r'$ref')) return false;
+    if (['enum', 'allOf'].any(schema.containsKey)) return true;
+    if (schema['anyOf'] ?? schema['oneOf'] case final List members) {
+      final values = [
+        for (final m in members)
+          if (m is! Map || m['type'] != 'null') m,
+      ];
+      // A lone member beside `null` is that member, made nullable.
+      return values.length != 1 || _mayNameModel(values.single);
+    }
+    var type = schema['type'];
+    if (type is List) {
+      final types = type.where((t) => t != 'null').toList();
+      if (types.length > 1) return true;
+      type = types.isEmpty ? 'null' : types.single;
+    }
+    return switch (type) {
+      'string' || 'integer' || 'number' || 'boolean' || 'null' => false,
+      'array' => _mayNameModel(schema['items']),
+      null when schema.containsKey('items') => _mayNameModel(schema['items']),
+      null => [
+        'properties',
+        'additionalProperties',
+        'required',
+        'const',
+      ].any(schema.containsKey),
+      _ => true,
+    };
+  }
+
+  /// Whether two raw schemas say the same: the keys of a map come in any order,
+  /// the items of a list in theirs.
+  static bool _sameSchema(Object? a, Object? b) => switch ((a, b)) {
+    (final Map a, final Map b) =>
+      a.length == b.length &&
+          a.keys.every((k) => b.containsKey(k) && _sameSchema(a[k], b[k])),
+    (final List a, final List b) =>
+      a.length == b.length &&
+          Iterable<int>.generate(
+            a.length,
+          ).every((i) => _sameSchema(a[i], b[i])),
+    _ => a == b,
+  };
+
   ResponseObject _parseResponse(
     Map<String, dynamic> raw,
     String statusCode,
     String pointer,
     String owner,
+    String? modelSuffix,
   ) {
     final description = raw['description'] as String?;
-    _resolveHeaders(raw['headers'], '$pointer/headers');
+    final headers = _parseHeaders(raw['headers'], '$pointer/headers');
     final content = raw['content'] as Map? ?? const {};
 
     final mediaType = selectMediaType(content.keys.map((k) => k.toString()));
@@ -713,6 +842,8 @@ final class OperationParser {
           schema == null
               ? null
               : _schemaParser.nameResponseItems(schema, owner),
+      headers: headers,
+      modelSuffix: modelSuffix,
     );
   }
 
@@ -739,19 +870,24 @@ final class OperationParser {
     );
   }
 
-  /// Header values are not part of the service return type. Still resolve
-  /// their references so their models, dependencies and errors are retained.
-  void _resolveHeaders(Object? headers, String pointer) {
-    if (headers is! Map) return;
+  /// The headers of a response. Their references are resolved, so their
+  /// models, dependencies and errors are retained, also for the headers of
+  /// a multipart part, which are not generated. `Content-Type` is left out of
+  /// the result, as the specification says.
+  List<HeaderObject> _parseHeaders(Object? headers, String pointer) {
+    if (headers is! Map) return const [];
+    final parsed = <HeaderObject>[];
     for (final MapEntry(:key, :value) in headers.entries) {
       if (value is! Map) continue;
+      final name = key.toString();
       final (header, source) = _followRefs(
         Map<String, dynamic>.from(value),
-        '$pointer/${_encodePointerSegment(key.toString())}',
+        '$pointer/${_encodePointerSegment(name)}',
         'header',
       );
+      SchemaObject? parsedSchema;
       if (header['schema'] case final Map schema) {
-        _schemaParser.parse(
+        parsedSchema = _schemaParser.parse(
           Map<String, dynamic>.from(schema),
           '$source/schema',
         );
@@ -765,7 +901,18 @@ final class OperationParser {
           }
         }
       }
+      if (name.toLowerCase() == 'content-type') continue;
+      parsed.add(
+        HeaderObject(
+          name: name,
+          description: header['description'] as String?,
+          required: header['required'] == true,
+          deprecated: header['deprecated'] == true,
+          schema: parsedSchema,
+        ),
+      );
     }
+    return parsed;
   }
 
   Map<String, EncodingObject> _parseEncoding(Object? raw, String pointer) {
@@ -773,7 +920,7 @@ final class OperationParser {
     final encodings = <String, EncodingObject>{};
     for (final MapEntry(:key, :value) in raw.entries) {
       if (value is! Map) continue;
-      _resolveHeaders(
+      _parseHeaders(
         value['headers'],
         '$pointer/${_encodePointerSegment(key.toString())}/headers',
       );

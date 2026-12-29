@@ -26,7 +26,7 @@ void main() {
     });
 
     test('a JSON parameter is sent as encoded JSON', () {
-      final search = methodSource(service(), 'search');
+      final search = requestSource(service(), 'search');
       expect(search, contains("'filter': jsonEncode(filter.toJson())"));
       expect(search, contains('jsonEncode(optionalFilter'));
       expect(search, contains('jsonEncode(since'));
@@ -37,7 +37,10 @@ void main() {
     test('a text parameter is sent as it is', () {
       final search = methodSource(service(), 'search');
       expect(search, contains('String? note'));
-      expect(search, contains("queryParameters['note'] = note"));
+      expect(
+        requestSource(service(), 'search'),
+        contains("queryParameters['note'] = note"),
+      );
     });
 
     test('an unsupported media type is reported and sent as a string', () {
@@ -52,9 +55,10 @@ void main() {
     test('path and header parameters are encoded too', () {
       final getItem = methodSource(service(), 'getItem');
       expect(getItem, contains('Filter selector'));
-      expect(getItem, contains('Uri.encodeComponent(jsonEncode(selector'));
+      final request = requestSource(service(), 'getItem');
+      expect(request, contains('Uri.encodeComponent(jsonEncode(selector'));
       expect(getItem, contains('Filter? xFilter'));
-      expect(getItem, contains('jsonEncode(xFilter'));
+      expect(request, contains('jsonEncode(xFilter'));
     });
   });
 }

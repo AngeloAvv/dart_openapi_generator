@@ -22,6 +22,7 @@ import 'parameter_serialization.dart';
 import 'strong_scalars.dart';
 
 part 'service_exceptions.dart';
+part 'service_responses.dart';
 
 /// Converts [SpecDocument.operations] (grouped by tag) into a map of
 /// filename → Dart source for one [{Tag}Api] class per tag.
@@ -72,7 +73,8 @@ final class ServiceGenerator {
     isNullable: _layout.isNullable,
   );
 
-  /// The names of the server variable enums, which no exception class takes.
+  /// The names of the server variable enums, which no exception or headers
+  /// class takes.
   final Set<String> serverEnumNames;
 
   ServiceGenerator(
@@ -117,10 +119,21 @@ final class ServiceGenerator {
     _warnDuplicateOperationIds(document);
 
     final services = ServiceNames.forDocument(document, _clientClassName);
-    // Named across all services, which the barrel exports together.
-    final errors = _planErrors([
-      for (final tag in sortedTags) ...tagGroups[tag]!,
-    ], services);
+    // Named across all services, which the barrel exports together, after the
+    // models and services, so that none of those is renamed. The exceptions
+    // go first: a headers class is what yields to one.
+    final allOps = [for (final tag in sortedTags) ...tagGroups[tag]!];
+    final taken = {
+      ...kReservedClassNames,
+      ..._registry.dartClassNames,
+      ...services.classNames,
+      ...serverEnumNames,
+      _clientClassName,
+      'UuidValue',
+      'Decimal',
+    };
+    final errors = _planErrors(allOps, taken);
+    final responses = _planResponses(allOps, taken);
     final result = <String, String>{};
     for (final tag in sortedTags) {
       final ops = tagGroups[tag]!;
@@ -129,6 +142,7 @@ final class ServiceGenerator {
         service.className,
         ops,
         errors,
+        responses,
         non200Primary,
         untypedPrimary,
       );
@@ -157,6 +171,7 @@ final class ServiceGenerator {
     String className,
     List<OperationItem> ops,
     Map<String, _Errors> errors,
+    Map<String, _Responses> responses,
     List<String> non200Primary,
     List<String> untypedPrimary,
   ) {
@@ -164,16 +179,10 @@ final class ServiceGenerator {
     final bodyPlans = {for (final op in methodOps) op: _planBody(op)};
     final imports = [
       '../api_exception.dart',
-      ..._collectModelImports(methodOps, bodyPlans, errors),
+      '../api_response.dart',
+      ..._collectModelImports(methodOps, bodyPlans, errors, responses),
     ]..sort();
-    // Sort ops alphabetically by derived method name
-    final methodNames = _allocateMethodNames(methodOps);
-    final sortedOps =
-        methodOps.toList()
-          ..sort((a, b) => methodNames[a]!.compareTo(methodNames[b]!));
-    final exceptions = _buildExceptionDeclarations(sortedOps, errors);
     final dartImports = {
-      if (exceptions.needsConvert) 'dart:convert',
       if (bodyPlans.values.any((p) => p.needsJsonEncode) ||
           ops.any(
             (op) => op.parameters.any(
@@ -184,9 +193,19 @@ final class ServiceGenerator {
             ),
           ))
         'dart:convert',
-      if (ops.any((op) => _responseKind(op) == _ResponseKind.bytes))
+      if (ops.any(
+        (op) =>
+            _selectPrimary2xx(op) != null &&
+            _successResponses(op).any((r) => _kindOf(r) == _ResponseKind.bytes),
+      ))
         'dart:typed_data',
     };
+
+    // Sort ops alphabetically by derived method name
+    final methodNames = _allocateMethodNames(methodOps);
+    final sortedOps =
+        methodOps.toList()
+          ..sort((a, b) => methodNames[a]!.compareTo(methodNames[b]!));
 
     final library = Library((lib) {
       for (final imp in dartImports.toList()..sort()) {
@@ -219,13 +238,16 @@ final class ServiceGenerator {
             }),
           );
 
+          final twinNames = _allocateTwinNames(sortedOps, methodNames);
           for (final op in sortedOps) {
-            c.methods.add(
-              _buildMethod(
+            c.methods.addAll(
+              _buildMethods(
                 op,
                 methodNames[op]!,
+                twinNames[op]!,
                 bodyPlans[op]!,
                 errors[op.baseName]!,
+                responses[op.baseName]!,
                 non200Primary,
                 untypedPrimary,
               ),
@@ -233,16 +255,43 @@ final class ServiceGenerator {
           }
         }),
       );
-      lib.body.addAll(exceptions.specs);
+      lib.body.addAll(_buildResponseDeclarations(sortedOps, responses));
+      lib.body.addAll(_buildExceptionDeclarations(sortedOps, errors));
     });
-    final source = emitLibrary(library);
+    final plain = emitLibrary(library);
+    // The helpers are read from the code that calls them.
+    bool calls(String name) =>
+        RegExp('(?<![\\w\$])$name(<[^()]*>)?\\(').hasMatch(plain);
+    final jsonBody = calls('_jsonBody') || calls('_errorJson');
+    final textBody = calls('_textBody');
+    final complete = library.rebuild(
+      (lib) =>
+          lib.body
+            ..addAll(_buildHelpers(jsonBody, textBody))
+            ..addAll(_buildResponseHelpers(calls)),
+    );
+    // `dart:convert` goes first: the imports after it are replaced below.
+    if (jsonBody || textBody) dartImports.add('dart:convert');
+    final withImports = complete.rebuild((lib) {
+      final dartCount = lib.directives.build().where(
+        (d) => d.url.startsWith('dart:'),
+      );
+      final directives = lib.directives.build().skip(dartCount.length).toList();
+      lib.directives
+        ..clear()
+        ..addAll([
+          for (final imp in dartImports.toList()..sort()) Directive.import(imp),
+          ...directives,
+        ]);
+    });
+    final source = emitLibrary(withImports);
     // Which strong types a method names depends on how each value is encoded,
     // so their packages are read from the code rather than from the schemas.
     final strongImports = _scalars.importsIn(source);
     final needsIntFromJson = source.contains('_intFromJson(');
     if (strongImports.isEmpty && !needsIntFromJson) return source;
     return emitLibrary(
-      library.rebuild((lib) {
+      withImports.rebuild((lib) {
         final packages = {
           kDioImport: dioImportDirective(),
           for (final imp in strongImports) imp: Directive.import(imp),
@@ -266,47 +315,39 @@ final class ServiceGenerator {
     List<OperationItem> ops,
     Map<OperationItem, _BodyPlan> bodyPlans,
     Map<String, _Errors> errors,
+    Map<String, _Responses> responses,
   ) {
     final importSet = <String>{};
 
     for (final op in ops) {
-      // Return type imports
-      final primary = _selectPrimary2xx(op);
-      // A null-only schema has no generated model: the method returns void.
-      if (primary != null &&
-          primary.schema != null &&
-          primary.schema is! NullSchema) {
-        final schema = primary.schema!;
-        _addSingleSchemaImport(
-          schema,
-          op,
-          isRequest: false,
-          importSet: importSet,
-        );
-      }
-
-      // Error body imports
-      for (final error in errors[op.baseName]!.responses) {
-        if (!_isHead(op) && _kindOf(error.response) == _ResponseKind.json) {
+      // Response body, error body and header type imports
+      final plan = responses[op.baseName]!;
+      for (final response in [
+        if (_selectPrimary2xx(op) != null) ..._successResponses(op),
+        if (!_isHead(op))
+          for (final error in errors[op.baseName]!.responses) error.response,
+      ]) {
+        // A null-only schema has no generated model: there is nothing to
+        // decode.
+        if (_kindOf(response) == _ResponseKind.json) {
           _addSingleSchemaImport(
-            error.response.schema!,
+            response.schema!,
             op,
-            isRequest: false,
-            status: error.response.statusCode,
+            response: response,
             importSet: importSet,
           );
+        }
+      }
+      for (final header in plan.headers) {
+        if (header.model case final model?) {
+          if (_modelImport(model) case final import?) importSet.add(import);
         }
       }
 
       // Request body imports: only for a body typed with its schema.
       final bodySchema = op.requestBody?.schema;
       if (bodySchema != null && bodyPlans[op]!.isTyped) {
-        _addSingleSchemaImport(
-          bodySchema,
-          op,
-          isRequest: true,
-          importSet: importSet,
-        );
+        _addSingleSchemaImport(bodySchema, op, importSet: importSet);
       }
 
       // Parameter imports (enum/object/allOf types used in path/query/header/cookie params)
@@ -350,12 +391,13 @@ final class ServiceGenerator {
     return '../models/$file';
   }
 
+  /// Adds the import of [schema], the body of [response] or, without one, of
+  /// the request.
   void _addSingleSchemaImport(
     SchemaObject schema,
     OperationItem op, {
-    required bool isRequest,
+    ResponseObject? response,
     required Set<String> importSet,
-    String? status,
     bool isNested = false,
   }) {
     if (aliasTarget(schema) case final ArraySchema array) {
@@ -363,20 +405,19 @@ final class ServiceGenerator {
       _addSingleSchemaImport(
         array.items,
         op,
-        isRequest: isRequest,
+        response: response,
         importSet: importSet,
-        status: status,
         isNested: true,
       );
       return;
     }
-    if (_responseMap(schema) case final SchemaObject value when !isRequest) {
+    if (_responseMap(schema) case final SchemaObject value
+        when response != null) {
       _addSingleSchemaImport(
         value,
         op,
-        isRequest: false,
+        response: response,
         importSet: importSet,
-        status: status,
         isNested: true,
       );
       return;
@@ -399,9 +440,9 @@ final class ServiceGenerator {
       // Inline schema: look up computed name
       final base = _methodBaseName(op);
       specName =
-          isRequest
+          response == null
               ? '$base${op.requestBody?.suffix ?? ''}Request'
-              : '$base${responseSuffix(status ?? _selectPrimary2xx(op)!.statusCode)}';
+              : '$base${responseModelSuffix(response)}';
     }
 
     final import = _modelImport(specName);
@@ -412,11 +453,15 @@ final class ServiceGenerator {
   // Method builder
   // ---------------------------------------------------------------------------
 
-  Method _buildMethod(
+  /// The method of [op], its `WithResponse` twin and the private method both
+  /// send the request with.
+  List<Method> _buildMethods(
     OperationItem op,
     String methodName,
+    String twinName,
     _BodyPlan body,
     _Errors errors,
+    _Responses responses,
     List<String> non200Primary,
     List<String> untypedPrimary,
   ) {
@@ -440,6 +485,12 @@ final class ServiceGenerator {
 
     final returnType = _resolveReturnType(op, non200Primary, untypedPrimary);
     final responseKind = _responseKind(op);
+    final success = _successPlan(op, returnType);
+    final plain = success.asking(responseKind);
+    // The two methods send their own `responseType` when those differ, so that
+    // the other responses of the twin change nothing for the plain one.
+    final plainResponseType = _responseTypeOf(plain);
+    final twinResponseType = _responseTypeOf(success);
     final names = _parameterNames(op, parameters);
     final orderedPathParams = _extractPathParamOrder(op.path, pathParams);
     final hasBody = body.type != null;
@@ -453,38 +504,159 @@ final class ServiceGenerator {
         verbLower != 'options';
     final emitReceiveProgress = verbLower != 'head' && verbLower != 'delete';
 
-    return Method((m) {
-      if (op.deprecated) {
-        m.annotations.add(
-          deprecatedAnnotation(op.description, summary: op.summary),
-        );
-      }
+    final positional = <Parameter>[];
+    final named = <Parameter>[];
+    // Positional required params: path params first, then required body
+    for (final p in orderedPathParams) {
+      final dartName = names[p]!;
+      final type = _schemaParamType(p.schema, required: true);
+      positional.add(
+        Parameter((param) {
+          param.name = dartName;
+          param.type = refer(type);
+          _annotate(param, p);
+        }),
+      );
+    }
+    if (hasBody && bodyRequired && bodyType != null) {
+      positional.add(
+        Parameter((param) {
+          param.name = 'body';
+          param.type = refer(bodyType);
+        }),
+      );
+    }
+
+    // Named params: required query params first, then optional query params
+    for (final p in queryParams) {
+      final dartName = names[p]!;
+      final type = _schemaParamType(p.schema, required: p.isAlwaysSent);
+      named.add(
+        Parameter((param) {
+          param.name = dartName;
+          param.type = refer(type);
+          param.named = true;
+          param.required = p.required;
+          _annotate(param, p);
+        }),
+      );
+    }
+    // Header and cookie params
+    for (final p in [...headerParams, ...cookieParams]) {
+      final dartName = names[p]!;
+      named.add(
+        Parameter((param) {
+          param.name = dartName;
+          param.type = refer(
+            _schemaParamType(p.schema, required: p.isAlwaysSent),
+          );
+          param.named = true;
+          param.required = p.required;
+          _annotate(param, p);
+        }),
+      );
+    }
+    // Optional body
+    if (hasBody && !bodyRequired && bodyType != null) {
+      named.add(
+        Parameter((param) {
+          param.name = 'body';
+          param.type = refer('$bodyType?');
+          param.named = true;
+        }),
+      );
+    }
+    // Content type of an untyped body
+    if (body.contentTypeParam case final contentTypeParam?) {
+      named.add(
+        Parameter((param) {
+          param.name = contentTypeParam;
+          param.type = refer('String');
+          param.named = true;
+          if (body.contentTypeDefault case final value?) {
+            param.defaultTo = Code(dartStringLiteral(value));
+          } else {
+            param.required = true;
+          }
+        }),
+      );
+    }
+    // Dio override params
+    named.add(
+      Parameter((p) {
+        p.name = 'cancelToken';
+        p.type = refer('${dioRef('CancelToken')}?');
+        p.named = true;
+      }),
+    );
+    named.add(
+      Parameter((p) {
+        p.name = 'headers';
+        p.type = refer('Map<String, dynamic>?');
+        p.named = true;
+      }),
+    );
+    named.add(
+      Parameter((p) {
+        p.name = 'extra';
+        p.type = refer('Map<String, dynamic>?');
+        p.named = true;
+      }),
+    );
+    named.add(
+      Parameter((p) {
+        p.name = 'validateStatus';
+        p.type = refer('${dioRef('ValidateStatus')}?');
+        p.named = true;
+      }),
+    );
+    if (emitSendProgress) {
+      named.add(
+        Parameter((p) {
+          p.name = 'onSendProgress';
+          p.type = refer('${dioRef('ProgressCallback')}?');
+          p.named = true;
+        }),
+      );
+    }
+    if (emitReceiveProgress) {
+      named.add(
+        Parameter((p) {
+          p.name = 'onReceiveProgress';
+          p.type = refer('${dioRef('ProgressCallback')}?');
+          p.named = true;
+        }),
+      );
+    }
+
+    final docs = <String>[];
+    {
       // Dartdoc
       final docTitle =
           op.summary ??
           op.operationId ??
           '${op.method.toUpperCase()} ${op.path}';
-      m.docs.addAll(docLines(docTitle));
+      docs.addAll(docLines(docTitle));
       if (op.requestBody case RequestBodyObject(
         :final suffix,
         :final mediaType?,
       ) when suffix.isNotEmpty) {
-        m.docs.add('///');
-        m.docs.addAll(docLines('Sends the request body as `$mediaType`.'));
+        docs.add('///');
+        docs.addAll(docLines('Sends the request body as `$mediaType`.'));
       }
       if (op.description != null && op.description != op.summary) {
-        m.docs.add('///');
-        m.docs.addAll(docLines(op.description!));
+        docs.add('///');
+        docs.addAll(docLines(op.description!));
       }
       final paramsWithDesc =
           [...pathParams, ...queryParams, ...headerParams, ...cookieParams]
               .where((p) => p.description != null && p.description!.isNotEmpty)
               .toList();
       if (paramsWithDesc.isNotEmpty) {
-        m.docs.add('///');
-        m.docs.add('/// Parameters:');
+        docs.add('///');
+        docs.add('/// Parameters:');
         for (final p in paramsWithDesc) {
-          m.docs.addAll(docLines('- [${names[p]}] ${p.description}'));
+          docs.addAll(docLines('- [${names[p]}] ${p.description}'));
         }
       }
       final responseDoc = switch (responseKind) {
@@ -503,154 +675,120 @@ final class ServiceGenerator {
           'Cookie parameters are sent in the `Cookie` header. Browsers do not '
               'let scripts set it, so they are not sent on Flutter web.',
       ]) {
-        m.docs.add('///');
+        docs.add('///');
         for (final line in _wrapDoc(paragraph)) {
-          m.docs.add('/// $line');
+          docs.add('/// $line');
         }
       }
-      m.docs.add('///');
-      m.docs.addAll(_throwsDocs(errors));
+      docs.add('///');
+      docs.addAll(_throwsDocs(errors));
+    }
 
-      m.name = methodName;
-      m.returns = refer(returnType.futureType);
-      m.modifier = MethodModifier.async;
-
-      // Positional required params: path params first, then required body
-      for (final p in orderedPathParams) {
-        final dartName = names[p]!;
-        final type = _schemaParamType(p.schema, required: true);
-        m.requiredParameters.add(
-          Parameter((param) {
-            param.name = dartName;
-            param.type = refer(type);
-            _annotate(param, p);
-          }),
-        );
-      }
-      if (hasBody && bodyRequired && bodyType != null) {
-        m.requiredParameters.add(
-          Parameter((param) {
-            param.name = 'body';
-            param.type = refer(bodyType);
-          }),
-        );
-      }
-
-      // Named params: required query params first, then optional query params
-      for (final p in queryParams) {
-        final dartName = names[p]!;
-        final type = _schemaParamType(p.schema, required: p.isAlwaysSent);
-        m.optionalParameters.add(
-          Parameter((param) {
-            param.name = dartName;
-            param.type = refer(type);
-            param.named = true;
-            param.required = p.required;
-            _annotate(param, p);
-          }),
-        );
-      }
-      // Header and cookie params
-      for (final p in [...headerParams, ...cookieParams]) {
-        final dartName = names[p]!;
-        m.optionalParameters.add(
-          Parameter((param) {
-            param.name = dartName;
-            param.type = refer(
-              _schemaParamType(p.schema, required: p.isAlwaysSent),
+    Method public(String name, String returns, List<Code> statements) =>
+        Method((m) {
+          if (op.deprecated) {
+            m.annotations.add(
+              deprecatedAnnotation(op.description, summary: op.summary),
             );
-            param.named = true;
-            param.required = p.required;
-            _annotate(param, p);
-          }),
-        );
-      }
-      // Optional body
-      if (hasBody && !bodyRequired && bodyType != null) {
-        m.optionalParameters.add(
-          Parameter((param) {
-            param.name = 'body';
-            param.type = refer('$bodyType?');
-            param.named = true;
-          }),
-        );
-      }
-      // Content type of an untyped body
-      if (body.contentTypeParam case final contentTypeParam?) {
-        m.optionalParameters.add(
-          Parameter((param) {
-            param.name = contentTypeParam;
-            param.type = refer('String');
-            param.named = true;
-            if (body.contentTypeDefault case final value?) {
-              param.defaultTo = Code(dartStringLiteral(value));
-            } else {
-              param.required = true;
-            }
-          }),
-        );
-      }
-      // Dio override params
-      m.optionalParameters.add(
-        Parameter((p) {
-          p.name = 'cancelToken';
-          p.type = refer('${dioRef('CancelToken')}?');
-          p.named = true;
-        }),
-      );
-      m.optionalParameters.add(
-        Parameter((p) {
-          p.name = 'headers';
-          p.type = refer('Map<String, dynamic>?');
-          p.named = true;
-        }),
-      );
-      m.optionalParameters.add(
-        Parameter((p) {
-          p.name = 'extra';
-          p.type = refer('Map<String, dynamic>?');
-          p.named = true;
-        }),
-      );
-      m.optionalParameters.add(
-        Parameter((p) {
-          p.name = 'validateStatus';
-          p.type = refer('${dioRef('ValidateStatus')}?');
-          p.named = true;
-        }),
-      );
-      if (emitSendProgress) {
-        m.optionalParameters.add(
-          Parameter((p) {
-            p.name = 'onSendProgress';
-            p.type = refer('${dioRef('ProgressCallback')}?');
-            p.named = true;
-          }),
-        );
-      }
-      if (emitReceiveProgress) {
-        m.optionalParameters.add(
-          Parameter((p) {
-            p.name = 'onReceiveProgress';
-            p.type = refer('${dioRef('ProgressCallback')}?');
-            p.named = true;
-          }),
-        );
-      }
+          }
+          m.docs.addAll(docs);
+          m.name = name;
+          m.returns = refer(returns);
+          m.modifier = MethodModifier.async;
+          m.requiredParameters.addAll(positional);
+          m.optionalParameters.addAll(named);
+          m.body = Block.of(statements);
+        });
 
-      m.body = _buildMethodBody(
-        op,
-        pathParams: pathParams,
-        queryParams: queryParams,
-        headerParams: headerParams,
-        cookieParams: cookieParams,
-        names: names,
-        returnType: returnType,
-        responseKind: responseKind,
-        body: body,
-        errorBuilder: errors.responses.isEmpty ? null : errors.builderName,
-      );
-    });
+    final requestName = '_${methodName}Request';
+    Expression responseTypeValue(String? type) =>
+        type == null
+            ? literalNull
+            : refer(dioRef('ResponseType')).property(type);
+    final responseTypeParam =
+        plainResponseType == twinResponseType
+            ? null
+            : uniqueName('responseType', {
+              for (final p in [...positional, ...named]) p.name,
+            });
+    Expression call(String? responseType) =>
+        refer(requestName)
+            .call(
+              [for (final p in positional) refer(p.name)],
+              {
+                for (final p in named) p.name: refer(p.name),
+                if (responseTypeParam != null)
+                  responseTypeParam: responseTypeValue(responseType),
+              },
+            )
+            .awaited;
+
+    final twin =
+        public(twinName, 'Future<${_wrapperType(success, responses)}>', [
+          declareFinal('response').assign(call(twinResponseType)).statement,
+          ..._buildTwinStatements(success, responses),
+        ]);
+    return [
+      public(methodName, returnType.futureType, [
+        if (returnType.isVoid)
+          call(plainResponseType).statement
+        else ...[
+          declareFinal('response').assign(call(plainResponseType)).statement,
+          ..._buildDecodeStatements(success.primary!, plain, type: returnType),
+        ],
+      ]),
+      twin.rebuild(
+        (m) => m.docs.insertAll(docs.indexOf('///'), [
+          '///',
+          '/// Like [$methodName], with the status code and the response headers.',
+        ]),
+      ),
+      Method((m) {
+        m.docs.add('/// Sends the request of [$methodName] and [$twinName].');
+        m.name = requestName;
+        m.returns = refer('Future<${dioRef('Response')}<${success.dioType}>>');
+        m.modifier = MethodModifier.async;
+        m.requiredParameters.addAll([
+          for (final p in positional)
+            Parameter((b) {
+              b.name = p.name;
+              b.type = p.type;
+            }),
+        ]);
+        m.optionalParameters.addAll([
+          for (final p in named)
+            Parameter((b) {
+              b.name = p.name;
+              b.type = p.type;
+              b.named = true;
+              b.required = true;
+            }),
+          if (responseTypeParam != null)
+            Parameter((b) {
+              b.name = responseTypeParam;
+              b.type = refer('${dioRef('ResponseType')}?');
+              b.named = true;
+              b.required = true;
+            }),
+        ]);
+        m.body = _buildRequestBody(
+          op,
+          pathParams: pathParams,
+          queryParams: queryParams,
+          headerParams: headerParams,
+          cookieParams: cookieParams,
+          names: names,
+          success: success,
+          errors: errors,
+          responseType: switch ((responseTypeParam, plainResponseType)) {
+            (final param?, _) => refer(param),
+            (_, final type?) => responseTypeValue(type),
+            _ => null,
+          },
+          body: body,
+        );
+      }),
+    ];
   }
 
   /// Adds to the argument of [p] what the spec says of its value: that it is
@@ -670,35 +808,22 @@ final class ServiceGenerator {
   }
 
   // ---------------------------------------------------------------------------
-  // Method body builder
+  // Request method body builder
   // ---------------------------------------------------------------------------
 
-  Block _buildMethodBody(
+  Block _buildRequestBody(
     OperationItem op, {
     required List<ParameterObject> pathParams,
     required List<ParameterObject> queryParams,
     required List<ParameterObject> headerParams,
     required List<ParameterObject> cookieParams,
     required _ParameterNames names,
-    required _ReturnType returnType,
-    required _ResponseKind responseKind,
+    required _SuccessPlan success,
+    required _Errors errors,
+    required Expression? responseType,
     required _BodyPlan body,
-    required String? errorBuilder,
   }) {
     final method = op.method.toLowerCase();
-    final isGetLike = _getLikeMethods.contains(method);
-    final isDeleteLike = _deleteLikeMethods.contains(method);
-    final bool isVoid = returnType.isVoid;
-    final bool isList = returnType.isList;
-    // An untyped response is whatever the server sent, `null` included.
-    final bool isAny = !isList && returnType.decodedClass == 'Object?';
-    // For a list response the union class is the *item* type, so it is the
-    // decoded class, not the list, that is asked of the layout — otherwise a
-    // list of a polymorphic union is decoded as if every element were a JSON
-    // object.
-    final decodedClass = returnType.decodedClass;
-    final bool isPolymorphic = _layout.isPolymorphicUnion(decodedClass);
-
     return Block.of([
       ..._buildCookieStatements(cookieParams, names),
       ..._buildHeaderStatements(
@@ -720,27 +845,12 @@ final class ServiceGenerator {
         hasSpecHeaders: headerParams.isNotEmpty || cookieParams.isNotEmpty,
         names: names,
         method: method,
-        isGetLike: isGetLike,
-        isDeleteLike: isDeleteLike,
-        isVoid: isVoid,
-        isList: isList,
-        // A scalar body (a number, a string...) is no JSON map either.
-        isPolymorphic:
-            isPolymorphic ||
-            returnType.isJsonValue ||
-            (returnType.scalar != null && !isList),
-        isAny: isAny,
-        responseKind: responseKind,
+        isGetLike: _getLikeMethods.contains(method),
+        isDeleteLike: _deleteLikeMethods.contains(method),
+        success: success,
+        responseType: responseType,
+        errorBuilder: errors.responses.isEmpty ? null : errors.builderName,
         body: body,
-        errorBuilder: errorBuilder,
-      ),
-      ..._buildResponseStatements(
-        returnType,
-        isUndecoded:
-            responseKind == _ResponseKind.text ||
-            responseKind == _ResponseKind.bytes,
-        isAny: isAny,
-        isNullDecoded: !isList && _layout.unionAdmitsNull(decodedClass),
       ),
     ]);
   }
@@ -1767,13 +1877,10 @@ final class ServiceGenerator {
     required String method,
     required bool isGetLike,
     required bool isDeleteLike,
-    required bool isVoid,
-    required bool isList,
-    required bool isPolymorphic,
-    required bool isAny,
-    required _ResponseKind responseKind,
-    required _BodyPlan body,
+    required _SuccessPlan success,
     required String? errorBuilder,
+    required Expression? responseType,
+    required _BodyPlan body,
   }) {
     final hasBody = body.type != null;
     if (hasBody && isGetLike) {
@@ -1788,26 +1895,6 @@ final class ServiceGenerator {
     final needsMethodOption = !_namedDioMethods.contains(method);
     final supportsOnSendProgress = !isGetLike && !isDeleteLike;
     final supportsOnReceiveProgress = method != 'head' && !isDeleteLike;
-
-    final dioTypeParam =
-        isVoid
-            ? 'void'
-            : responseKind == _ResponseKind.text
-            ? 'String'
-            : responseKind == _ResponseKind.bytes
-            ? 'Uint8List'
-            // A list of a polymorphic union is still a JSON list at the top
-            // level; only its elements are untyped.
-            : isAny
-            ? 'Object?'
-            : isList
-            ? 'List<dynamic>'
-            // A polymorphic oneOf may arrive as an object or as a list, so the
-            // response is not typed at the Dio level; the wrapper's fromJson
-            // decides.
-            : isPolymorphic
-            ? 'dynamic'
-            : 'Map<String, dynamic>';
 
     final namedArgs = <String, Expression>{};
     if (!isGetLike && body.data != null) {
@@ -1824,11 +1911,7 @@ final class ServiceGenerator {
       needsMethodOption,
       contentType: isGetLike ? null : body.contentType,
       security: op.security,
-      responseType: switch (responseKind) {
-        _ResponseKind.text => refer(dioRef('ResponseType')).property('plain'),
-        _ResponseKind.bytes => refer(dioRef('ResponseType')).property('bytes'),
-        _ => null,
-      },
+      responseType: responseType,
     );
     namedArgs['cancelToken'] = refer('cancelToken');
     if (supportsOnSendProgress) {
@@ -1878,7 +1961,7 @@ final class ServiceGenerator {
                 ),
               ],
               namedArgs,
-              [refer(dioTypeParam)],
+              [refer(success.dioType)],
             )
             .awaited;
 
@@ -1888,31 +1971,32 @@ final class ServiceGenerator {
             : '_apiException(e, $errorBuilder)';
     return [
       ...reservedStatements,
-      if (!isVoid) Code('final ${dioRef('Response')}<$dioTypeParam> response;'),
       const Code('try {'),
-      isVoid ? dioCall.statement : refer('response').assign(dioCall).statement,
+      dioCall.returned.statement,
       Code('} on ${dioRef('DioException')} catch (e) {'),
       Code('Error.throwWithStackTrace($mapped, e.stackTrace);'),
       const Code('}'),
     ];
   }
 
+  /// The statements decoding the local `data`, already read from [source],
+  /// and returning what [wrap] makes of the value.
   List<Code> _buildResponseStatements(
     _ReturnType returnType, {
     required bool isUndecoded,
-    required bool isAny,
-    bool isNullDecoded = false,
-    Expression? source,
+    required Expression source,
+    required Expression Function(Expression) wrap,
   }) {
-    if (returnType.isVoid) return const [];
-    final body = source ?? refer('response').property('data');
+    Code returns(Expression value) => wrap(value).returned.statement;
     // An untyped response is whatever the server sent, `null` included.
-    if (isAny) return [body.returned.statement];
     final isList = returnType.isList;
+    if (!isList && returnType.decodedClass == 'Object?') {
+      return [returns(source)];
+    }
     final isMap = returnType.isMap;
     if (isUndecoded) {
       return [
-        declareFinal('data').assign(body).statement,
+        declareFinal('data').assign(source).statement,
         ifStatement(
           refer('data').equalTo(literalNull),
           then: Block.of([
@@ -1924,7 +2008,7 @@ final class ServiceGenerator {
                 .statement,
           ]),
         ),
-        refer('data').returned.statement,
+        returns(refer('data')),
       ];
     }
 
@@ -1939,19 +2023,21 @@ final class ServiceGenerator {
             : 'Expected JSON response body but received null.';
 
     // A union with an untyped branch decodes a `null` body as that branch.
-    if (isNullDecoded && !returnType.isNullable) {
+    if (!isList &&
+        _layout.unionAdmitsNull(returnType.decodedClass) &&
+        !returnType.isNullable) {
       return [
-        refer(innerType!).property('fromJson').call([body]).returned.statement,
+        returns(refer(innerType!).property('fromJson').call([source])),
       ];
     }
 
     return [
-      declareFinal('data').assign(body).statement,
+      declareFinal('data').assign(source).statement,
       ifStatement(
         refer('data').equalTo(literalNull),
         then: Block.of([
           if (returnType.isNullable)
-            literalNull.returned.statement
+            returns(literalNull)
           else
             refer(
               'StateError',
@@ -1960,33 +2046,31 @@ final class ServiceGenerator {
       ),
       // Untyped items: whatever the server sent, `null` included.
       if (isList && innerType == 'Object?')
-        refer('data').returned.statement
+        returns(refer('data'))
       else if (isList && innerType != null)
-        refer('data')
-            .property('map')
-            .call([
-              Method((m) {
-                m.lambda = true;
-                m.requiredParameters.add(Parameter((p) => p.name = 'e'));
-                m.body = Code(returnType.itemDecoder!);
-              }).closure,
-            ])
-            .property('toList')
-            .call([])
-            .returned
-            .statement
+        returns(
+          refer('data')
+              .property('map')
+              .call([
+                Method((m) {
+                  m.lambda = true;
+                  m.requiredParameters.add(Parameter((p) => p.name = 'e'));
+                  m.body = Code(returnType.itemDecoder!);
+                }).closure,
+              ])
+              .property('toList')
+              .call([]),
+        )
       else if (returnType.decoder case final decoder?)
-        CodeExpression(Code(decoder)).returned.statement
+        returns(CodeExpression(Code(decoder)))
       else if (isMap)
-        refer(
-          'Map<String, dynamic>',
-        ).property('from').call([refer('data')]).returned.statement
+        returns(
+          refer('Map<String, dynamic>').property('from').call([refer('data')]),
+        )
       else if (scalar != null)
-        CodeExpression(Code(_scalarFromJson(scalar, 'data'))).returned.statement
+        returns(CodeExpression(Code(_scalarFromJson(scalar, 'data'))))
       else if (innerType != null)
-        refer(
-          innerType,
-        ).property('fromJson').call([refer('data')]).returned.statement,
+        returns(refer(innerType).property('fromJson').call([refer('data')])),
     ];
   }
 
@@ -2418,18 +2502,15 @@ final class ServiceGenerator {
             '"${primary.mediaType}" without a schema — returning Future<void>.',
           );
         }
-        return _ReturnType.void$;
       case _ResponseKind.text:
         untypedPrimary.add('${_opLabel(op)} (${primary.mediaType} → String)');
-        return const _ReturnType.single('String');
       case _ResponseKind.bytes:
         untypedPrimary.add(
           '${_opLabel(op)} (${primary.mediaType} → Uint8List)',
         );
-        return const _ReturnType.single('Uint8List');
       case _ResponseKind.json:
-        return _jsonReturnType(primary.schema!, op, primary.statusCode);
     }
+    return _returnTypeOf(op, primary);
   }
 
   /// How the generated method decodes the primary 2xx response of [op].
@@ -2448,6 +2529,19 @@ final class ServiceGenerator {
     _ => _ResponseKind.bytes,
   };
 
+  /// The Dart type of the body of [response].
+  _ReturnType _returnTypeOf(OperationItem op, ResponseObject response) =>
+      switch (_kindOf(response)) {
+        _ResponseKind.none => _ReturnType.void$,
+        _ResponseKind.text => const _ReturnType.single('String'),
+        _ResponseKind.bytes => const _ReturnType.single('Uint8List'),
+        _ResponseKind.json => _jsonReturnType(
+          response.schema!,
+          op,
+          responseModelSuffix(response),
+        ),
+      };
+
   /// The return type of an operation whose primary response is the JSON
   /// [schema].
   ///
@@ -2457,7 +2551,7 @@ final class ServiceGenerator {
   _ReturnType _jsonReturnType(
     SchemaObject schema,
     OperationItem op,
-    String status,
+    String modelSuffix,
   ) {
     // An untyped schema is whatever the server sent, `null` included.
     if (isUntypedSchema(schema)) return const _ReturnType.single('Object?');
@@ -2483,7 +2577,7 @@ final class ServiceGenerator {
       final cls = _enumClassOf(
         schema,
         target,
-        '${_methodBaseName(op)}${responseSuffix(status)}',
+        '${_methodBaseName(op)}$modelSuffix',
       );
       return _ReturnType.single(
         cls ?? wire.type,
@@ -2509,10 +2603,7 @@ final class ServiceGenerator {
     final cls =
         schema.name != null
             ? _classOf(schema)
-            : _classOf(
-              schema,
-              '${_methodBaseName(op)}${responseSuffix(status)}',
-            );
+            : _classOf(schema, '${_methodBaseName(op)}$modelSuffix');
     return _ReturnType.single(
       cls ?? 'Map<String, dynamic>',
       isNullable: schema.isNullable,

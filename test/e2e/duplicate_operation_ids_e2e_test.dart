@@ -48,8 +48,8 @@ void main() {
 
   test('the first operation keeps the plain name, the others a suffix', () {
     final a = files['services/a_api.dart']!;
-    expect(methodSource(a, 'getThing'), contains("'/a'"));
-    expect(methodSource(a, 'getThing3'), contains("'/c'"));
+    expect(requestSource(a, 'getThing'), contains("'/a'"));
+    expect(requestSource(a, 'getThing3'), contains("'/c'"));
     expect(files['services/b_api.dart'], contains('getThing'));
   });
 }

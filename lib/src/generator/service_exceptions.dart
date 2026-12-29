@@ -38,24 +38,12 @@ extension _ExceptionGeneration on ServiceGenerator {
   // Planning
   // ---------------------------------------------------------------------------
 
-  /// The declarations of each operation, by base name. Their class names are
-  /// taken after the ones of the models and services, so that none of those
-  /// is renamed.
+  /// The declarations of each operation, by base name, none of whose class
+  /// names is in [taken].
   Map<String, _Errors> _planErrors(
     List<OperationItem> ops,
-    ServiceNames services,
-  ) {
-    final taken = {
-      ...kReservedClassNames,
-      ..._registry.dartClassNames,
-      ...services.classNames,
-      ...serverEnumNames,
-      _clientClassName,
-      'UuidValue',
-      'Decimal',
-    };
-    return {for (final op in ops) op.baseName: _planOperation(op, taken)};
-  }
+    Set<String> taken,
+  ) => {for (final op in ops) op.baseName: _planOperation(op, taken)};
 
   _Errors _planOperation(OperationItem op, Set<String> taken) {
     // A base made unique ends in `_2_`, which a class name leaves out.
@@ -122,16 +110,13 @@ extension _ExceptionGeneration on ServiceGenerator {
   // Declarations
   // ---------------------------------------------------------------------------
 
-  /// The exception classes of [ops], what builds them and the helpers of the
-  /// service, and whether those need `dart:convert`.
-  ({List<Spec> specs, bool needsConvert}) _buildExceptionDeclarations(
+  /// The exception classes of [ops] and what builds them.
+  List<Spec> _buildExceptionDeclarations(
     List<OperationItem> ops,
     Map<String, _Errors> errors,
   ) {
     final specs = <Spec>[];
     final seen = <String>{};
-    var jsonBody = false;
-    var textBody = false;
     for (final op in ops) {
       // The request body variants of an operation share its declarations.
       if (!seen.add(op.baseName)) continue;
@@ -140,40 +125,63 @@ extension _ExceptionGeneration on ServiceGenerator {
       // On one line: it goes inside `///` comments.
       final name = (op.operationId ?? '${op.method.toUpperCase()} ${op.path}')
           .replaceAll(RegExp(r'\s+'), ' ');
-      final requested = _responseKind(op);
+      final primary = _selectPrimary2xx(op);
+      final success = _successPlan(
+        op,
+        primary == null ? _ReturnType.void$ : _returnTypeOf(op, primary),
+      );
+      bool isRaw(_SuccessPlan plan) =>
+          plan.requested == _ResponseKind.text ||
+          plan.requested == _ResponseKind.bytes;
+      final undecoded = isRaw(success);
+      // The plain method may ask for another body than the twin: only one of
+      // the two then has the error body decoded by Dio.
+      final isSplit =
+          primary != null &&
+          undecoded != isRaw(success.asking(_kindOf(primary)));
       final decoders = <Spec>[];
       final arms = <String>[];
       var hasBody = false;
+      var readsData = false;
       for (final error in plan.responses) {
         final kind = _kindOf(error.response);
         // A HEAD response carries no body, whatever it declares.
         final type =
-            _isHead(op)
-                ? null
-                : switch (kind) {
-                  _ResponseKind.json => _jsonReturnType(
-                    error.response.schema!,
-                    op,
-                    error.response.statusCode,
-                  ),
-                  _ResponseKind.text => const _ReturnType.single('String'),
-                  _ => null,
-                };
+            !_isHead(op) &&
+                    (kind == _ResponseKind.json || kind == _ResponseKind.text)
+                ? _returnTypeOf(op, error.response)
+                : null;
         specs.add(_exceptionClass(error, type?.dartType, name));
         String? body;
         if (type != null) {
           hasBody = true;
           if (kind == _ResponseKind.text) {
-            textBody = true;
             body = '_textBody(e.response?.data)';
           } else {
             final decoder = '_${_lowerFirst(error.className)}Body';
-            // The request asked for the success body undecoded.
-            final undecoded =
-                requested == _ResponseKind.text ||
-                requested == _ResponseKind.bytes;
-            jsonBody = jsonBody || undecoded;
-            body = '$decoder(${undecoded ? '_jsonBody(data)' : 'data'})';
+            // Dio delivers a JSON `""` and an absent body alike, as an empty
+            // text or as null: a string that cannot be null is then empty.
+            final keeps = _takesEmptyText(
+              type,
+              error.response.schema,
+              parsesEmpty: undecoded && !isSplit,
+            );
+            final data = keeps ? 'e.response?.data' : 'data';
+            readsData = readsData || !keeps;
+            var source =
+                isSplit
+                    ? '_errorJson(e.requestOptions, $data)'
+                    : undecoded
+                    ? '_jsonBody($data)'
+                    : data;
+            // Parsed here, `""` is still the empty string.
+            if (!keeps && (isSplit || undecoded)) {
+              source = '_emptyAsNull($source)';
+            }
+            if (_isPlainString(type) && !type.isNullable) {
+              source = "$source ?? ''";
+            }
+            body = '$decoder($source)';
             decoders.add(_bodyDecoder(decoder, type, error.className));
           }
         }
@@ -220,8 +228,7 @@ extension _ExceptionGeneration on ServiceGenerator {
           m.body =
               hasBody
                   ? Code(
-                    // Only JSON bodies are read from it.
-                    '${decoders.isEmpty ? '' : "// An empty JSON body arrives as text.\nfinal data = e.response?.data == '' ? null : e.response?.data;\n"}'
+                    '${!readsData ? '' : "// An empty JSON body arrives as text.\nfinal data = e.response?.data == '' ? null : e.response?.data;\n"}'
                     'try { $switched } catch (_) {\n'
                     '  // A body that does not decode must not hide the HTTP error.\n'
                     '  return null;\n}',
@@ -231,10 +238,7 @@ extension _ExceptionGeneration on ServiceGenerator {
       );
       specs.addAll(decoders);
     }
-    return (
-      specs: [...specs, ..._buildHelpers(jsonBody, textBody)],
-      needsConvert: jsonBody || textBody,
-    );
+    return specs;
   }
 
   Method _bodyDecoder(String name, _ReturnType type, String className) =>
@@ -248,28 +252,19 @@ extension _ExceptionGeneration on ServiceGenerator {
             p.type = refer('dynamic');
           }),
         );
-        final decoded = type.decodedClass;
-        final isAny = !type.isList && decoded == 'Object?';
-        // What Dio would have cast the body to, had it been the one of a
-        // successful response.
-        final cast =
-            type.isList
-                ? 'List<dynamic>'
-                : isAny ||
-                    type.isJsonValue ||
-                    type.scalar != null ||
-                    _layout.isPolymorphicUnion(decoded)
-                ? null
-                : 'Map<String, dynamic>';
+        final shape = _shapeOf(type, _ResponseKind.json);
         m.body = Block.of(
           _buildResponseStatements(
             type,
             isUndecoded: false,
-            isAny: isAny,
-            isNullDecoded: !type.isList && _layout.unionAdmitsNull(decoded),
             source: CodeExpression(
-              Code(cast == null ? 'source' : 'source as $cast?'),
+              Code(
+                shape == 'dynamic' || shape == 'Object?'
+                    ? 'source'
+                    : 'source as $shape?',
+              ),
             ),
+            wrap: (value) => value,
           ),
         );
       });
@@ -401,8 +396,11 @@ dynamic _jsonBody(dynamic data) {
       if (textBody)
         const Code('''
 /// The text of a body, received as text or bytes; empty when there is none.
+/// Malformed UTF-8 is read as Dio reads it.
 String _textBody(Object? data) =>
-    data is List<int> ? utf8.decode(data) : data as String? ?? '';
+    data is List<int>
+        ? utf8.decode(data, allowMalformed: true)
+        : data as String? ?? '';
 
 '''),
     ];

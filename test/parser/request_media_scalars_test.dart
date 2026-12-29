@@ -17,20 +17,22 @@ void main() {
 
     test('an inline scalar body is its Dart scalar', () {
       final method = methodSource(counts, 'createCountVndCountJson');
+      final request = requestSource(counts, 'createCountVndCountJson');
       expect(method, contains('int? body'));
-      expect(method, contains('jsonEncode(body)'));
-      expect(method, isNot(contains('toJson')));
+      expect(request, contains('jsonEncode(body)'));
+      expect(request, isNot(contains('toJson')));
     });
 
     test('a scalar component body is not serialized with toJson', () {
       final method = methodSource(counts, 'createTotalVndTotalJson');
+      final request = requestSource(counts, 'createTotalVndTotalJson');
       expect(method, contains('int body'));
-      expect(method, contains('jsonEncode(body)'));
-      expect(method, isNot(contains('toJson')));
+      expect(request, contains('jsonEncode(body)'));
+      expect(request, isNot(contains('toJson')));
     });
 
     test('an inline enum body is sent as a JSON string', () {
-      final method = methodSource(counts, 'createLevelVndLevelJson');
+      final method = requestSource(counts, 'createLevelVndLevelJson');
       expect(method, contains('jsonEncode(body)'));
       expect(method, isNot(contains('toJson')));
     });
@@ -39,17 +41,24 @@ void main() {
       final method = methodSource(counts, 'createIdsVndIdsJson');
       expect(method, contains('List<int>? body'));
       expect(method, isNot(contains('List<Map<String, dynamic>>')));
+      expect(
+        requestSource(counts, 'createIdsVndIdsJson'),
+        isNot(contains('List<Map<String, dynamic>>')),
+      );
     });
 
     test('an array body of scalars is sent with its JSON content type', () {
-      final method = methodSource(counts, 'createIdsVndIdsJson');
+      final method = requestSource(counts, 'createIdsVndIdsJson');
       expect(method, contains('application/vnd.ids+json'));
     });
 
     test('a nullable date-time item is sent as an ISO-8601 string', () {
       final method = methodSource(counts, 'createStampsVndStampsJson');
       expect(method, contains('List<DateTime?>? body'));
-      expect(method, contains('toIso8601String()'));
+      expect(
+        requestSource(counts, 'createStampsVndStampsJson'),
+        contains('toIso8601String()'),
+      );
     });
 
     test('a nested array body is a list of lists of its scalar', () {

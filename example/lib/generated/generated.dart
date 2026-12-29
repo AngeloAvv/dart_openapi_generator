@@ -4,6 +4,7 @@
 
 export 'api_client.dart';
 export 'api_exception.dart';
+export 'api_response.dart';
 export 'models/category.dart';
 export 'models/metadata.dart';
 export 'models/notification.dart';

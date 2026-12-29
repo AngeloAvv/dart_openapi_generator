@@ -50,7 +50,7 @@ Future<({Map<String, String> files, List<String> warnings})> generateFixture(
   ),
 );
 
-/// The source of the method [name] in [source]: from its dartdoc to its
+/// The source of the method [name] in [source], from its dartdoc to its
 /// closing brace.
 String methodSource(String source, String name) {
   final lines = source.split('\n');
@@ -65,3 +65,8 @@ String methodSource(String source, String name) {
   final end = lines.indexWhere((line) => line == '  }', signature);
   return lines.sublist(start, end + 1).join('\n');
 }
+
+/// The source of the private method sending the request of the method [name],
+/// which the latter and its `WithResponse` twin share: what is sent is there.
+String requestSource(String source, String name) =>
+    methodSource(source, '_${name}Request');

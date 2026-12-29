@@ -701,6 +701,7 @@ class `{Tag}Api`. Every method:
 - Accepts Dio override parameters: `cancelToken`, `headers`, `extra`, `validateStatus`, and where applicable `onSendProgress` / `onReceiveProgress`
 - Returns `Future<void>` when the success response (the 2xx one, or `default` when no 2xx is declared; never `default` on `HEAD`) has no schema, `Future<List<T>>` for array responses, `Future<T>` for object responses, `Future<String>` for a `text/*` or XML response and `Future<Uint8List>` for any other non-JSON one
 - Types a JSON response like a model property: `Future<int>`, `Future<List<List<String>>>`, `Future<Map<String, int>>`. An inline enum, union or object with declared properties that is the item of an array response gets an `<Operation>ResponseItem` model (an object with only `additionalProperties` is a map). Statuses other than `200`/`201` add their suffix before `Item` (`ListItemsStatus202responseItem`), and each nested array adds another `Item`
+- Has a `<name>WithResponse` twin with the same parameters, returning `ApiResponse<T>` (see [Responses](#responses))
 - Throws an `ApiException`, and lists in its dartdoc what it throws (see [Errors](#errors))
 - URL-encodes path parameters with `Uri.encodeComponent`
 
@@ -730,39 +731,55 @@ class UsersApi {
     dio_.ValidateStatus? validateStatus,
     dio_.ProgressCallback? onReceiveProgress,
   }) async {
-    final queryParameters = <String, dynamic>{};
-    if (page != null) {
-      queryParameters['page'] = page;
-    }
-    final dio_.Response<List<dynamic>> response;
-    try {
-      response = await _dio.get<List<dynamic>>(
-        '/users',
-        queryParameters: queryParameters,
-        options: dio_.Options(
-          headers: headers,
-          extra: {
-            'security': const <Map<String, List<String>>>[
-              {'bearerAuth': <String>[]}
-            ],
-            ...?extra
-          },
-          validateStatus: validateStatus,
-        ),
-        cancelToken: cancelToken,
-        onReceiveProgress: onReceiveProgress,
-      );
-    } on dio_.DioException catch (e) {
-      Error.throwWithStackTrace(_apiException(e), e.stackTrace);
-    }
+    final response = await _listUsersRequest(
+      page: page,
+      cancelToken: cancelToken,
+      headers: headers,
+      extra: extra,
+      validateStatus: validateStatus,
+      onReceiveProgress: onReceiveProgress,
+    );
     final data = response.data;
     if (data == null) {
       throw StateError('Expected JSON list response body but received null.');
     }
     return data.map((e) => User.fromJson((e as Map<String, dynamic>))).toList();
   }
+
+  // listUsersWithResponse; the private _listUsersRequest both send the
+  // request with, which maps a failure to an ApiException; and the other
+  // operations.
 }
 ```
+
+## Responses
+
+`api_response.dart` declares `ApiResponse<T>` (`data`, `statusCode`, `headers` with lower-case
+names) and `ApiResponseWithHeaders<T, H>`, which adds `typedHeaders`. The `WithResponse` twin of
+an operation returns the former, or the latter when a `2xx` response declares `headers`, with
+`H` being `<Operation>ResponseHeaders`:
+
+```dart
+final response = await client.users.listUsersWithResponse();
+final total = response.typedHeaders.xTotalCount; // int?
+```
+
+- The body is decoded after the actual status: the exact `2xx` code, then `2XX`, then the
+  primary response
+- An empty body of a value (a number, a boolean, an enum, a date, ...) is `null` when the type is
+  nullable and a `StateError` otherwise, in both methods. A JSON body that cannot be
+  parsed is an `ApiTransportException` of kind `unknown`
+- `T` is the type of the primary body when every `2xx` response has it, `X?` when some have no
+  body, `Object?` when the types differ
+- The headers class holds the headers of every `2xx` response (of `default` when there is none).
+  A getter is non-nullable only when all of them require the header, and then throws a
+  `StateError` if the server leaves it out. Headers are read when asked for
+- Strings, numbers, booleans, enums, `date-time`, `date`, `uri`, `uuid`, `decimal` and arrays of
+  them are typed; objects, unions, headers described by `content` and headers whose type or format
+  differs between responses stay `String`. `Content-Type` is ignored
+
+A `HEAD` response has no body, so for a `HEAD` operation the twin is `ApiResponse<void>` (or
+`ApiResponseWithHeaders<void, H>`), even when the spec declares one.
 
 ## Errors
 
@@ -781,6 +798,7 @@ rejected `2xx` are a plain `ApiResponseException`, and so is a declared error wh
 delivers but the generated decoder cannot read. When Dio itself cannot decode or cast the
 response (malformed JSON, for example), it is an `ApiTransportException` of kind `unknown`.
 Without a `2xx` response, `default` is the success one and has no exception.
+The `body` of a `string` error is `''` both for a JSON `""` and for an empty body.
 
 **Parameter handling:**
 

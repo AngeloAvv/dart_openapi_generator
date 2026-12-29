@@ -1,0 +1,193 @@
+openapi: 3.1.0
+info:
+  title: Responses
+  version: 1.0.0
+paths:
+  /items/{id}:
+    get:
+      operationId: getItem
+      tags: [items, other]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: The item.
+          headers:
+            X-Rate-Limit:
+              required: true
+              description: Requests left.
+              schema: { type: integer }
+            Link: { schema: { type: string } }
+            X-Tags: { schema: { type: array, items: { type: string } } }
+            X-Counts: { schema: { type: array, items: { type: integer } } }
+            ETag: { $ref: '#/components/headers/Etag' }
+            X-Expires: { schema: { type: string, format: date-time } }
+            X-State: { schema: { $ref: '#/components/schemas/State' } }
+            X-Request-Id: { schema: { type: string, format: uuid } }
+            X-Ratio: { schema: { type: number } }
+            X-Cached: { deprecated: true, schema: { type: boolean } }
+            X-Meta: { schema: { type: object, properties: { a: { type: string } } } }
+            X-Extra: { content: { application/json: { schema: { type: integer } } } }
+            Content-Type: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Item' }
+        '204':
+          description: Nothing changed.
+    delete:
+      operationId: deleteItem
+      tags: [items]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        '204':
+          description: Deleted.
+  /items:
+    get:
+      operationId: listItems
+      tags: [items]
+      responses:
+        '200':
+          description: The items.
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/Item' } }
+        '204':
+          description: None.
+    post:
+      operationId: createItem
+      tags: [items]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Item' }
+          application/x-www-form-urlencoded:
+            schema: { $ref: '#/components/schemas/Item' }
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Item' }
+        '400':
+          $ref: '#/components/responses/Invalid'
+  /existing:
+    get:
+      operationId: getItemWithResponse
+      tags: [items]
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiResponse' }
+  /shapes:
+    get:
+      operationId: getShape
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: { type: object, properties: { side: { type: integer } } }
+        '201':
+          description: ok
+          content:
+            application/json:
+              schema: { type: object, properties: { radius: { type: integer } } }
+  /ranged:
+    get:
+      operationId: getRanged
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Item' }
+        2XX:
+          description: other
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Problem' }
+  /mixed:
+    get:
+      operationId: getMixed
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Item' }
+        '201':
+          description: raw
+          content:
+            application/octet-stream: {}
+        '202':
+          description: text
+          content:
+            text/plain: {}
+  /textmix:
+    get:
+      operationId: getTextMix
+      responses:
+        '200':
+          description: ok
+          content:
+            text/plain: {}
+        '201':
+          description: json
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Item' }
+  /file:
+    get:
+      operationId: getFile
+      responses:
+        '200':
+          description: ok
+          content:
+            application/octet-stream: {}
+  /only-default:
+    get:
+      operationId: getDefault
+      responses:
+        default:
+          description: whatever
+          headers:
+            X-Total: { required: true, schema: { type: integer } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Item' }
+components:
+  headers:
+    Etag:
+      required: true
+      description: Version of the item.
+      schema: { type: string }
+  responses:
+    Invalid:
+      description: Invalid item.
+      headers:
+        X-Field: { schema: { type: string } }
+      content:
+        application/json:
+          schema: { type: object, properties: { field: { type: string } }, required: [field] }
+  schemas:
+    Item:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string }
+    Problem:
+      type: object
+      required: [code]
+      properties:
+        code: { type: string }
+    State:
+      type: string
+      enum: [open, closed]
+    ApiResponse:
+      type: object
+      properties:
+        message: { type: string }
