@@ -1,0 +1,20 @@
+openapi: 3.1.0
+info: { title: t, version: 1.0.0 }
+servers:
+  - url: 'https://api.test/{defaultException}'
+    variables:
+      defaultException: { default: a, enum: [a, b] }
+paths:
+  /enum:
+    get:
+      # Its `default` exception wants the name of the server variable enum.
+      operationId: apiClientServer0
+      responses:
+        '200': { description: d }
+        default: { description: d }
+  /lines:
+    get:
+      operationId: "read\nbroken lines"
+      responses:
+        '200': { description: d }
+        '404': { description: d }

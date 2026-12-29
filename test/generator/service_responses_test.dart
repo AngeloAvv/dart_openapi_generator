@@ -17,7 +17,7 @@ void main() {
   });
 
   test('the runtime files are exported and keep Dio out', () {
-    for (final name in ['api_response.dart']) {
+    for (final name in ['api_response.dart', 'api_exception.dart']) {
       expect(files['generated.dart'], contains("export '$name';"));
       expect(files[name], isNot(contains('package:dio')));
       expect(files[name], isNot(contains('Dio')));
@@ -41,6 +41,15 @@ void main() {
 
   test('default is no error when it is the successful response', () {
     expect(api, contains('class GetDefaultResponseHeaders'));
+  });
+
+  test('both methods list what they throw', () {
+    for (final method in ['createItem', 'createItemWithResponse']) {
+      expect(
+        methodSource(items, method),
+        contains('Throws [CreateItem400Exception] on 400:'),
+      );
+    }
   });
 
   test('the request asks for what reads every 2xx response', () {

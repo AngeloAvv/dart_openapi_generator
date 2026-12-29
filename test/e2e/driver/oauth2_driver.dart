@@ -58,8 +58,8 @@ Future<void> main(List<String> args, SendPort port) async {
   Object? failure;
   try {
     await client.auth.getBroken();
-  } on DioException catch (error) {
-    failure = error.error is StateError;
+  } on ApiTransportException catch (error) {
+    failure = (error.cause as DioException).error is StateError;
   }
 
   port.send({

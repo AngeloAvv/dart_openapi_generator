@@ -21,6 +21,7 @@ import 'form_body.dart';
 import 'parameter_serialization.dart';
 import 'strong_scalars.dart';
 
+part 'service_exceptions.dart';
 part 'service_responses.dart';
 
 /// Converts [SpecDocument.operations] (grouped by tag) into a map of
@@ -72,7 +73,8 @@ final class ServiceGenerator {
     isNullable: _layout.isNullable,
   );
 
-  /// The names of the server variable enums, which no headers class takes.
+  /// The names of the server variable enums, which no exception or headers
+  /// class takes.
   final Set<String> serverEnumNames;
 
   ServiceGenerator(
@@ -117,10 +119,21 @@ final class ServiceGenerator {
     _warnDuplicateOperationIds(document);
 
     final services = ServiceNames.forDocument(document, _clientClassName);
-    // Named across all services, which the barrel exports together.
-    final responses = _planResponses([
-      for (final tag in sortedTags) ...tagGroups[tag]!,
-    ], services);
+    // Named across all services, which the barrel exports together, after the
+    // models and services, so that none of those is renamed. The exceptions
+    // go first: a headers class is what yields to one.
+    final allOps = [for (final tag in sortedTags) ...tagGroups[tag]!];
+    final taken = {
+      ...kReservedClassNames,
+      ..._registry.dartClassNames,
+      ...services.classNames,
+      ...serverEnumNames,
+      _clientClassName,
+      'UuidValue',
+      'Decimal',
+    };
+    final errors = _planErrors(allOps, taken);
+    final responses = _planResponses(allOps, taken);
     final result = <String, String>{};
     for (final tag in sortedTags) {
       final ops = tagGroups[tag]!;
@@ -128,6 +141,7 @@ final class ServiceGenerator {
       result[service.fileName] = _emitServiceFile(
         service.className,
         ops,
+        errors,
         responses,
         non200Primary,
         untypedPrimary,
@@ -156,6 +170,7 @@ final class ServiceGenerator {
   String _emitServiceFile(
     String className,
     List<OperationItem> ops,
+    Map<String, _Errors> errors,
     Map<String, _Responses> responses,
     List<String> non200Primary,
     List<String> untypedPrimary,
@@ -163,8 +178,9 @@ final class ServiceGenerator {
     final methodOps = [for (final op in ops) ..._methodVariants(op)];
     final bodyPlans = {for (final op in methodOps) op: _planBody(op)};
     final imports = [
+      '../api_exception.dart',
       '../api_response.dart',
-      ..._collectModelImports(methodOps, bodyPlans, responses),
+      ..._collectModelImports(methodOps, bodyPlans, errors, responses),
     ]..sort();
     final dartImports = {
       if (bodyPlans.values.any((p) => p.needsJsonEncode) ||
@@ -230,6 +246,7 @@ final class ServiceGenerator {
                 methodNames[op]!,
                 twinNames[op]!,
                 bodyPlans[op]!,
+                errors[op.baseName]!,
                 responses[op.baseName]!,
                 non200Primary,
                 untypedPrimary,
@@ -239,13 +256,22 @@ final class ServiceGenerator {
         }),
       );
       lib.body.addAll(_buildResponseDeclarations(sortedOps, responses));
+      lib.body.addAll(_buildExceptionDeclarations(sortedOps, errors));
     });
     final plain = emitLibrary(library);
     // The helpers are read from the code that calls them.
-    final helpers = _buildHelpers(plain);
-    final complete = library.rebuild((lib) => lib.body.addAll(helpers.specs));
+    bool calls(String name) =>
+        RegExp('(?<![\\w\$])$name(<[^()]*>)?\\(').hasMatch(plain);
+    final jsonBody = calls('_jsonBody') || calls('_errorJson');
+    final textBody = calls('_textBody');
+    final complete = library.rebuild(
+      (lib) =>
+          lib.body
+            ..addAll(_buildHelpers(jsonBody, textBody))
+            ..addAll(_buildResponseHelpers(calls)),
+    );
     // `dart:convert` goes first: the imports after it are replaced below.
-    if (helpers.needsConvert) dartImports.add('dart:convert');
+    if (jsonBody || textBody) dartImports.add('dart:convert');
     final withImports = complete.rebuild((lib) {
       final dartCount = lib.directives.build().where(
         (d) => d.url.startsWith('dart:'),
@@ -288,15 +314,18 @@ final class ServiceGenerator {
   Set<String> _collectModelImports(
     List<OperationItem> ops,
     Map<OperationItem, _BodyPlan> bodyPlans,
+    Map<String, _Errors> errors,
     Map<String, _Responses> responses,
   ) {
     final importSet = <String>{};
 
     for (final op in ops) {
-      // Response body and header type imports
+      // Response body, error body and header type imports
       final plan = responses[op.baseName]!;
       for (final response in [
         if (_selectPrimary2xx(op) != null) ..._successResponses(op),
+        if (!_isHead(op))
+          for (final error in errors[op.baseName]!.responses) error.response,
       ]) {
         // A null-only schema has no generated model: there is nothing to
         // decode.
@@ -431,6 +460,7 @@ final class ServiceGenerator {
     String methodName,
     String twinName,
     _BodyPlan body,
+    _Errors errors,
     _Responses responses,
     List<String> non200Primary,
     List<String> untypedPrimary,
@@ -651,7 +681,7 @@ final class ServiceGenerator {
         }
       }
       docs.add('///');
-      docs.add('/// Throws [${dioRef('DioException')}] on non-2xx response.');
+      docs.addAll(_throwsDocs(errors));
     }
 
     Method public(String name, String returns, List<Code> statements) =>
@@ -749,6 +779,7 @@ final class ServiceGenerator {
           cookieParams: cookieParams,
           names: names,
           success: success,
+          errors: errors,
           responseType: switch ((responseTypeParam, plainResponseType)) {
             (final param?, _) => refer(param),
             (_, final type?) => responseTypeValue(type),
@@ -788,12 +819,12 @@ final class ServiceGenerator {
     required List<ParameterObject> cookieParams,
     required _ParameterNames names,
     required _SuccessPlan success,
+    required _Errors errors,
     required Expression? responseType,
     required _BodyPlan body,
   }) {
     final method = op.method.toLowerCase();
     return Block.of([
-      ..._buildWarningComments(op),
       ..._buildCookieStatements(cookieParams, names),
       ..._buildHeaderStatements(
         headerParams,
@@ -818,25 +849,10 @@ final class ServiceGenerator {
         isDeleteLike: _deleteLikeMethods.contains(method),
         success: success,
         responseType: responseType,
+        errorBuilder: errors.responses.isEmpty ? null : errors.builderName,
         body: body,
       ),
     ]);
-  }
-
-  List<Code> _buildWarningComments(OperationItem op) {
-    final hasNon2xx = op.responses.keys.any(
-      (k) => !k.startsWith('2') && k != 'default',
-    );
-    if (!hasNon2xx) return const [];
-    return [
-      Code(
-        '// NOTE: only 2xx responses are handled. Add error handling for: '
-        '${op.responses.keys.where((k) => !k.startsWith('2') && k != 'default').join(', ')}',
-      ),
-      Code(
-        '// Access error body via: (e as ${dioRef('DioException')}).response?.data',
-      ),
-    ];
   }
 
   /// The statements collecting, in `specCookies`, the `cookie` parameters as
@@ -1862,6 +1878,7 @@ final class ServiceGenerator {
     required bool isGetLike,
     required bool isDeleteLike,
     required _SuccessPlan success,
+    required String? errorBuilder,
     required Expression? responseType,
     required _BodyPlan body,
   }) {
@@ -1948,7 +1965,18 @@ final class ServiceGenerator {
             )
             .awaited;
 
-    return [...reservedStatements, dioCall.returned.statement];
+    final mapped =
+        errorBuilder == null
+            ? '_apiException(e)'
+            : '_apiException(e, $errorBuilder)';
+    return [
+      ...reservedStatements,
+      const Code('try {'),
+      dioCall.returned.statement,
+      Code('} on ${dioRef('DioException')} catch (e) {'),
+      Code('Error.throwWithStackTrace($mapped, e.stackTrace);'),
+      const Code('}'),
+    ];
   }
 
   /// The statements decoding the local `data`, already read from [source],

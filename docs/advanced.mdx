@@ -160,9 +160,10 @@ ExampleApiClient(
 );
 ```
 
-If the provider throws, the request is not sent and fails with a `DioException` whose `error` is
-what the provider threw. Operations with `security: []`, or that do not name the scheme, never
-call the provider. Pass `scheme:` to serve a second OAuth2 or OpenID Connect scheme with its own
+If the provider throws, the request is not sent: the method throws an `ApiTransportException`
+of kind `unknown`, whose `cause` is a `DioException` carrying what the provider threw as
+`error`. Operations with `security: []`, or that do not name the scheme, never call the
+provider. Pass `scheme:` to serve a second OAuth2 or OpenID Connect scheme with its own
 provider.
 
 ### Mutual TLS
@@ -235,30 +236,31 @@ Use a dedicated subdirectory such as `lib/generated/`.
 
 ---
 
-## Error Handling via DioException
+## Error Handling
 
-Every generated service method throws `DioException` on non-2xx HTTP responses. Catch it to
-handle API errors:
+Generated methods throw the sealed `ApiException`, never a Dio type:
 
 ```dart
 try {
-  final user = await client.users.getUser('user-id');
-  print(user.name);
-} on DioException catch (e) {
-  final statusCode = e.response?.statusCode;
-  final body = e.response?.data;
-  print('API error $statusCode: $body');
+  final category = await client.categories.getCategory('id');
+  print(category);
+} on GetCategory404Exception catch (e) {
+  print(e.body.message); // the typed body of the declared 404
+} on ApiResponseException catch (e) {
+  print('API error ${e.statusCode}: ${e.rawBody}');
+} on ApiTransportException catch (e) {
+  print('No usable response: ${e.kind.name}'); // also one Dio cannot decode
 }
 ```
 
-- `DioException` is also thrown for network errors (timeout, no connectivity). Check `e.type`
-  to distinguish network errors from HTTP errors.
-- When a spec operation has non-2xx response codes, the generator emits a comment in the
-  method body:
-  ```dart
-  // NOTE: only 2xx responses are handled. Add error handling for: 404, 422
-  // Access error body via: (e as dio_.DioException).response?.data
-  ```
+- The `DioException` is kept as `cause`; the public API of a client does not need it
+- `toString()` leaves out the query, the fragment and the user info of the URL, which may hold
+  credentials, and the message of the `cause`, which may quote the URL. `uri`, `rawBody` and
+  `cause` keep everything
+- A `validateStatus` argument that accepts an error status makes the method decode the response
+  as a successful one instead of throwing
+
+See [Errors](generated-code#errors) for the exceptions of each operation.
 
 ---
 

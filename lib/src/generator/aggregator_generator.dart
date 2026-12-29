@@ -612,8 +612,10 @@ if (interceptors != null) {
       '///\n'
       '/// [tokenProvider] is called for every such request, so it can refresh an\n'
       '/// expired token. It receives the scopes the operation requires. If it\n'
-      '/// throws, the request is not sent and fails with a [${dioRef('DioException', dio)}] that\n'
-      '/// carries the error. Obtaining the token (login flows) is up to you.',
+      '/// throws, the request is not sent: the generated methods throw an\n'
+      '/// `ApiTransportException` of kind `unknown`, whose `cause` is a\n'
+      '/// [${dioRef('DioException', dio)}] carrying the error. Obtaining the token (login\n'
+      '/// flows) is up to you.',
     );
     m.static = true;
     m.lambda = true;

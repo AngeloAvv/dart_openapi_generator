@@ -70,10 +70,11 @@ void main() {
     });
   });
 
-  test('a rejected status is the DioException of Dio', () {
+  test('both methods throw the exceptions of the operation', () {
     expectAll({
-      'rejected': 'DioException badResponse 404',
-      'rejectedTwin': 'DioException badResponse 500',
+      'rejected': 'ApiResponseException 404',
+      'rejectedTwin': 'ApiResponseException 500',
+      'rejectedTyped': 'CreateItem400Exception name',
     });
   });
 }

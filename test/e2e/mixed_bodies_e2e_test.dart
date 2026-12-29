@@ -17,7 +17,7 @@ void main() {
 
   const empty = ['204', '204json', '204text', '200empty'];
   const missing = 'throws StateError';
-  const mismatch = 'throws DioException _TypeError';
+  const mismatch = 'throws ApiTransportException _TypeError';
 
   /// What [operation] does with every body, under a Dio of [base] type.
   void check(
@@ -83,20 +83,47 @@ void main() {
     expect(result['json bytesJsonOp 200list'], mismatch);
   });
 
-  test('a twin reads an empty body as null', () {
+  test('a twin and a typed error body read an empty body as null', () {
     expect(result['twin model 200'], missing);
     expect(result['twin model 204'], 'ok null');
     expect(result['twin nullable 200'], 'ok null');
     expect(result['twin scalar 200'], missing);
     expect(result['twin any 200'], 'ok null');
+    expect(result['error model'], 'ApiResponseException []');
+    expect(result['error nullable'], 'null');
   });
 
   test('the plain method asks for its own body only', () {
-    expect(result['textJson 404'], 'Map');
-    expect(result['bytesJson 404'], 'Map');
+    expect(result['textJson 404'], 'Map a');
+    expect(result['bytesJson 404'], 'Map a');
+    expect(result['textJson twin 404'], 'String a');
+    expect(result['bytesJson twin 404'], 'Uint8List a');
     expect(result['textJson 200'], '_TypeError');
     expect(result['bytesJson 200'], '_TypeError');
     expect(result['textBytes 404'], 'String');
-    expect(result['textBytes 200'], 'ok hello');
+    expect(result['textBytes 200'], startsWith('ok hello'));
+  });
+
+  test('an empty string error body keeps the typed exception', () {
+    for (final op in ['string', 'bytes', 'split']) {
+      for (final method in [op, '$op twin']) {
+        for (final status in [404, 410]) {
+          for (final body in ['quotes', 'empty', 'emptyJson', 'null']) {
+            expect(
+              result['$method $status $body'],
+              // Dio may deliver any of these as null, which only a nullable
+              // string (410) can hold.
+              status == 404
+                  ? '[]'
+                  : body == 'null'
+                  ? '[null]'
+                  : anyOf('[]', '[null]'),
+              reason: '$method $status $body',
+            );
+          }
+          expect(result['$method $status word'], '[no]');
+        }
+      }
+    }
   });
 }

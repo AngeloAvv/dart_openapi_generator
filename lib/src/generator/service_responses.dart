@@ -91,8 +91,6 @@ final class _SuccessPlan {
   );
 }
 
-final _successCode = RegExp(r'^2(\d\d|XX)$', caseSensitive: false);
-
 extension _ResponseGeneration on ServiceGenerator {
   // ---------------------------------------------------------------------------
   // Planning
@@ -109,35 +107,21 @@ extension _ResponseGeneration on ServiceGenerator {
         : [if (op.responses['default'] case final fallback?) fallback];
   }
 
-  /// The declarations of each operation, by base name. Their class names are
-  /// taken after the ones of the models and services, so that none of those
-  /// is renamed.
+  /// The declarations of each operation, by base name, none of whose class
+  /// names is in [taken].
   Map<String, _Responses> _planResponses(
     List<OperationItem> ops,
-    ServiceNames services,
-  ) {
-    final taken = {
-      ...kReservedClassNames,
-      ..._registry.dartClassNames,
-      ...services.classNames,
-      ...serverEnumNames,
-      _clientClassName,
-      'UuidValue',
-      'Decimal',
-    };
-    return {for (final op in ops) op.baseName: _planOperation(op, taken)};
-  }
+    Set<String> taken,
+  ) => {for (final op in ops) op.baseName: _planResponse(op, taken)};
 
-  _Responses _planOperation(OperationItem op, Set<String> taken) {
+  _Responses _planResponse(OperationItem op, Set<String> taken) {
     // A base made unique ends in `_2_`, which a class name leaves out.
     var base = op.baseName.replaceAll('_', '');
     if (base.startsWith(RegExp(r'[0-9]'))) base = 'N$base';
 
-    final success = _successResponses(op);
-    final headers = _planHeaders(success);
+    final headers = _planHeaders(_successResponses(op));
     final headersClass =
         headers.isEmpty ? null : uniqueName('${base}ResponseHeaders', taken);
-
     return _Responses(headersClass: headersClass, headers: headers);
   }
 
@@ -370,8 +354,6 @@ extension _ResponseGeneration on ServiceGenerator {
     _ => null,
   };
 
-  bool _isHead(OperationItem op) => op.method.toLowerCase() == 'head';
-
   /// The Dart type a body of [type] has before it is decoded.
   String _shapeOf(_ReturnType type, _ResponseKind kind) {
     if (type.isVoid) return 'void';
@@ -449,6 +431,11 @@ extension _ResponseGeneration on ServiceGenerator {
       source = CodeExpression(
         Code('_readBody(response, () => ${_emit(source)})'),
       );
+    }
+    // Text read from bytes is never null.
+    if (kind == _ResponseKind.text &&
+        success.requested == _ResponseKind.bytes) {
+      return [(wrap ?? (value) => value)(source).returned.statement];
     }
     return _buildResponseStatements(
       returnType,
@@ -619,30 +606,14 @@ extension _ResponseGeneration on ServiceGenerator {
     }
   });
 
-  /// The private functions [source] calls, and whether they need
-  /// `dart:convert`.
-  ({List<Spec> specs, bool needsConvert}) _buildHelpers(String source) {
-    bool calls(String name) =>
-        RegExp('(?<![\\w\$])$name(<[^()]*>)?\\(').hasMatch(source);
-    final withHeaders = calls('_withHeaders');
-    final jsonBody = calls('_jsonBody');
-    final textBody = calls('_textBody');
+  /// The private functions only the responses need, of those [calls] says
+  /// the service uses.
+  List<Spec> _buildResponseHelpers(bool Function(String) calls) {
     final requiredHeader = calls('_requiredHeader');
     final dio = dioRef;
-    return (
-      needsConvert: jsonBody || textBody,
-      specs: [
+    return [
+      if (calls('_apiResponse'))
         Code('''
-/// [headers] with lower-case names, unmodifiable.
-Map<String, List<String>> _headersOf(${dio('Headers')} headers) =>
-    Map.unmodifiable({
-      for (final MapEntry(:key, :value) in headers.map.entries)
-        key.toLowerCase(): List<String>.unmodifiable(value),
-    });
-
-'''),
-        if (calls('_apiResponse'))
-          Code('''
 ApiResponse<T> _apiResponse<T>(${dio('Response')}<Object?> response, T data) =>
     ApiResponse<T>(
       data: data,
@@ -651,8 +622,8 @@ ApiResponse<T> _apiResponse<T>(${dio('Response')}<Object?> response, T data) =>
     );
 
 '''),
-        if (withHeaders)
-          Code('''
+      if (calls('_withHeaders'))
+        Code('''
 ApiResponseWithHeaders<T, H> _withHeaders<T, H>(
   ${dio('Response')}<Object?> response,
   T data,
@@ -668,25 +639,22 @@ ApiResponseWithHeaders<T, H> _withHeaders<T, H>(
 }
 
 '''),
-        if (jsonBody)
-          const Code('''
-/// The JSON value of a body received as text or bytes; null when empty.
-dynamic _jsonBody(dynamic data) {
-  final text = data is List<int> ? utf8.decode(data) : data;
-  if (text is! String) return text;
-  return text.isEmpty ? null : jsonDecode(text);
-}
+      if (calls('_errorJson'))
+        Code('''
+/// The JSON value of an error body, however [request] asked for it.
+dynamic _errorJson(${dio('RequestOptions')} request, dynamic data) =>
+    request.responseType == ${dio('ResponseType')}.json ? data : _jsonBody(data);
 
 '''),
-        if (calls('_emptyAsNull'))
-          const Code('''
+      if (calls('_emptyAsNull'))
+        const Code('''
 /// [data], with an empty body as null, which is what Dio makes of one when
 /// the call names the type of the body.
 dynamic _emptyAsNull(dynamic data) => data == '' ? null : data;
 
 '''),
-        if (calls('_readBody'))
-          Code('''
+      if (calls('_readBody'))
+        Code('''
 /// What [read] returns, failing as the cast of Dio does when the body of
 /// [response] has another shape.
 T _readBody<T>(${dio('Response')}<Object?> response, T Function() read) {
@@ -694,10 +662,12 @@ T _readBody<T>(${dio('Response')}<Object?> response, T Function() read) {
     return read();
   } catch (error, stackTrace) {
     Error.throwWithStackTrace(
-      ${dio('DioException')}(
-        requestOptions: response.requestOptions,
-        error: error,
-        stackTrace: stackTrace,
+      _apiException(
+        ${dio('DioException')}(
+          requestOptions: response.requestOptions,
+          error: error,
+          stackTrace: stackTrace,
+        ),
       ),
       stackTrace,
     );
@@ -705,15 +675,8 @@ T _readBody<T>(${dio('Response')}<Object?> response, T Function() read) {
 }
 
 '''),
-        if (textBody)
-          const Code('''
-/// The text of a body, received as text or bytes.
-String? _textBody(Object? data) =>
-    data is List<int> ? utf8.decode(data) : data as String?;
-
-'''),
-        if (calls('_header') || requiredHeader)
-          const Code('''
+      if (calls('_header') || requiredHeader)
+        const Code('''
 /// The field lines of the header [name] as one value.
 String? _header(Map<String, List<String>> headers, String name) {
   final values = headers[name];
@@ -721,8 +684,8 @@ String? _header(Map<String, List<String>> headers, String name) {
 }
 
 '''),
-        if (requiredHeader)
-          const Code('''
+      if (requiredHeader)
+        const Code('''
 String _requiredHeader(
   Map<String, List<String>> headers,
   String name,
@@ -732,7 +695,6 @@ String _requiredHeader(
     (throw StateError('Missing response header "\$declared".'));
 
 '''),
-      ],
-    );
+    ];
   }
 }

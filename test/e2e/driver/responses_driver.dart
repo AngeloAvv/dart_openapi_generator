@@ -59,8 +59,8 @@ Future<void> main(List<String> args, SendPort port) async {
   };
 
   String describe(Object error) => switch (error) {
-    final DioException e =>
-      'DioException ${e.type.name} ${e.response?.statusCode}',
+    final CreateItem400Exception e => 'CreateItem400Exception ${e.body.field}',
+    final ApiResponseException e => 'ApiResponseException ${e.statusCode}',
     _ => '${error.runtimeType}',
   };
 
@@ -165,6 +165,12 @@ Future<void> main(List<String> args, SendPort port) async {
     final response = await items.deleteItemWithResponse('1');
     return response.statusCode;
   }, status: 204);
+  await run(
+    'rejectedTyped',
+    () => items.createItemWithResponse(const Item(name: 'a')),
+    status: 400,
+    body: '{"field":"name"}',
+  );
   await run(
     'created',
     () => twin(items.createItemFormWithResponse(const Item(name: 'a'))),

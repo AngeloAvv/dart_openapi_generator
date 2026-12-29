@@ -113,6 +113,7 @@ lib/generated/
   generated.dart          # barrel — exports everything below, named after output_dir's last segment
   api_client.dart         # aggregator class with one field per tag + auth factories
   api_response.dart       # ApiResponse<T>, returned by the WithResponse methods
+  api_exception.dart      # ApiException and its subclasses
   models/
     user.dart             # one file per OpenAPI component schema
     user_role.dart
@@ -233,7 +234,7 @@ class UsersApi {
 
 Cookie parameters are typed named arguments like header parameters, sent together in one `Cookie` header in the `form` style, with values percent-encoded. A `Cookie` entry in the `headers` argument replaces it. Browsers do not let scripts set the `Cookie` header, so they are not sent on Flutter web. A cookie `apiKey` security scheme generates no auth helper.
 
-### Responses
+### Responses and errors
 
 Each method has a `WithResponse` twin with the same parameters, which also returns the status code and the headers:
 
@@ -246,6 +247,22 @@ response.typedHeaders.xTotalCount; // int?, a declared header
 ```
 
 The twin decodes by the actual status: when the declared `2xx` responses have different types it returns `Object?`, and `X?` when one of them has no body. Only an operation that declares headers has `typedHeaders`.
+
+Methods throw the sealed `ApiException`, never a Dio type:
+
+```dart
+try {
+  await client.categories.getCategory('id');
+} on GetCategory404Exception catch (e) {
+  print(e.body.message);      // the typed error body
+} on ApiResponseException catch (e) {
+  print('${e.statusCode}: ${e.rawBody}');
+} on ApiTransportException catch (e) {
+  print(e.kind);              // no usable response: timeout, connection, ...
+}
+```
+
+When Dio delivers a rejected response but the generated decoder of the typed body fails, a plain `ApiResponseException` is thrown. When Dio itself cannot decode or cast the response (malformed JSON, for example), it is an `ApiTransportException` of kind `unknown`. The `DioException` is kept as `cause`.
 
 ### Request and response media types
 
@@ -361,6 +378,7 @@ final client = MyApiClient(
 | Request body (other media types) | `Object body` sent as-is with a `contentType` parameter; build warning emitted |
 | Response types | Primary 2xx response body (200 preferred): JSON decoded, `text/*`/XML → `String`, other → `Uint8List` |
 | Status code and headers | `<name>WithResponse()` returns `ApiResponse<T>`, decoded by the actual status; declared response headers (also `components/headers`) are typed, `Content-Type` excepted |
+| Error responses | Sealed `ApiException`: an exception with a typed `body` for each declared `4xx`, `5xx`, range and `default` response; `ApiTransportException` when no response arrives or Dio cannot read it |
 | Tags | One service class per tag; untagged ops → `DefaultApi` |
 | OpenAPI 3.2 `query` and `additionalOperations` | Supported — full methods with parameters, request body and typed response; a mixed-case method is sent in upper case (Dio and `dart:io` upper-case it) |
 

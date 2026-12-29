@@ -107,29 +107,94 @@ Future<void> main(List<String> args, SendPort port) async {
       }
     }
   }
+  adapter.status = 404;
+  try {
+    await api.modelOp();
+  } on ApiResponseException catch (e) {
+    out['error model'] = '${e.runtimeType} [${e.rawBody}]';
+  }
+  try {
+    await api.nullableOp();
+  } on NullableOp404Exception catch (e) {
+    out['error nullable'] = '${e.body}';
+  } on ApiResponseException catch (e) {
+    out['error nullable'] = '${e.runtimeType}';
+  }
+
   // What a rejected status carries, and how a body that is no JSON fails, do
   // not depend on the media types of the other 2xx responses.
-  for (final (key, op) in <(String, Future<Object?> Function())>[
-    ('textJson', api.textJsonOp),
-    ('bytesJson', api.bytesJsonOp),
-    ('textBytes', api.textBytesOp),
-  ]) {
-    for (final (status, body, type) in [
-      (404, '{"name":"a"}', 'application/json'),
-      (200, 'hello', 'text/plain'),
+  for (final (key, op, twinOp)
+      in <(String, Future<Object?> Function(), Future<Object?> Function())>[
+        ('textJson', api.textJsonOp, api.textJsonOpWithResponse),
+        ('bytesJson', api.bytesJsonOp, api.bytesJsonOpWithResponse),
+        ('textBytes', api.textBytesOp, api.textBytesOpWithResponse),
+      ]) {
+    for (final (label, call, status, body, type) in [
+      ('404', op, 404, '{"name":"a"}', 'application/json'),
+      ('twin 404', twinOp, 404, '{"name":"a"}', 'application/json'),
+      ('200', op, 200, 'hello', 'text/plain'),
     ]) {
       adapter
         ..status = status
         ..body = body
         ..contentType = type;
       try {
-        out['$key $status'] = 'ok ${await op()}';
-      } on DioException catch (e) {
-        final data = e.response?.data;
-        out['$key $status'] =
-            data is Map
+        out['$key $label'] = 'ok ${await call()}';
+      } on ApiException catch (e) {
+        final data = (e.cause as DioException).response?.data;
+        final typed = switch (e) {
+          TextJsonOp404Exception(:final body) => ' ${body.name}',
+          BytesJsonOp404Exception(:final body) => ' ${body.name}',
+          _ => '',
+        };
+        out['$key $label'] =
+            (data is Map
                 ? 'Map'
-                : '${data is String ? 'String' : data?.runtimeType ?? e.error.runtimeType}';
+                : data is String
+                ? 'String'
+                : data is Uint8List
+                ? 'Uint8List'
+                : '${(e.cause as DioException).error.runtimeType}') +
+            typed;
+      }
+    }
+  }
+
+  // A string error body: Dio may deliver a JSON `""` and an absent one alike.
+  for (final (key, call) in <(String, Future<Object?> Function())>[
+    ('string', api.stringErrorOp),
+    ('string twin', api.stringErrorOpWithResponse),
+    ('bytes', api.bytesStringErrorOp),
+    ('bytes twin', api.bytesStringErrorOpWithResponse),
+    ('split', api.splitStringErrorOp),
+    ('split twin', api.splitStringErrorOpWithResponse),
+  ]) {
+    for (final status in [404, 410]) {
+      for (final (label, body, type) in <(String, String, String?)>[
+        ('quotes', '""', 'application/json'),
+        ('empty', '', null),
+        ('emptyJson', '', 'application/json'),
+        ('word', '"no"', 'application/json'),
+        ('null', 'null', 'application/json'),
+      ]) {
+        adapter
+          ..status = status
+          ..body = body
+          ..contentType = type;
+        try {
+          out['$key $status $label'] = 'ok ${await call()}';
+        } on ApiResponseException catch (e) {
+          final Object? read = switch (e) {
+            StringErrorOp404Exception(:final body) => body,
+            StringErrorOp410Exception(:final body) => body,
+            BytesStringErrorOp404Exception(:final body) => body,
+            BytesStringErrorOp410Exception(:final body) => body,
+            SplitStringErrorOp404Exception(:final body) => body,
+            SplitStringErrorOp410Exception(:final body) => body,
+            _ => 'untyped',
+          };
+          out['$key $status $label'] = '[$read]';
+        }
       }
     }
   }
