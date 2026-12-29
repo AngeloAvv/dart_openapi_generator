@@ -46,11 +46,6 @@ String responseSuffix(String statusCode) {
   return 'Status${statusCode}Response';
 }
 
-/// [responseSuffix] of [response], or the one the parser gave it to keep its
-/// inline model apart from the one of another response.
-String responseModelSuffix(ResponseObject response) =>
-    response.modelSuffix ?? responseSuffix(response.statusCode);
-
 /// Spec name of the model the request body of [op] is typed with: the
 /// component name of a `$ref` schema, `<Base>Request` for an inline schema
 /// that gets a class of its own, null otherwise (no body, an array or a

@@ -56,11 +56,9 @@ String escapeMember(String identifier) =>
         ? '${identifier}_'
         : escapeKeyword(identifier);
 
-/// The classes of the runtime files (`api_response.dart` and
-/// `api_exception.dart`), exported from the barrel with everything else.
+/// The classes of the runtime file `api_exception.dart`, exported from the
+/// barrel with everything else.
 const Set<String> kRuntimeClassNames = {
-  'ApiResponse',
-  'ApiResponseWithHeaders',
   'ApiException',
   'ApiResponseException',
   'ApiTransportException',

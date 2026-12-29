@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: Responses
+  title: Exceptions
   version: 1.0.0
 paths:
   /items/{id}:
@@ -12,36 +12,15 @@ paths:
       responses:
         '200':
           description: The item.
-          headers:
-            X-Rate-Limit:
-              required: true
-              description: Requests left.
-              schema: { type: integer }
-            Link: { schema: { type: string } }
-            X-Tags: { schema: { type: array, items: { type: string } } }
-            X-Counts: { schema: { type: array, items: { type: integer } } }
-            ETag: { $ref: '#/components/headers/Etag' }
-            X-Expires: { schema: { type: string, format: date-time } }
-            X-State: { schema: { $ref: '#/components/schemas/State' } }
-            X-Request-Id: { schema: { type: string, format: uuid } }
-            X-Ratio: { schema: { type: number } }
-            X-Cached: { deprecated: true, schema: { type: boolean } }
-            X-Meta: { schema: { type: object, properties: { a: { type: string } } } }
-            X-Extra: { content: { application/json: { schema: { type: integer } } } }
-            Content-Type: { schema: { type: string } }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Item' }
-        '204':
-          description: Nothing changed.
         '404':
           description: |-
             No such
             item.
 
             More details.
-          headers:
-            Retry-After: { required: true, schema: { type: integer } }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Problem' }
@@ -66,17 +45,6 @@ paths:
         '404':
           description: No such item.
   /items:
-    get:
-      operationId: listItems
-      tags: [items]
-      responses:
-        '200':
-          description: The items.
-          content:
-            application/json:
-              schema: { type: array, items: { $ref: '#/components/schemas/Item' } }
-        '204':
-          description: None.
     post:
       operationId: createItem
       tags: [items]
@@ -95,30 +63,16 @@ paths:
               schema: { $ref: '#/components/schemas/Item' }
         '400':
           $ref: '#/components/responses/Invalid'
-  /existing:
+  /failure:
     get:
-      operationId: getItemWithResponse
+      operationId: getFailure
       tags: [items]
       responses:
         '200':
           description: ok
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/ApiResponse' }
-  /shapes:
-    get:
-      operationId: getShape
-      responses:
-        '200':
-          description: ok
-          content:
-            application/json:
-              schema: { type: object, properties: { side: { type: integer } } }
-        '201':
-          description: ok
-          content:
-            application/json:
-              schema: { type: object, properties: { radius: { type: integer } } }
+              schema: { $ref: '#/components/schemas/ApiException' }
   /ranged:
     get:
       operationId: getRanged
@@ -128,30 +82,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Item' }
-        2XX:
-          description: other
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Problem' }
         5XX:
           description: broken
-  /mixed:
-    get:
-      operationId: getMixed
-      responses:
-        '200':
-          description: ok
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Item' }
-        '201':
-          description: raw
-          content:
-            application/octet-stream: {}
-        '202':
-          description: text
-          content:
-            text/plain: {}
   /textmix:
     get:
       operationId: getTextMix
@@ -160,11 +92,6 @@ paths:
           description: ok
           content:
             text/plain: {}
-        '201':
-          description: json
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Item' }
         '404':
           description: missing
           content:
@@ -172,6 +99,19 @@ paths:
               schema: { $ref: '#/components/schemas/Problem' }
         default:
           description: other
+          content:
+            text/plain: {}
+  /plain-error:
+    get:
+      operationId: getPlainError
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Item' }
+        '500':
+          description: down
           content:
             text/plain: {}
   /file:
@@ -198,22 +138,13 @@ paths:
       responses:
         default:
           description: whatever
-          headers:
-            X-Total: { schema: { type: integer } }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Item' }
 components:
-  headers:
-    Etag:
-      required: true
-      description: Version of the item.
-      schema: { type: string }
   responses:
     Invalid:
       description: Invalid item.
-      headers:
-        X-Field: { schema: { type: string } }
       content:
         application/json:
           schema: { type: object, properties: { field: { type: string } }, required: [field] }
@@ -228,10 +159,7 @@ components:
       required: [code]
       properties:
         code: { type: string }
-    State:
-      type: string
-      enum: [open, closed]
-    ApiResponse:
+    ApiException:
       type: object
       properties:
         message: { type: string }

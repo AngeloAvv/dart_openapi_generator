@@ -12,38 +12,38 @@ paths:
     get:
       operationId: get_item
       responses:
-        '200': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } }, headers: { X-A: { schema: { type: string } } } }
-        '404': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } }, headers: { X-A: { schema: { type: string } } } }
+        '200': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
+        '404': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
   /clash1:
     get:
       operationId: getItem
       responses:
-        '200': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } }, headers: { X-A: { schema: { type: string } } } }
-        '404': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } }, headers: { X-A: { schema: { type: string } } } }
+        '200': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
+        '404': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
   /clash2:
     get:
       operationId: getItem2
       responses:
-        '200': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } }, headers: { X-A: { schema: { type: string } } } }
-        '404': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } }, headers: { X-A: { schema: { type: string } } } }
+        '200': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
+        '404': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
   /clash3:
     get:
       operationId: getItemWithResponse
       responses:
-        '200': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } }, headers: { X-A: { schema: { type: string } } } }
-        '404': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } }, headers: { X-A: { schema: { type: string } } } }
+        '200': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
+        '404': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
   /clash4:
     get:
       operationId: getItemRequest
       responses:
-        '200': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } }, headers: { X-A: { schema: { type: string } } } }
-        '404': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } }, headers: { X-A: { schema: { type: string } } } }
+        '200': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
+        '404': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
   /clash5:
     get:
       operationId: getItemError
       responses:
-        '200': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } }, headers: { X-A: { schema: { type: string } } } }
-        '404': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } }, headers: { X-A: { schema: { type: string } } } }
+        '200': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
+        '404': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
   /params:
     post:
       operationId: sendParams
@@ -59,27 +59,21 @@ paths:
         - { in: query, name: 'typed', schema: { type: string } }
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
       responses:
-        '200': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } }, headers: { X-A: { schema: { type: string } } } }
+        '200': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
         '201': { description: d }
         '404': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
         'default': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
-  /names:
-    get:
-      operationId: readNames
-      responses:
-        '200': { description: d, headers: { 'X-Rate-Limit': { schema: { type: integer } }, 'x_rate_limit': { schema: { type: integer } }, 'headers': { schema: { type: integer } }, 'hash-code': { schema: { type: integer } }, '200': { schema: { type: integer } }, '_headers': { schema: { type: integer } }, 'int': { schema: { type: integer } }, 'to-string': { schema: { type: integer } }, 'runtime-type': { schema: { type: integer } }, 'no-such-method': { schema: { type: integer } }, 'value': { schema: { type: integer } }, 'double': { schema: { type: integer } }, 'identical': { schema: { type: integer } }, 'String': { schema: { type: integer } } } }
-        '404': { description: d, headers: { 'X-Rate-Limit': { schema: { type: integer } }, 'x_rate_limit': { schema: { type: integer } }, 'headers': { schema: { type: integer } }, 'hash-code': { schema: { type: integer } }, '200': { schema: { type: integer } }, '_headers': { schema: { type: integer } }, 'int': { schema: { type: integer } }, 'to-string': { schema: { type: integer } }, 'runtime-type': { schema: { type: integer } }, 'no-such-method': { schema: { type: integer } }, 'value': { schema: { type: integer } }, 'double': { schema: { type: integer } }, 'identical': { schema: { type: integer } }, 'String': { schema: { type: integer } } } }
   /head:
     head:
       operationId: checkHead
       responses:
-        '200': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } }, headers: { X-Total: { required: true, schema: { type: integer } } } }
-        '404': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } }, headers: { X-Why: { schema: { type: string } } } }
+        '200': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
+        '404': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
   /head-default:
     head:
       operationId: checkDefault
       responses:
-        'default': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } }, headers: { X-Total: { schema: { type: integer } } } }
+        'default': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
   /errors:
     get:
       operationId: readErrors
@@ -112,7 +106,6 @@ paths:
       operationId: readLower
       responses:
         '200': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
-        '2xx': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Color' } } } }
         '4xx': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
         '5xx': { description: d }
 components:

@@ -50,8 +50,8 @@ Future<({Map<String, String> files, List<String> warnings})> generateFixture(
   ),
 );
 
-/// The source of the method [name] in [source], from its dartdoc to its
-/// closing brace, followed by the private method sending its request.
+/// The source of the method [name] in [source]: from its dartdoc to its
+/// closing brace.
 String methodSource(String source, String name) {
   final lines = source.split('\n');
   final signature = lines.indexWhere(
@@ -63,14 +63,5 @@ String methodSource(String source, String name) {
     start--;
   }
   final end = lines.indexWhere((line) => line == '  }', signature);
-  final method = lines.sublist(start, end + 1);
-  final request = lines.indexWhere(
-    (line) => RegExp('(^ +|> )_${name}Request\\(').hasMatch(line),
-  );
-  if (request >= 0) {
-    method.addAll(
-      lines.sublist(request, lines.indexWhere((l) => l == '  }', request) + 1),
-    );
-  }
-  return method.join('\n');
+  return lines.sublist(start, end + 1).join('\n');
 }

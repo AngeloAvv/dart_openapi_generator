@@ -2,15 +2,16 @@ import 'package:test/test.dart';
 
 import '../support/e2e.dart';
 
-/// Runs the code generated from `responses_adversarial.yaml` against canned
-/// responses (see `driver/responses_adversarial_driver.dart`).
+/// Runs the code generated from `exceptions_adversarial.yaml` against canned
+/// responses (see `driver/exceptions_adversarial_driver.dart`).
 void main() {
   late Map<String, String> result;
 
   setUpAll(() async {
-    final message = await runDriver('responses_adversarial_driver.dart', const [
-      DriverFixture('responses_adversarial.yaml', ''),
-    ]);
+    final message = await runDriver(
+      'exceptions_adversarial_driver.dart',
+      const [DriverFixture('exceptions_adversarial.yaml', '')],
+    );
     result = Map<String, String>.from(message as Map);
   });
 
@@ -29,28 +30,18 @@ void main() {
           '&typed=y',
       'params404': 'Item(n)',
       'paramsDefault': 'Item(n)',
-      'headerNames': '0 1 2 3 4 5 6 7 8 9 10 11 12 13',
     });
   });
 
-  test('HEAD reads the headers of a response declaring a body', () {
+  test('a HEAD exception has no body, whatever the response declares', () {
     expectAll({
-      'head': '3',
-      'headPlain':
-          'throws StateError Bad state: '
-          'Expected JSON response body but received null.',
-      'head404': 'gone',
-      'headDefault': '4',
+      'head404': 'CheckHead404Exception gone',
+      'headDefault': 'plain',
     });
   });
 
   test('lower-case status ranges are honoured', () {
-    expectAll({
-      'lower200': 'Item(a)',
-      'lower2xx': 'Color.red',
-      'lower4xx': 'Item(n)',
-      'lower5xx': 'ReadLower5XXException',
-    });
+    expectAll({'lower4xx': 'Item(n)', 'lower5xx': 'ReadLower5XXException'});
   });
 
   // Then the empty body: null where the schema allows it, else undecodable.

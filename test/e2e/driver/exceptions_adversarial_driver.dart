@@ -1,6 +1,6 @@
-// Driver of test/e2e/responses_adversarial_e2e_test.dart. Copied next to the
+// Driver of test/e2e/exceptions_adversarial_e2e_test.dart. Copied next to the
 // generated code and run in its own isolate: it answers colliding names,
-// awkward parameters and headers, HEAD and every shape of error body.
+// awkward parameters, HEAD and every shape of error body.
 import 'dart:convert';
 import 'dart:isolate';
 import 'dart:typed_data';
@@ -141,74 +141,19 @@ Future<void> main(List<String> args, SendPort port) async {
     (e) => e is SendParamsDefaultException ? show(e.body) : '${e.runtimeType}',
   );
 
-  final names = {
-    for (final (i, name)
-        in [
-          'X-Rate-Limit',
-          'x_rate_limit',
-          'headers',
-          'hash-code',
-          '200',
-          '_headers',
-          'int',
-          'to-string',
-          'runtime-type',
-          'no-such-method',
-          'value',
-          'double',
-          'identical',
-          'String',
-        ].indexed)
-      name: '$i',
-  };
-  String read(ReadNamesResponseHeaders h) => [
-    h.xRateLimit,
-    h.xRateLimit2,
-    h.headers,
-    h.hashCode_,
-    h.n200,
-    h.headers2,
-    h.int2,
-    h.toString_,
-    h.runtimeType_,
-    h.noSuchMethod_,
-    h.value,
-    h.double2,
-    h.identical2,
-    h.string,
-  ].join(' ');
-  answer(200, null, names);
-  await run(
-    'headerNames',
-    () async => read((await api.readNamesWithResponse()).typedHeaders),
-  );
-
-  answer(200, null, {'x-total': '3'});
-  await run(
-    'head',
-    () async => (await api.checkHeadWithResponse()).typedHeaders.xTotal,
-  );
-  // HEAD declaring a body keeps the return type it had.
-  await run('headPlain', api.checkHead);
   answer(404, null, {'x-why': 'gone'});
   await fail(
     'head404',
-    api.checkHeadWithResponse,
-    (e) =>
-        e is CheckHead404Exception
-            ? '${e.typedHeaders.xWhy}'
-            : '${e.runtimeType}',
+    api.checkHead,
+    (e) => '${e.runtimeType} ${e.headers['x-why']!.single}',
   );
-  answer(200, null, {'x-total': '4'});
-  await run(
+  answer(500);
+  await fail(
     'headDefault',
-    () async => (await api.checkDefaultWithResponse()).typedHeaders.xTotal,
+    api.checkDefault,
+    (e) => e.runtimeType == ApiResponseException ? 'plain' : '${e.runtimeType}',
   );
 
-  answer(200, {'name': 'a'});
-  await run('lower200', () async => (await api.readLowerWithResponse()).data);
-  answer(201, 'red');
-  await run('lower2xx', () async => (await api.readLowerWithResponse()).data);
   answer(418, {'name': 'n'});
   await fail(
     'lower4xx',

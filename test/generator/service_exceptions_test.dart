@@ -9,29 +9,25 @@ void main() {
   late String api;
 
   setUpAll(() async {
-    final generated = await generateFixture('responses.yaml');
+    final generated = await generateFixture('exceptions.yaml');
     files = generated.files;
     warnings = generated.warnings;
     items = files['services/items_api.dart']!;
     api = files['services/default_api.dart']!;
   });
 
-  test('the runtime files are exported and keep Dio out', () {
-    for (final name in ['api_response.dart', 'api_exception.dart']) {
-      expect(files['generated.dart'], contains("export '$name';"));
-      expect(files[name], isNot(contains('package:dio')));
-      expect(files[name], isNot(contains('Dio')));
-    }
+  test('the runtime file is exported and keeps Dio out', () {
+    expect(files['generated.dart'], contains("export 'api_exception.dart';"));
+    expect(files['api_exception.dart'], isNot(contains('package:dio')));
+    expect(files['api_exception.dart'], isNot(contains('Dio')));
   });
 
   test('a schema named like a runtime class is renamed, with a warning', () {
-    expect(files['models/api_response2.dart'], contains('class ApiResponse2 '));
-    expect(warnings, contains(contains('generated as "ApiResponse2"')));
-  });
-
-  test('a twin never takes the name of an operation', () {
-    expect(items, contains(' getItemWithResponse2('));
-    expect(items, contains(' getItemWithResponseWithResponse('));
+    expect(
+      files['models/api_exception2.dart'],
+      contains('class ApiException2 '),
+    );
+    expect(warnings, contains(contains('generated as "ApiException2"')));
   });
 
   test('an exception class never takes the name of a model', () {
@@ -46,12 +42,6 @@ void main() {
     );
   });
 
-  test('the request is written once, for both methods', () {
-    expect('_dio.get<dynamic>'.allMatches(items), hasLength(2));
-    expect(methodSource(items, 'getItem'), contains('_getItemRequest('));
-    expect(items, isNot(contains('// NOTE:')));
-  });
-
   test('the dartdoc lists what a method throws', () {
     final doc = methodSource(
       items,
@@ -62,27 +52,16 @@ void main() {
     expect(doc, contains('Throws [GetItem4XXException] on 4XX:'));
     expect(doc, contains('[GetItemDefaultException] on any other error'));
     expect(doc, contains('[ApiTransportException] when no response arrives.'));
+    expect(items, isNot(contains('// NOTE:')));
   });
 
   test('default is no exception when it is the successful response', () {
     expect(api, isNot(contains('GetDefaultDefaultException')));
-    expect(api, contains('class GetDefaultResponseHeaders'));
-  });
-
-  test('the request asks for what reads every 2xx response', () {
-    expect(
-      methodSource(api, 'getMixed'),
-      contains('responseType: dio_.ResponseType.bytes'),
-    );
-    expect(
-      methodSource(api, 'getTextMix'),
-      contains('responseType: dio_.ResponseType.plain'),
-    );
   });
 
   test('a client named like a runtime class fails the build', () {
     expect(
-      generateFixture('responses.yaml', clientName: 'ApiException'),
+      generateFixture('exceptions.yaml', clientName: 'ApiException'),
       throwsArgumentError,
     );
   });
