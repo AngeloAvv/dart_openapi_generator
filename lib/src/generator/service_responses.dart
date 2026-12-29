@@ -120,6 +120,7 @@ extension _ResponseGeneration on ServiceGenerator {
       ...kReservedClassNames,
       ..._registry.dartClassNames,
       ...services.classNames,
+      ...serverEnumNames,
       _clientClassName,
       'UuidValue',
       'Decimal',
@@ -547,7 +548,9 @@ extension _ResponseGeneration on ServiceGenerator {
       // The request body variants of an operation share its declarations.
       if (!seen.add(op.baseName)) continue;
       final plan = responses[op.baseName]!;
-      final name = op.operationId ?? '${op.method.toUpperCase()} ${op.path}';
+      // On one line: it goes inside `///` comments.
+      final name = (op.operationId ?? '${op.method.toUpperCase()} ${op.path}')
+          .replaceAll(RegExp(r'\s+'), ' ');
       if (plan.headersClass case final headers?) {
         specs.add(
           _headersClass(

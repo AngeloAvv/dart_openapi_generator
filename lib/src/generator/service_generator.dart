@@ -72,6 +72,9 @@ final class ServiceGenerator {
     isNullable: _layout.isNullable,
   );
 
+  /// The names of the server variable enums, which no headers class takes.
+  final Set<String> serverEnumNames;
+
   ServiceGenerator(
     this._registry,
     this._layout, {
@@ -79,6 +82,7 @@ final class ServiceGenerator {
     DateTimeConverter dateTimeConverter = DateTimeConverter.iso8601,
     String clientClassName = 'ApiClient',
     StrongScalars? strongScalars,
+    this.serverEnumNames = const {},
   }) : _dateTimeConverter = dateTimeConverter,
        _clientClassName = clientClassName,
        _scalars = strongScalars ?? StrongScalars();

@@ -200,8 +200,9 @@ final class AggregatorGenerator {
 
   /// The enum type of each variable that declares `enum`, keyed by
   /// [_variableKey]. Distinct variables get distinct types even when their
-  /// names convert alike (`base-path`, `base_path`).
-  Map<String, String> _enumNames(
+  /// names convert alike (`base-path`, `base_path`). No other generated class
+  /// may take one of them.
+  Map<String, String> serverEnumNames(
     SpecDocument doc,
     ServiceNames services,
     GeneratorConfig config,
@@ -260,7 +261,7 @@ final class AggregatorGenerator {
     GeneratorConfig config,
   ) {
     final enums = <Spec>[];
-    final enumNames = _enumNames(doc, services, config);
+    final enumNames = serverEnumNames(doc, services, config);
     for (var i = 0; i < doc.servers.length; i++) {
       final server = doc.servers[i];
       server.variables.forEach((name, variable) {
@@ -311,7 +312,7 @@ final class AggregatorGenerator {
     GeneratorConfig config,
   ) {
     final methods = <Method>[];
-    final enumNames = _enumNames(doc, services, config);
+    final enumNames = serverEnumNames(doc, services, config);
     for (var i = 0; i < doc.servers.length; i++) {
       final server = doc.servers[i];
       if (server.variables.isEmpty) continue;

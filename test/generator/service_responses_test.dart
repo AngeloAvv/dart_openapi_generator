@@ -65,4 +65,16 @@ void main() {
       throwsArgumentError,
     );
   });
+
+  test('a headers class yields to a server variable enum', () async {
+    final named = (await generateFixture('response_header_names.yaml')).files;
+    expect(
+      named['api_client.dart'],
+      contains('enum ApiClientServer0ResponseHeaders {'),
+    );
+    final service = named['services/default_api.dart']!;
+    expect(service, contains('class ApiClientServer0ResponseHeaders2 {'));
+    // The line break of the operationId stays in the comment.
+    expect(service, contains('responses of `read broken lines`.'));
+  });
 }
