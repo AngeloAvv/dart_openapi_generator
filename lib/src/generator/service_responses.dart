@@ -334,21 +334,33 @@ extension _ResponseGeneration on ServiceGenerator {
 
   /// Whether the decoder of [type], generated for [schema], takes the empty
   /// string. Where it does not, an empty body is no body: null.
-  bool _takesEmptyText(_ReturnType type, SchemaObject? schema) {
+  ///
+  /// A value of any type takes it too, but keeps an empty body as null: that
+  /// needs [parsesEmpty], every method reading the body parsing it itself, so
+  /// that a JSON `""` and no body are told apart.
+  bool _takesEmptyText(
+    _ReturnType type,
+    SchemaObject? schema, {
+    required bool parsesEmpty,
+  }) {
     bool takes(SchemaObject schema) => switch (aliasTarget(
       _effectiveSchema(schema),
     )) {
       final PrimitiveSchema s =>
         s.primitiveType == 'string' &&
             !s.isBinary &&
-            (s.format == 'uri' ||
+            (_scalars.isUri(s.primitiveType, s.format) ||
                 s.format != 'date-time' &&
                     !_scalars.isStrong(s.primitiveType, s.format)),
       EnumSchema(:final values) => values.contains(''),
-      OneOfSchema(:final variants) => variants.any(takes),
+      OneOfSchema(:final variants) => variants.any(
+        (v) => isUntypedSchema(v) || takes(v),
+      ),
       _ => false,
     };
-    return _isPlainString(type) || schema != null && takes(schema);
+    if (_isPlainString(type)) return true;
+    if (schema == null) return false;
+    return isUntypedSchema(schema) ? parsesEmpty : takes(schema);
   }
 
   /// The `ResponseType` a request of [plan] names, if it has to name one.
@@ -444,7 +456,12 @@ extension _ResponseGeneration on ServiceGenerator {
       emptyIsNull:
           isJson &&
           (undecoded || success.dioType == 'dynamic') &&
-          !_takesEmptyText(returnType, response.schema),
+          !_takesEmptyText(
+            returnType,
+            response.schema,
+            // The plain method asks for the primary body as JSON.
+            parsesEmpty: undecoded && response != success.primary,
+          ),
       nullIsEmpty:
           emptyString &&
           isJson &&

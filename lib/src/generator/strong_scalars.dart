@@ -43,7 +43,9 @@ final class StrongScalars {
   bool _isDate(String type, String? format) =>
       dateType == DateType.dateTime && type == 'string' && format == 'date';
 
-  bool _isUri(String type, String? format) =>
+  /// Whether [type]/[format] is read as a `Uri`, which the empty string is one
+  /// of.
+  bool isUri(String type, String? format) =>
       type == 'string' && (format == 'uri' || format == 'uri-reference');
 
   /// Whether [type]/[format] is mapped to a strong type.
@@ -51,7 +53,7 @@ final class StrongScalars {
       _isUuid(type, format) ||
       _isDecimal(type, format) ||
       _isDate(type, format) ||
-      _isUri(type, format);
+      isUri(type, format);
 
   /// The package import of the strong type of [type]/[format], without
   /// recording it; null for the types of `dart:core`.
@@ -100,7 +102,7 @@ final class StrongScalars {
     if (_isDate(type, format)) {
       return "DateTime.parse(($access as String) + 'T00:00:00Z')";
     }
-    if (_isUri(type, format)) return 'Uri.parse($access as String)';
+    if (isUri(type, format)) return 'Uri.parse($access as String)';
     // A `type: number` arrives as an int or a double; `toString()` keeps the
     // digits the server sent, where `toDouble()` would round them.
     return type == 'string'
@@ -113,7 +115,7 @@ final class StrongScalars {
     if (!isStrong(type, format)) return null;
     if (_isUuid(type, format)) return '$access.uuid';
     if (_isDate(type, format)) return _dateText(access);
-    if (_isUri(type, format)) return '$access.toString()';
+    if (isUri(type, format)) return '$access.toString()';
     return type == 'string' ? '$access.toString()' : '$access.toDouble()';
   }
 

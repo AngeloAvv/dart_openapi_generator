@@ -149,6 +149,58 @@ Future<void> main(List<String> args, SendPort port) async {
   await run('text latin plain', api.textBytesOp, bytes: [0xff]);
   await run('text latin twin', api.textBytesOpWithResponse, bytes: [0xff]);
 
+  Future<Object?> data(Future<ApiResponse<Object?>> call) async =>
+      (await call).data;
+  for (final (label, body, type) in [
+    ('quotes', '""', json),
+    ('emptyJson', '', json),
+  ]) {
+    for (final (name, call) in <(String, Future<Object?> Function())>[
+      ('uriReference plain', api.uriReferenceBytesOp),
+      ('uriReference twin', () => data(api.uriReferenceBytesOpWithResponse())),
+      (
+        'union plain',
+        () async => (await api.unionBytesOp() as dynamic).toJson(),
+      ),
+      (
+        'union twin',
+        () async =>
+            (await data(api.unionBytesOpWithResponse()) as dynamic).toJson(),
+      ),
+      ('any plain', api.anyBytesOp),
+      ('any twin', api.anyBytesOpWithResponse),
+    ]) {
+      await run('$name $label', call, body: body, contentType: type);
+    }
+    for (final status in [201, 202]) {
+      await run(
+        'bytesSecondAny $status $label',
+        api.bytesSecondAnyOpWithResponse,
+        status: status,
+        body: body,
+        contentType: type,
+      );
+    }
+    for (final (name, call) in <(String, Future<Object?> Function())>[
+      ('plain', api.bytesSecondAnyOp),
+      ('twin', api.bytesSecondAnyOpWithResponse),
+    ]) {
+      await run(
+        'anyError $name $label',
+        () async {
+          try {
+            return await call();
+          } on BytesSecondAnyOp404Exception catch (e) {
+            return e.body;
+          }
+        },
+        status: 404,
+        body: body,
+        contentType: type,
+      );
+    }
+  }
+
   adapter.headers = {
     'x-when': ['2026-01-02T03:04:05Z'],
     'x-days': ['2026-01-02T03:04:05Z'],

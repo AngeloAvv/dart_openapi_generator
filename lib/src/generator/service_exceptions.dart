@@ -161,7 +161,11 @@ extension _ExceptionGeneration on ServiceGenerator {
             final decoder = '_${_lowerFirst(error.className)}Body';
             // Dio delivers a JSON `""` and an absent body alike, as an empty
             // text or as null: a string that cannot be null is then empty.
-            final keeps = _takesEmptyText(type, error.response.schema);
+            final keeps = _takesEmptyText(
+              type,
+              error.response.schema,
+              parsesEmpty: undecoded && !isSplit,
+            );
             final data = keeps ? 'e.response?.data' : 'data';
             readsData = readsData || !keeps;
             var source =

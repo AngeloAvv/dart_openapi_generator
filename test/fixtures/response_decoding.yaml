@@ -108,6 +108,26 @@ paths:
       responses:
         '200': { description: d, content: { text/plain: {} } }
         '201': { description: d, content: { application/octet-stream: {} } }
+  /uri-reference-bytes:
+    get:
+      operationId: uriReferenceBytesOp
+      responses:
+        '200': { description: d, content: { application/json: { schema: { type: string, format: uri-reference } } } }
+        '201': { description: d, content: { application/octet-stream: {} } }
+  /union-bytes:
+    get:
+      operationId: unionBytesOp
+      responses:
+        '200': { description: d, content: { application/json: { schema: { anyOf: [ { type: integer }, {} ] } } } }
+        '201': { description: d, content: { application/octet-stream: {} } }
+  /bytes-second-any:
+    get:
+      operationId: bytesSecondAnyOp
+      responses:
+        '200': { description: d, content: { application/octet-stream: {} } }
+        '201': { description: d, content: { application/json: { schema: {} } } }
+        '202': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/AnyAlias' } } } }
+        '404': { description: d, content: { application/json: { schema: {} } } }
   /dates:
     get:
       operationId: datesOp
@@ -126,3 +146,5 @@ components:
   schemas:
     Item: { type: object, required: [name], properties: { name: { type: string } } }
     Color: { type: string, enum: [red, blue] }
+    Anything: {}
+    AnyAlias: { allOf: [ { $ref: '#/components/schemas/Anything' } ] }

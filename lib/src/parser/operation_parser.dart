@@ -2,6 +2,7 @@ import '../model/media_type.dart';
 import '../model/openapi_parse_exception.dart';
 import '../model/schema_object.dart';
 import '../model/spec_document.dart';
+import '../name_registry/name_converter.dart';
 import 'operation_naming.dart';
 import 'ref_resolver.dart';
 import 'schema_parser.dart';
@@ -56,20 +57,27 @@ final class OperationParser {
   ///
   /// Errors are left to [parseOperations], which reports them.
   Set<String> inlineModelNames(Map<String, dynamic> paths, String specVersion) {
-    final (:primary, :variants) = _scanInlineNames(paths, specVersion);
+    final (:primary, :variants, created: _) = _scanInlineNames(
+      paths,
+      specVersion,
+    );
     return {...primary, ...variants};
   }
 
   /// The inline model names of [paths], split into those of the primary
   /// request bodies and responses, and those of the request bodies of the
   /// further media types, which are numbered around the first ones.
-  ({Set<String> primary, Set<String> variants}) _scanInlineNames(
-    Map<String, dynamic> paths,
-    String specVersion,
-  ) {
+  ///
+  /// [created] maps the base name of an operation to the model suffix of its
+  /// `201` (see [_ownModelSuffix]), numbered around the classes of the
+  /// components and of the other responses.
+  ({Set<String> primary, Set<String> variants, Map<String, String> created})
+  _scanInlineNames(Map<String, dynamic> paths, String specVersion) {
     final names = <String>{};
     final variantNames = <String>{};
     final pending = <(String, Map)>[];
+    final pendingCreated = <(String, String)>[];
+    final created = <String, String>{};
 
     // Whether the media type of [content] that would be typed carries an
     // inline schema (anything but a `$ref`).
@@ -123,12 +131,30 @@ final class OperationParser {
                 in resolved.entries) {
               if (isInline(response['content'])) {
                 final suffix = _ownModelSuffix(code, response, resolved['200']);
-                names.add('$base${suffix ?? responseSuffix(code)}');
+                if (suffix != null) {
+                  pendingCreated.add((base, suffix));
+                } else {
+                  names.add('$base${responseSuffix(code)}');
+                }
               }
             }
           }
         }
       });
+      final classes = {
+        for (final name in {...names, ..._componentNames})
+          toClassIdentifier(name),
+      };
+      for (final (base, own) in pendingCreated) {
+        var suffix = own;
+        var n = 1;
+        while (!classes.add(toClassIdentifier('$base$suffix'))) {
+          n++;
+          suffix = '${own}_${n}_';
+        }
+        created[base] = suffix;
+        names.add('$base$suffix');
+      }
       // The further media types come after every primary name, in the order
       // the operations are parsed: the same suffixes are handed out there.
       final taken = {...names, ..._componentNames};
@@ -151,7 +177,7 @@ final class OperationParser {
     } on OpenApiParseException {
       // Reported by parseOperations.
     }
-    return (primary: names, variants: variantNames);
+    return (primary: names, variants: variantNames, created: created);
   }
 
   /// Whether the generator types the schema of [mediaType].
@@ -200,10 +226,8 @@ final class OperationParser {
     // Model names of the primary bodies and responses of every operation,
     // and then of the further media types as they are handed out: a model of
     // one request body never takes the name of another.
-    final modelNames = {
-      ..._scanInlineNames(paths, specVersion).primary,
-      ..._componentNames,
-    };
+    final scanned = _scanInlineNames(paths, specVersion);
+    final modelNames = {...scanned.primary, ..._componentNames};
 
     paths.forEach((pathKey, pathItemRaw) {
       if (pathItemRaw is! Map) return;
@@ -237,6 +261,7 @@ final class OperationParser {
             documentSecurity,
             baseNames[(pathKey.toString(), opPointer)]!,
             modelNames,
+            scanned.created[baseNames[(pathKey.toString(), opPointer)]!],
           ),
         );
       }
@@ -342,6 +367,7 @@ final class OperationParser {
     List<SecurityRequirement> documentSecurity,
     String baseName,
     Set<String> modelNames,
+    String? createdSuffix,
   ) {
     final operationId = op['operationId'] as String?;
     final summary = op['summary'] as String?;
@@ -399,7 +425,10 @@ final class OperationParser {
         'response',
       );
       if (code == '200') response200 = response;
-      final modelSuffix = _ownModelSuffix(code, response, response200);
+      final modelSuffix =
+          _ownModelSuffix(code, response, response200) == null
+              ? null
+              : createdSuffix;
       responses[code] = _parseResponse(
         response,
         code,

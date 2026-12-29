@@ -15,18 +15,50 @@ void main() {
     source = generated.files.values.join('\n');
     message = await runGeneratedSource(generated.files, '''
 import 'dart:isolate';
+import 'dart:typed_data';
+import 'package:dio/dio.dart';
 import 'generated/generated.dart';
 
-void main(List<String> args, SendPort port) {
+class Adapter implements HttpClientAdapter {
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions o,
+    Stream<Uint8List>? s,
+    Future<void>? c,
+  ) async => ResponseBody.fromString(
+    '{"url":"u","code":1}',
+    201,
+    headers: {
+      Headers.contentTypeHeader: ['application/json'],
+    },
+  );
+
+  @override
+  void close({bool force = false}) {}
+}
+
+Future<void> main(List<String> args, SendPort port) async {
+  final dio = Dio(BaseOptions(baseUrl: 'https://api.test'))
+    ..httpClientAdapter = Adapter();
+  final api = ApiClient(dio: dio).default_;
+  final Object? taken = (await api.takenNameWithResponse()).data;
   final shape = GetShape.fromJson({'status201_response': 'a'});
   final created = GetShapeStatus201response.fromJson({'url': 'u'});
-  port.send('\${shape.status201Response?.toJson()} \${created.url}');
+  port.send([
+    '\${shape.status201Response?.toJson()} \${created.url}',
+    '\${(taken as dynamic).toJson()}',
+    '\${const TakenNameStatus201response(code: 2).toJson()}',
+  ]);
 }
 ''');
   });
 
   test('a hoisted enum and the model of a 201 both exist', () {
-    expect(message, 'a u');
+    expect((message as List).first, 'a u');
+  });
+
+  test('the model of a 201 does not take the name of a component', () {
+    expect((message as List).skip(1), ['{url: u}', '{code: 2}']);
   });
 
   test('a 201 that differs only in the order of map keys shares the model', () {

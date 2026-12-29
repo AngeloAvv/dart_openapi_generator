@@ -7,6 +7,17 @@ paths:
       responses:
         '200': {description: ok, content: {application/json: {schema: {type: object, properties: {id: {type: integer}}}}}}
         '201': {description: created, content: {application/json: {schema: {type: object, properties: {url: {type: string}}}}}}
+  /taken:
+    get:
+      operationId: takenName
+      responses:
+        '200': {description: ok, content: {application/json: {schema: {type: object, properties: {id: {type: integer}}}}}}
+        '201': {description: created, content: {application/json: {schema: {type: object, properties: {url: {type: string}}}}}}
+  /taken/component:
+    get:
+      operationId: takenComponent
+      responses:
+        '200': {description: ok, content: {application/json: {schema: {$ref: '#/components/schemas/TakenNameStatus201Response'}}}}
   /same:
     post:
       operationId: sameOrder
@@ -40,6 +51,7 @@ paths:
 components:
   schemas:
     Link: {type: object, properties: {url: {type: string}}}
+    TakenNameStatus201Response: {type: object, properties: {code: {type: integer}}}
     GetShape:
       type: object
       properties:

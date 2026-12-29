@@ -57,11 +57,27 @@ void main() {
       expect(result['second 201 $body'], '[]', reason: body);
       expect(result['second 203 $body'], 'StateError', reason: body);
     }
-    expect(result['second 202 quotes'], anyOf('[]', '[null]'));
+    expect(result['second 202 quotes'], '[]');
     expect(result['second 202 empty'], '[]');
     expect(result['second 202 emptyJson'], '[null]');
     expect(result['bytesSecond quotes'], '[]');
     expect(result['bytesSecond empty'], '[]');
+  });
+
+  test('a JSON empty string is one for every decoder that takes it', () {
+    for (final method in ['plain', 'twin']) {
+      expect(result['uriReference $method quotes'], '[]', reason: method);
+      expect(result['union $method quotes'], '[]', reason: method);
+      expect(result['union $method emptyJson'], '[null]', reason: method);
+      expect(result['anyError $method quotes'], '[]', reason: method);
+      expect(result['anyError $method emptyJson'], '[null]', reason: method);
+      // The plain method cannot tell it from an empty body.
+      expect(result['any $method quotes'], '[null]', reason: method);
+    }
+    for (final status in [201, 202]) {
+      expect(result['bytesSecondAny $status quotes'], '[]');
+      expect(result['bytesSecondAny $status emptyJson'], '[null]');
+    }
   });
 
   test('a body that is no JSON fails alike in both methods', () {
