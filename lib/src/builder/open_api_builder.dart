@@ -47,11 +47,13 @@ final class OpenApiBuilder implements Builder {
 
   GeneratedFiles _generate(
     Map<String, Uint8List> inputs,
-    Map<String, Uint8List> assets,
-  ) => generateFiles(
+    Map<String, Uint8List> assets, {
+    Set<String>? attempted,
+  }) => generateFiles(
     config,
     read: (path) {
       final absolute = p.normalize(p.absolute(path));
+      attempted?.add(absolute);
       return inputs[absolute] = assets[absolute] ?? readLocalSpec(path);
     },
   );
@@ -253,13 +255,18 @@ final class OpenApiBuilder implements Builder {
     if (!changed) return;
 
     final inputs = <String, Uint8List>{};
-    final output = _generate(inputs, assets);
-    // A changed file can introduce references absent from the previous build.
-    for (final path in inputs.keys.where(
-      (path) => !_inputs.containsKey(path),
-    )) {
-      final id = _asset(step, path);
-      if (id != null) await step.canRead(id);
+    final attempted = <String>{};
+    final GeneratedFiles output;
+    try {
+      output = _generate(inputs, assets, attempted: attempted);
+    } finally {
+      // Creating or repairing a new reference must invalidate a failed build.
+      // Keep the last successful input snapshot until generation succeeds.
+      for (final path in attempted) {
+        if (_inputs.containsKey(path)) continue;
+        final id = _asset(step, path);
+        if (id != null) await step.canRead(id);
+      }
     }
     if (output.files.keys.any((key) => !_declared.contains(key))) {
       throw StateError(

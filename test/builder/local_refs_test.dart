@@ -98,6 +98,61 @@ paths:
     },
   );
 
+  for (final missing in [true, false]) {
+    test('watch tracks a newly referenced ${missing ? "missing" : "malformed"} '
+        'file through failure and repair', () async {
+      // The factory reads from disk, while BuildStep tracks package assets.
+      final root = Directory('test').createTempSync('watch_refs_');
+      addTearDown(() => root.deleteSync(recursive: true));
+      final base = p.split(root.path).join('/');
+      final api = File('$base/api.yaml');
+      final model = File('$base/user.yaml');
+      api.writeAsStringSync('''
+openapi: 3.1.0
+components:
+  schemas:
+    User: {type: object}
+''');
+      final builder = dartOpenApiBuilder(
+        BuilderOptions({'input_spec': api.path, 'output_dir': 'lib/generated'}),
+      );
+      api.writeAsStringSync(r'''
+openapi: 3.1.0
+components:
+  schemas:
+    User: {$ref: user.yaml}
+''');
+      if (!missing) model.writeAsStringSync('properties: [');
+      final id = AssetId('pkg', '$base/user.yaml');
+      Future<TestBuilderResult> rebuild() => testBuilders(
+        [builder],
+        {
+          'pkg|$base/api.yaml': api.readAsStringSync(),
+          if (model.existsSync()) id.toString(): model.readAsStringSync(),
+        },
+        flattenOutput: true,
+      );
+
+      final failed = await rebuild();
+      expect(failed.succeeded, isFalse);
+      expect(failed.errors.join(), contains('user.yaml'));
+      expect(failed.readerWriter.testing.inputsTracked, contains(id));
+
+      model.writeAsStringSync(
+        'type: object\nproperties:\n  name: {type: string}',
+      );
+      final repaired = await rebuild();
+      expect(repaired.succeeded, isTrue);
+      expect(repaired.readerWriter.testing.inputsTracked, contains(id));
+      expect(
+        repaired.readerWriter.testing.readString(
+          AssetId('pkg', 'lib/generated/models/user.dart'),
+        ),
+        contains('final String? name;'),
+      );
+    });
+  }
+
   test('a component importing a recursive file supplies its public name', () {
     write('person.yaml', r'''
 type: object
