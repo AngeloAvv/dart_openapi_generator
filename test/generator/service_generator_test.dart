@@ -1216,7 +1216,7 @@ void main() {
       },
     );
 
-    test('source contains /// Throws [DioException] on non-2xx response', () {
+    test('source contains /// Throws [ApiResponseException] and transport', () {
       final doc = _makeDoc(
         operations: [
           const OperationItem(
@@ -1233,40 +1233,47 @@ void main() {
       final src = _source(doc, 'services/user_api.dart');
       expect(
         src,
-        contains('/// Throws [dio_.DioException] on non-2xx response'),
+        contains(
+          '/// Throws [ApiResponseException] for any other rejected status',
+        ),
       );
+      expect(src, contains('[ApiTransportException]'));
+      expect(src, isNot(contains('[dio_.DioException]')));
     });
   });
 
   // -------------------------------------------------------------------------
   // non-2xx error comment
   // -------------------------------------------------------------------------
-  group('ServiceGenerator — non-2xx error comment', () {
-    test(
-      'operation with 400 response → source contains NOTE comment listing non-2xx codes',
-      () {
-        final doc = _makeDoc(
-          operations: [
-            const OperationItem(
-              path: '/users',
-              method: 'post',
-              operationId: 'createUser',
-              tags: ['user'],
-              parameters: [],
-              responses: {
-                '200': _ok200,
-                '400': ResponseObject(statusCode: '400'),
-              },
-              security: [],
-            ),
-          ],
-        );
-        final src = _source(doc, 'services/user_api.dart');
-        expect(src, contains('// NOTE: only 2xx responses are handled'));
-        expect(src, contains('400'));
-        expect(src, isNot(contains('// TODO:')));
-      },
-    );
+  group('ServiceGenerator — non-2xx responses', () {
+    test('operation with 400 response → source declares its exception', () {
+      final doc = _makeDoc(
+        operations: [
+          const OperationItem(
+            path: '/users',
+            method: 'post',
+            operationId: 'createUser',
+            tags: ['user'],
+            parameters: [],
+            responses: {
+              '200': _ok200,
+              '400': ResponseObject(statusCode: '400'),
+            },
+            security: [],
+          ),
+        ],
+      );
+      final src = _source(doc, 'services/user_api.dart');
+      expect(
+        src,
+        contains(
+          'final class CreateUser400Exception extends ApiResponseException',
+        ),
+      );
+      expect(src, contains('/// Throws [CreateUser400Exception] on 400.'));
+      expect(src, isNot(contains('// NOTE:')));
+      expect(src, isNot(contains('// TODO:')));
+    });
 
     test(
       'operation with only 2xx responses → source does NOT contain error comment',

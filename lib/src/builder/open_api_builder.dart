@@ -8,6 +8,7 @@ import '../decimal_type.dart';
 import '../dependency_check.dart';
 import '../generator/aggregator_generator.dart';
 import '../generator/model_generator.dart';
+import '../generator/runtime_generator.dart';
 import '../generator/service_generator.dart';
 import '../generator/strong_scalars.dart';
 import '../generator_config.dart';
@@ -90,7 +91,22 @@ final class OpenApiBuilder implements Builder {
     // generators all read that single plan.
     // Dart class names generated outside the models; every schema class must
     // stay clear of them, as all are exported from the same barrel.
+    if (kRuntimeClassNames.contains(escapeKeyword(config.clientName))) {
+      throw ArgumentError(
+        'dart_openapi_generator: "client_name" is "${config.clientName}", '
+        'the name of a generated runtime class. Choose another one.',
+      );
+    }
+    final barrelFileName = '${barrelBaseName(config.outputDir)}.dart';
+    if (runtimeFiles.containsKey(barrelFileName)) {
+      throw ArgumentError(
+        'dart_openapi_generator: the barrel of "output_dir" '
+        '"${config.outputDir}" would replace the generated "$barrelFileName". '
+        'Choose another directory name.',
+      );
+    }
     final reservedNames = {
+      ...kRuntimeClassNames,
       config.clientName,
       escapeKeyword(config.clientName),
       ...ServiceNames.forDocument(
@@ -112,6 +128,14 @@ final class OpenApiBuilder implements Builder {
       oneOfPlan: oneOfPlan,
       reservedClassNames: reservedNames,
     );
+    for (final name in parseResult.document.schemas.keys) {
+      if (kRuntimeClassNames.contains(toClassIdentifier(name))) {
+        onWarning(
+          'Schema "$name" is generated as "${registry.dartClassName(name)}": '
+          '"${toClassIdentifier(name)}" is a generated runtime class.',
+        );
+      }
+    }
     final layout = ModelLayout.build(
       parseResult.document,
       registry,
@@ -143,14 +167,16 @@ final class OpenApiBuilder implements Builder {
       modelClassNames: registry.dartClassNames.toSet(),
     ).generate(parseResult.document, config);
 
-    final allFiles = {...modelFiles, ...serviceFiles, ...aggregatorFiles};
+    final allFiles = {
+      ...runtimeFiles,
+      ...modelFiles,
+      ...serviceFiles,
+      ...aggregatorFiles,
+    };
     final files = FileWriter(
       onLog: config.debugLogging ? onWarning : null,
       onWarning: onWarning,
-    ).prepare(
-      allFiles,
-      barrelFileName: '${barrelBaseName(config.outputDir)}.dart',
-    );
+    ).prepare(allFiles, barrelFileName: barrelFileName);
     return (files: files, warnings: warnings);
   }
 

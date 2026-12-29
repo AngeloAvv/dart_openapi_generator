@@ -105,6 +105,10 @@ paths:
                 $ref: '#/components/schemas/Category'
           description: A category
         "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
           description: Not found
       security:
         - bearerAuth: []
@@ -142,6 +146,11 @@ paths:
                   $ref: '#/components/schemas/User'
                 type: array
           description: A list of users
+          headers:
+            X-Total-Count:
+              description: Users matching the query, across all pages.
+              schema:
+                type: integer
       security:
         - bearerAuth: []
       summary: List all users
@@ -410,6 +419,13 @@ paths:
         - Users
 components:
   schemas:
+    Problem:
+      properties:
+        message:
+          type: string
+      required:
+        - message
+      type: object
     Category:
       properties:
         children:

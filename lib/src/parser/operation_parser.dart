@@ -376,20 +376,40 @@ final class OperationParser {
     // Responses
     final responsesRaw = op['responses'] as Map? ?? {};
     final responses = <String, ResponseObject>{};
-    responsesRaw.forEach((statusCode, responseRaw) {
-      if (responseRaw is! Map) return;
+    // `200` is parsed first: a `201` with a schema of its own must not take
+    // the model name of the `200` one.
+    final ordered = [
+      for (final first in [true, false])
+        for (final entry in responsesRaw.entries)
+          if ((entry.key.toString() == '200') == first) entry,
+    ];
+    Object? schema200;
+    for (final MapEntry(key: statusCode, value: responseRaw) in ordered) {
+      if (responseRaw is! Map) continue;
+      final code = statusCode.toString();
       final (response, responsePointer) = _followRefs(
         Map<String, dynamic>.from(responseRaw),
         '$pointer/responses/$statusCode',
         'response',
       );
-      responses[statusCode.toString()] = _parseResponse(
+      final rawSchema = _rawSchema(response);
+      String? modelSuffix;
+      if (code == '201' &&
+          rawSchema != null &&
+          schema200 != null &&
+          '$schema200' != '$rawSchema' &&
+          _namesModel(responses['200']?.schema, '${baseName}Response')) {
+        modelSuffix = 'Status201Response';
+      }
+      if (code == '200') schema200 = rawSchema;
+      responses[code] = _parseResponse(
         response,
-        statusCode.toString(),
+        code,
         responsePointer,
-        '$baseName${responseSuffix(statusCode.toString())}',
+        '$baseName${modelSuffix ?? responseSuffix(code)}',
+        modelSuffix,
       );
-    });
+    }
 
     return () => OperationItem(
       path: path,
@@ -682,14 +702,37 @@ final class OperationParser {
     );
   }
 
+  /// The raw schema of the content a generated method decodes, if any.
+  static Object? _rawSchema(Map<String, dynamic> response) {
+    final content = response['content'];
+    if (content is! Map) return null;
+    final mediaType = selectMediaType(content.keys.map((k) => k.toString()));
+    final media = content[mediaType];
+    return media is Map ? media['schema'] : null;
+  }
+
+  /// Whether the inline [schema] of a response gives its name, [owner], to a
+  /// model: its own or the one of its items.
+  static bool _namesModel(SchemaObject? schema, String owner) =>
+      switch (schema) {
+        ObjectSchema(name: null) ||
+        EnumSchema(name: null) ||
+        OneOfSchema(name: null) ||
+        AllOfSchema(name: null) => true,
+        ArraySchema(:final items) =>
+          items.name?.startsWith(owner) ?? _namesModel(items, owner),
+        _ => false,
+      };
+
   ResponseObject _parseResponse(
     Map<String, dynamic> raw,
     String statusCode,
     String pointer,
     String owner,
+    String? modelSuffix,
   ) {
     final description = raw['description'] as String?;
-    _resolveHeaders(raw['headers'], '$pointer/headers');
+    final headers = _parseHeaders(raw['headers'], '$pointer/headers');
     final content = raw['content'] as Map? ?? const {};
 
     final mediaType = selectMediaType(content.keys.map((k) => k.toString()));
@@ -713,6 +756,8 @@ final class OperationParser {
           schema == null
               ? null
               : _schemaParser.nameResponseItems(schema, owner),
+      headers: headers,
+      modelSuffix: modelSuffix,
     );
   }
 
@@ -739,19 +784,24 @@ final class OperationParser {
     );
   }
 
-  /// Header values are not part of the service return type. Still resolve
-  /// their references so their models, dependencies and errors are retained.
-  void _resolveHeaders(Object? headers, String pointer) {
-    if (headers is! Map) return;
+  /// The headers of a response. Their references are resolved, so their
+  /// models, dependencies and errors are retained, also for the headers of
+  /// a multipart part, which are not generated. `Content-Type` is left out of
+  /// the result, as the specification says.
+  List<HeaderObject> _parseHeaders(Object? headers, String pointer) {
+    if (headers is! Map) return const [];
+    final parsed = <HeaderObject>[];
     for (final MapEntry(:key, :value) in headers.entries) {
       if (value is! Map) continue;
+      final name = key.toString();
       final (header, source) = _followRefs(
         Map<String, dynamic>.from(value),
-        '$pointer/${_encodePointerSegment(key.toString())}',
+        '$pointer/${_encodePointerSegment(name)}',
         'header',
       );
+      SchemaObject? parsedSchema;
       if (header['schema'] case final Map schema) {
-        _schemaParser.parse(
+        parsedSchema = _schemaParser.parse(
           Map<String, dynamic>.from(schema),
           '$source/schema',
         );
@@ -765,7 +815,18 @@ final class OperationParser {
           }
         }
       }
+      if (name.toLowerCase() == 'content-type') continue;
+      parsed.add(
+        HeaderObject(
+          name: name,
+          description: header['description'] as String?,
+          required: header['required'] == true,
+          deprecated: header['deprecated'] == true,
+          schema: parsedSchema,
+        ),
+      );
     }
+    return parsed;
   }
 
   Map<String, EncodingObject> _parseEncoding(Object? raw, String pointer) {
@@ -773,7 +834,7 @@ final class OperationParser {
     final encodings = <String, EncodingObject>{};
     for (final MapEntry(:key, :value) in raw.entries) {
       if (value is! Map) continue;
-      _resolveHeaders(
+      _parseHeaders(
         value['headers'],
         '$pointer/${_encodePointerSegment(key.toString())}/headers',
       );

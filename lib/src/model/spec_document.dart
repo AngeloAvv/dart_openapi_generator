@@ -288,6 +288,27 @@ final class EncodingObject {
   });
 }
 
+/// An OpenAPI Header Object of a response.
+///
+/// [schema] is null for a header described by `content`, whose value stays
+/// the text that was sent.
+@immutable
+final class HeaderObject {
+  final String name;
+  final String? description;
+  final bool required;
+  final bool deprecated;
+  final SchemaObject? schema;
+
+  const HeaderObject({
+    required this.name,
+    this.description,
+    this.required = false,
+    this.deprecated = false,
+    this.schema,
+  });
+}
+
 /// An OpenAPI Response Object for a single HTTP status code.
 ///
 /// [statusCode] is the string key from the responses map (e.g., `"200"`,
@@ -305,11 +326,21 @@ final class ResponseObject {
   final String? mediaType;
   final SchemaObject? schema;
 
+  /// The declared headers, without `Content-Type` (the specification ignores
+  /// it).
+  final List<HeaderObject> headers;
+
+  /// What follows the operation name in the name of an inline model of this
+  /// response; null for the one [statusCode] gives.
+  final String? modelSuffix;
+
   const ResponseObject({
     required this.statusCode,
     this.description,
     this.mediaType,
     this.schema,
+    this.headers = const [],
+    this.modelSuffix,
   });
 
   /// How [mediaType] is decoded; null when the response has no content.
