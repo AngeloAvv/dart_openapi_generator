@@ -104,6 +104,77 @@ void main() {
     expect(size.constraints, {'default': 9, 'deprecated': true});
   });
 
+  group('the default of a property several members declare', () {
+    Map<String, dynamic> x(int value) => {
+      'type': 'object',
+      'properties': {
+        'x': {'type': 'integer', 'default': value},
+      },
+    };
+    Map<String, dynamic> ref(String name) => {
+      r'$ref': '#/components/schemas/$name',
+    };
+
+    Object? defaultOfX(Map<String, dynamic> schemas) {
+      final document = const OpenApiParser().parse({
+        'openapi': '3.1.0',
+        'info': {'title': 't', 'version': '1'},
+        'paths': <String, dynamic>{},
+        'components': {'schemas': schemas},
+      }, SourceMap.empty());
+      final root = document.schemas['Root'] as AllOfSchema;
+      return flattenAllOf(root).properties['x']!.constraints['default'];
+    }
+
+    test('does not depend on an inline allOf around a member', () {
+      for (final first in [
+        ref('Base'),
+        {
+          'allOf': [ref('Base')],
+        },
+        {
+          'allOf': [
+            {
+              'allOf': [ref('Base')],
+            },
+          ],
+        },
+      ]) {
+        expect(
+          defaultOfX({
+            'Base': x(1),
+            'Other': x(2),
+            'Root': {
+              'allOf': [first, ref('Other')],
+            },
+          }),
+          1,
+        );
+      }
+    });
+
+    test('comes from the shortest path to a shared composition', () {
+      final other = {'type': 'object', 'properties': <String, dynamic>{}};
+      expect(
+        defaultOfX({
+          'Shared': {
+            'allOf': [x(1), other],
+          },
+          'Middle': {
+            'allOf': [ref('Shared'), x(2)],
+          },
+          'Deep': {
+            'allOf': [ref('Middle'), other],
+          },
+          'Root': {
+            'allOf': [ref('Deep'), ref('Shared')],
+          },
+        }),
+        1,
+      );
+    });
+  });
+
   test('deprecated components are listed with their description', () {
     expect(document.deprecatedSchemas, {'Old': 'Gone.', 'Older': 'Gone.'});
   });

@@ -60,33 +60,15 @@ FlattenedAllOf flattenAllOf(
   final merged = Set<AllOfSchema>.identity();
   final conflicts = <String>[];
   Object? additionalProperties;
-  // The default of each property, an explicit null included, and how deep in
-  // inherited schemas it is declared.
-  final defaults = <String, ({int depth, Object? value})>{};
 
-  void merge(
-    AllOfSchema composition, {
-    required bool reported,
-    required int depth,
-  }) {
+  void merge(AllOfSchema composition, {required bool reported}) {
     // A composition reachable by several paths contributes once: the first
     // visit, in declaration order, already set every property and conflict.
     if (!merged.add(composition)) return;
     for (final member in composition.schemas) {
       switch (member) {
         case ObjectSchema():
-          final level = depth + (member.name == null ? 0 : 1);
           for (final prop in member.properties) {
-            final value = prop.constraints['default'];
-            if (value != null || prop.constraints['nullDefault'] == true) {
-              // The nearest declaration wins; a null among equals.
-              final found = defaults[prop.specName];
-              if (found == null ||
-                  level < found.depth ||
-                  level == found.depth && value == null) {
-                defaults[prop.specName] = (depth: level, value: value);
-              }
-            }
             final existing = properties[prop.specName];
             if (existing == null) {
               properties[prop.specName] = prop;
@@ -126,11 +108,7 @@ FlattenedAllOf flattenAllOf(
             additionalProperties ??= false;
           }
         case AllOfSchema():
-          merge(
-            member,
-            reported: reported && !owned(member),
-            depth: depth + (member.name == null ? 0 : 1),
-          );
+          merge(member, reported: reported && !owned(member));
         default:
           unmerged.add(member);
           if (reported) {
@@ -140,9 +118,8 @@ FlattenedAllOf flattenAllOf(
     }
   }
 
-  merge(schema, reported: true, depth: 0);
-  for (final MapEntry(key: name, value: (depth: _, :value))
-      in defaults.entries) {
+  merge(schema, reported: true);
+  for (final MapEntry(key: name, :value) in _nearestDefaults(schema).entries) {
     final property = properties[name]!;
     properties[name] = SchemaProperty(
       specName: property.specName,
@@ -168,6 +145,59 @@ FlattenedAllOf flattenAllOf(
     conflicts: conflicts,
   );
 }
+
+/// The default of each property [schema] merges, an explicit null included:
+/// the one declared the fewest named schemas away, whatever the order of the
+/// members. Among equals a null wins, then the first declaration.
+///
+/// The walk goes one level of named schemas at a time, so that a composition
+/// reachable by several paths counts at its shortest distance.
+Map<String, Object?> _nearestDefaults(AllOfSchema schema) {
+  final defaults = <String, Object?>{};
+  final visited = Set<SchemaObject>.identity();
+  var level = <SchemaObject>[schema];
+  while (level.isNotEmpty) {
+    final found = <String, Object?>{};
+    final next = <SchemaObject>[];
+
+    void collect(SchemaObject declaration) {
+      if (!visited.add(declaration)) return;
+      if (declaration is ObjectSchema) {
+        for (final SchemaProperty(:specName, :constraints)
+            in declaration.properties) {
+          final value = constraints['default'];
+          if (constraints['nullDefault'] == true) {
+            found[specName] = null;
+          } else if (value != null) {
+            found.putIfAbsent(specName, () => value);
+          }
+        }
+      } else if (declaration is AllOfSchema) {
+        for (final member in declaration.schemas) {
+          if (member.name == null || _isTransparent(member)) {
+            collect(member);
+          } else {
+            next.add(member);
+          }
+        }
+      }
+    }
+
+    level.forEach(collect);
+    for (final MapEntry(:key, :value) in found.entries) {
+      defaults.putIfAbsent(key, () => value);
+    }
+    level = next;
+  }
+  return defaults;
+}
+
+/// Whether [schema] is an `allOf` around a single `$ref`, which the parser
+/// gives the name of its target.
+bool _isTransparent(SchemaObject schema) =>
+    schema is AllOfSchema &&
+    schema.schemas.length == 1 &&
+    schema.schemas.single.name == schema.name;
 
 // Compared structurally: two primitives share a runtimeType but not a Dart
 // type when their primitiveType differs.
