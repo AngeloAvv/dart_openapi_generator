@@ -1,10 +1,13 @@
+import 'package:path/path.dart' as p;
+
 import '../model/openapi_parse_exception.dart';
 import '../model/schema_object.dart';
 import '../name_registry/name_converter.dart';
+import 'local_documents.dart';
 import 'schema_parser.dart';
 import 'source_map.dart';
 
-/// Resolves same-file `$ref` pointers in an OpenAPI document.
+/// Resolves local `$ref` pointers in an OpenAPI document.
 ///
 /// Implements eager resolution: all `$ref` values in `components/schemas`
 /// are resolved before [SpecParser] returns the [SpecDocument].
@@ -39,7 +42,9 @@ final class RefResolver {
   /// given: they are generated like component schemas.
   final _pointerSchemas = <String, SchemaObject>{};
 
-  RefResolver(this._document, this._sourceMap);
+  final LocalDocuments? documents;
+
+  RefResolver(this._document, this._sourceMap, {this.documents});
 
   /// The canonical form of the same-document reference [ref]: its fragment
   /// percent-decoded (RFC 6901 §6), with `~0`/`~1` escaping kept, so it is a
@@ -69,11 +74,75 @@ final class RefResolver {
     _schemaParser = parser;
   }
 
+  /// External pointers in order from the public import to its definition.
+  final _imports = <String, List<String>>{};
+
+  /// A component that imports a file gives that target its public name.
+  /// Reserve it before traversal so a direct reference encountered earlier
+  /// (or a self-reference in the file) uses that same model.
+  void registerImports(Map<String, dynamic> schemas) {
+    for (final entry in schemas.entries) {
+      final raw = entry.value;
+      if (raw is! Map) continue;
+      final ref = raw[r'$ref'];
+      if (ref is! String || ref.startsWith('#')) continue;
+      var caller = '#/components/schemas/${_encode(entry.key)}';
+      var target = location(ref, caller);
+      // Stop at an existing binding, including a cycle. Resolution below
+      // reports circular aliases and preserves annotations on each hop.
+      while (!target.startsWith('#') && !_pointerNames.containsKey(target)) {
+        _pointerNames[target] = entry.key;
+        (_imports[entry.key] ??= []).add(target);
+        final next = objectAt(target, caller)[r'$ref'];
+        if (next is! String) break;
+        caller = target;
+        target = location(next, caller);
+      }
+    }
+  }
+
+  /// Inheritance-style discriminators are read from the raw component
+  /// definitions. Expose the imported definitions and translate their mapping
+  /// targets to the names assigned in the entry document.
+  Map<String, dynamic> componentDefinitions(Map<String, dynamic> schemas) {
+    if (_imports.isEmpty) return schemas;
+    final definitions = {...schemas};
+    for (final entry in schemas.entries) {
+      final imported = _imports[entry.key]?.last;
+      final pointer = imported ?? '#/components/schemas/${_encode(entry.key)}';
+      final raw = imported == null ? entry.value : objectAt(pointer, pointer);
+      if (raw is! Map) continue;
+      final discriminator = raw['discriminator'];
+      if (discriminator is! Map) continue;
+
+      String mapped(String target) {
+        final ref = _mappingReference(target, pointer);
+        if (ref == null) return target;
+        return _pointerNames[location(ref, pointer)] ?? target;
+      }
+
+      definitions[entry.key] = {
+        ...raw,
+        'discriminator': {
+          ...discriminator,
+          if (discriminator['mapping'] case final Map mapping)
+            'mapping': mapping.map((k, v) => MapEntry(k, mapped(v.toString()))),
+          if (discriminator['defaultMapping'] case final String target)
+            'defaultMapping': mapped(target),
+        },
+      };
+    }
+    return definitions;
+  }
+
   /// Makes later resolutions of the component [name] return [schema], for a
   /// component that was rebuilt after it was first parsed. A reference that
   /// resolves with `inherit: true` still gets the original component.
   void replaceComponent(String name, SchemaObject schema) {
-    _replaced['/components/schemas/${_encode(name)}'] = schema;
+    _replaced['#/components/schemas/${_encode(name)}'] = schema;
+    for (final pointer in _imports[name] ?? const <String>[]) {
+      _replaced[pointer] = schema;
+    }
   }
 
   static String _encode(String segment) =>
@@ -83,7 +152,7 @@ final class RefResolver {
   /// a [SchemaObject].
   ///
   /// Throws [OpenApiParseException] if:
-  ///   - [ref] does not start with `'#/'` (external refs are unsupported in v0.1.0)
+  ///   - [ref] is not a local file or JSON Pointer
   ///   - The pointed-to location does not exist in the document
   ///
   /// With [inherit] the original component is returned even when it was
@@ -94,10 +163,7 @@ final class RefResolver {
     String callerPointer, {
     bool inherit = false,
   }) {
-    _requireSameDocument(ref, callerPointer);
-
-    // Convert '#/components/schemas/Foo' → '/components/schemas/Foo'
-    final pointer = canonical(ref).substring(1);
+    final pointer = location(ref, callerPointer);
 
     if (!inherit && _replaced.containsKey(pointer)) {
       return _replaced[pointer]!;
@@ -115,24 +181,42 @@ final class RefResolver {
 
     _inProgress.add(pointer);
     try {
-      final rawSchema = _navigateTo(pointer, callerPointer);
-      final segments = pointer.split('/');
+      final rawSchema = objectAt(pointer, callerPointer);
+      final hash = pointer.indexOf('#');
+      final segments = pointer.substring(hash + 1).split('/');
       // A component schema keeps its key as its name, e.g.
       // '/components/schemas/User' → 'User'. Any other target gets a name
       // derived from its pointer.
-      final isComponent = _isComponentSchema(segments);
+      final isComponent = hash == 0 && _isComponentSchema(segments);
       final componentName =
           isComponent
               ? _unescape(segments.last)
-              : (_pointerNames[pointer] = _schemaParser.allocateClassName(
-                _nameFromPointer(segments),
-              ));
+              : _pointerNames[pointer] ??= _schemaParser.allocateClassName(
+                segments.length == 1
+                    ? p.basenameWithoutExtension(
+                      Uri.parse(pointer.substring(0, hash)).toFilePath(),
+                    )
+                    : _nameFromPointer(segments),
+              );
 
       final schema = _schemaParser.parseWithName(
         rawSchema,
         pointer,
         componentName,
       );
+      if (rawSchema[r'$ref'] is String && isCyclicRef(schema)) {
+        // Only a return to this exact pointer is an alias loop. A recursive
+        // property can reach an in-progress object through a different alias
+        // with the same public name. Never cache that temporary back-reference.
+        if (cyclicRefPointer(schema) == pointer) {
+          throw OpenApiParseException(
+            'Circular \$ref chain while resolving schema "$pointer".',
+            jsonPointer: pointer,
+            sourceSpan: _sourceMap.spanAt(pointer),
+          );
+        }
+        return schema;
+      }
       _resolved[pointer] = schema;
       if (!isComponent) _pointerSchemas[componentName] = schema;
       return schema;
@@ -141,14 +225,33 @@ final class RefResolver {
     }
   }
 
-  /// The spec name of the schema [ref] points at when it is not a component
-  /// schema (`#/components/schemas/Order/$defs/Cat` → `OrderCat`), resolving it
-  /// if nothing referenced it yet; null for a component reference or a value
-  /// that is not a pointer (a bare schema name).
-  String? pointerTargetName(String ref, String callerPointer) {
-    if (!ref.startsWith('#/')) return null;
-    final segments = canonical(ref).substring(1).split('/');
-    if (_isComponentSchema(segments)) return null;
+  /// A bare discriminator name belongs to the document declaring the
+  /// discriminator. Leave entry names intact, but qualify imported names so
+  /// both unions and inheritance can look up their assigned component names.
+  String? _mappingReference(String value, String caller) {
+    if (value.contains('#') || value.contains('/')) return value;
+    final file = documents?.resolveFile('', caller) ?? '';
+    final document = file.isEmpty ? _document : documents!.load(file);
+    final components = document['components'];
+    final schemas = components is Map ? components['schemas'] : null;
+    if (schemas is Map && schemas.containsKey(value)) {
+      if (file.isEmpty) return null;
+      return '#/components/schemas/${Uri.encodeComponent(_encode(value))}';
+    }
+    const extensions = {'.yaml', '.yml', '.json'};
+    return documents != null &&
+            extensions.contains(p.extension(value).toLowerCase())
+        ? value
+        : null;
+  }
+
+  String? pointerTargetName(String value, String callerPointer) {
+    final ref = _mappingReference(value, callerPointer);
+    if (ref == null) return null;
+    final pointer = location(ref, callerPointer);
+    if (pointer.startsWith('#/') && _isComponentSchema(pointer.split('/'))) {
+      return null;
+    }
     final target = resolve(ref, callerPointer);
     return isCyclicRef(target) ? cyclicRefTargetName(target) : target.name;
   }
@@ -183,12 +286,11 @@ final class RefResolver {
   /// Resolves [ref] to the raw (unparsed) object it points at, for Reference
   /// Objects that are not schemas — e.g. `#/components/parameters/TenantId`.
   ///
-  /// Throws [OpenApiParseException] if [ref] is not a same-document reference
+  /// Throws [OpenApiParseException] if [ref] is not a local reference
   /// or its target does not exist or is not a map. The error points at
   /// [callerPointer], the location of the Reference Object.
   Map<String, dynamic> resolveObject(String ref, String callerPointer) {
-    _requireSameDocument(ref, callerPointer);
-    return _navigateTo(canonical(ref).substring(1), callerPointer);
+    return objectAt(location(ref, callerPointer), callerPointer);
   }
 
   /// Whether the raw schema [raw], or the component it `$ref`s (followed
@@ -196,19 +298,20 @@ final class RefResolver {
   /// as `true`. The members of an `allOf` wrapper are inspected too, however
   /// they are reached. An unresolvable reference counts as not declaring it:
   /// the parse of the schema itself reports it.
-  bool declaresFlag(Map raw, String flag) =>
-      _declaresFlag(raw, flag, <String>{});
+  bool declaresFlag(Map raw, String flag, String caller) =>
+      _declaresFlag(raw, flag, caller, <String>{});
 
-  bool _declaresFlag(Map raw, String flag, Set<String> seen) {
+  bool _declaresFlag(Map raw, String flag, String caller, Set<String> seen) {
     if (raw[flag] == true) return true;
     final ref = raw[r'$ref'];
     if (ref is String) {
       // Schema parsing follows the reference and ignores its `allOf`
       // siblings, so they must not add a flag either.
-      if (!ref.startsWith('#/') || !seen.add(ref)) return false;
       try {
-        final target = _navigateTo(canonical(ref).substring(1), '#');
-        return _declaresFlag(target, flag, seen);
+        final pointer = location(ref, caller);
+        if (!seen.add(pointer)) return false;
+        final target = objectAt(pointer, caller);
+        return _declaresFlag(target, flag, pointer, seen);
       } on OpenApiParseException {
         // Reported by the parse of the schema itself.
         return false;
@@ -217,32 +320,64 @@ final class RefResolver {
     final allOf = raw['allOf'];
     if (allOf is List) {
       for (final member in allOf) {
-        if (member is Map && _declaresFlag(member, flag, seen)) return true;
+        if (member is Map && _declaresFlag(member, flag, caller, seen)) {
+          return true;
+        }
       }
     }
     return false;
   }
 
-  void _requireSameDocument(String ref, String callerPointer) {
-    if (!ref.startsWith('#/')) {
+  static final _remote = RegExp(r'^(https?:|//)', caseSensitive: false);
+
+  /// The identity used for caches, cycle detection and source locations.
+  String location(String ref, String callerPointer) {
+    final hash = ref.indexOf('#');
+    final path = hash < 0 ? ref : ref.substring(0, hash);
+    final fragment = hash < 0 ? '#' : canonical(ref.substring(hash));
+    Never fail(String reason) =>
+        throw OpenApiParseException(
+          'Invalid \$ref "$ref". $reason',
+          jsonPointer: callerPointer,
+          sourceSpan: _sourceMap.spanAt(callerPointer),
+        );
+    if (path.isNotEmpty && _remote.hasMatch(path)) {
+      fail('Remote references are not supported. Use a local file.');
+    }
+    if (path.isNotEmpty && documents == null) {
+      fail('Resolving a local file requires an input spec path.');
+    }
+    if (fragment != '#' && !fragment.startsWith('#/')) {
+      fail('Expected a JSON Pointer fragment starting with "#/".');
+    }
+    try {
+      final file = documents?.resolveFile(path, callerPointer) ?? '';
+      if (file.isEmpty && fragment == '#') fail('Expected a JSON Pointer.');
+      return '$file$fragment';
+    } on FormatException catch (error) {
+      fail(error.message);
+    } on ArgumentError catch (error) {
+      fail(error.toString());
+    } on UnsupportedError catch (error) {
+      fail(error.toString());
+    }
+  }
+
+  Map<String, dynamic> objectAt(String pointer, String callerPointer) {
+    final hash = pointer.indexOf('#');
+    final file = pointer.substring(0, hash);
+    final segments = pointer.substring(hash + 1).split('/').skip(1);
+    dynamic current;
+    try {
+      current = file.isEmpty ? _document : documents!.load(file);
+    } on FormatException catch (error) {
       throw OpenApiParseException(
-        'External \$ref is not supported in v0.1.0 (planned for v0.2.x): "$ref". '
-        'Only same-document references starting with "#/" are supported.',
+        'Cannot resolve \$ref "$pointer". ${error.message}',
         jsonPointer: callerPointer,
         sourceSpan: _sourceMap.spanAt(callerPointer),
       );
     }
-  }
-
-  /// Navigates to [pointer] (e.g., `'/components/schemas/User'`) within [_document].
-  ///
-  /// Throws [OpenApiParseException] if any segment along the path is missing.
-  Map<String, dynamic> _navigateTo(String pointer, String callerPointer) {
-    // [pointer] is already canonical (see [canonical]).
-    // pointer starts with '/', split skips the empty leading segment
-    final segments = pointer.split('/').skip(1).toList();
-    dynamic current = _document;
-    var currentPointer = '#';
+    var currentPointer = '$file#';
 
     for (final segment in segments) {
       // RFC 6901: unescape '~1' → '/', '~0' → '~'
@@ -258,7 +393,7 @@ final class RefResolver {
                 : null;
         if (index == null || index >= current.length) {
           throw OpenApiParseException(
-            '\$ref target not found: "#$pointer". '
+            '\$ref target not found: "$pointer". '
             '"$currentPointer" is not a valid index of the array '
             '(${current.length} items).',
             jsonPointer: callerPointer,
@@ -270,7 +405,7 @@ final class RefResolver {
       }
       if (current is! Map) {
         throw OpenApiParseException(
-          'Cannot navigate to "#$pointer": '
+          'Cannot navigate to "$pointer": '
           '"$currentPointer" is not a map or an array '
           '(found ${current.runtimeType}).',
           jsonPointer: callerPointer,
@@ -279,7 +414,7 @@ final class RefResolver {
       }
       if (!current.containsKey(unescaped)) {
         throw OpenApiParseException(
-          '\$ref target not found: "#$pointer". '
+          '\$ref target not found: "$pointer". '
           'The path "$currentPointer" does not exist in this document.',
           jsonPointer: callerPointer,
           sourceSpan: _sourceMap.spanAt(callerPointer),
@@ -290,12 +425,13 @@ final class RefResolver {
 
     if (current is! Map) {
       throw OpenApiParseException(
-        '\$ref target "#$pointer" must be an object (map), '
+        '\$ref target "$pointer" must be an object (map), '
         'but found ${current.runtimeType}.',
         jsonPointer: callerPointer,
         sourceSpan: _sourceMap.spanAt(callerPointer),
       );
     }
+    if (file.isNotEmpty) documents!.targets.add(current);
     return Map<String, dynamic>.from(current);
   }
 }

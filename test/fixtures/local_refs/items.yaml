@@ -1,0 +1,16 @@
+openapi: 3.1.0
+paths:
+  /items:
+    $ref: paths/items.yaml
+  /items/latest:
+    $ref: paths/items.yaml
+    post:
+      operationId: createLatestItem
+      tags: [Items]
+      requestBody:
+        $ref: './common.yaml#/Body'
+      responses:
+        '201':
+          $ref: './common.yaml#/Created'
+  /health:
+    $ref: 'common.yaml#/Health'

@@ -523,7 +523,7 @@ final class OperationParser {
       // Canonical, so an encoded and a plain spelling are one reference and
       // errors point at the location the SourceMap knows.
       final rawRef = map[r'$ref'] as String;
-      final ref = RefResolver.canonical(rawRef);
+      final ref = _refResolver.location(rawRef, current);
       if (!visited.add(ref)) {
         throw OpenApiParseException(
           'Circular \$ref chain while resolving $what: "$ref".',
@@ -535,9 +535,7 @@ final class OperationParser {
         final value = map[key];
         if (value is String) overrides.putIfAbsent(key, () => value);
       }
-      // The resolver decodes the raw reference itself: decoding twice would
-      // turn an encoded `%25` into a percent escape.
-      map = _refResolver.resolveObject(rawRef, current);
+      map = _refResolver.objectAt(ref, current);
       current = ref;
     }
     if (overrides.isNotEmpty) map = {...map, ...overrides};
@@ -567,7 +565,7 @@ final class OperationParser {
       // Canonical, so an encoded and a plain spelling are one reference and
       // errors point at the location the SourceMap knows.
       final rawRef = map[r'$ref'] as String;
-      final ref = RefResolver.canonical(rawRef);
+      final ref = _refResolver.location(rawRef, current);
       if (!visited.add(ref)) {
         throw OpenApiParseException(
           'Circular \$ref chain while resolving path item: "$ref".',
@@ -575,9 +573,7 @@ final class OperationParser {
           sourceSpan: _sourceMap.spanAt(current),
         );
       }
-      // The resolver decodes the raw reference itself: decoding twice would
-      // turn an encoded `%25` into a percent escape.
-      map = _refResolver.resolveObject(rawRef, current);
+      map = _refResolver.objectAt(ref, current);
       current = ref;
       layers.add((map, current));
     }
@@ -640,7 +636,10 @@ final class OperationParser {
                   '$base${suffix}Request',
                 )
                 : null,
-        encoding: _parseEncoding(mediaTypeObject?['encoding']),
+        encoding: _parseEncoding(
+          mediaTypeObject?['encoding'],
+          '$pointer/content/${_encodePointerSegment(mediaType ?? '')}/encoding',
+        ),
         suffix: suffix,
       );
     }
@@ -667,6 +666,7 @@ final class OperationParser {
     String owner,
   ) {
     final description = raw['description'] as String?;
+    _resolveHeaders(raw['headers'], '$pointer/headers');
     final content = raw['content'] as Map? ?? const {};
 
     final mediaType = selectMediaType(content.keys.map((k) => k.toString()));
@@ -716,19 +716,53 @@ final class OperationParser {
     );
   }
 
-  Map<String, EncodingObject> _parseEncoding(Object? raw) {
+  /// Header values are not part of the service return type. Still resolve
+  /// their references so their models, dependencies and errors are retained.
+  void _resolveHeaders(Object? headers, String pointer) {
+    if (headers is! Map) return;
+    for (final MapEntry(:key, :value) in headers.entries) {
+      if (value is! Map) continue;
+      final (header, source) = _followRefs(
+        Map<String, dynamic>.from(value),
+        '$pointer/${_encodePointerSegment(key.toString())}',
+        'header',
+      );
+      if (header['schema'] case final Map schema) {
+        _schemaParser.parse(
+          Map<String, dynamic>.from(schema),
+          '$source/schema',
+        );
+      } else if (header['content'] case final Map content) {
+        for (final entry in content.entries) {
+          if (entry.value case {'schema': final Map schema}) {
+            _schemaParser.parse(
+              Map<String, dynamic>.from(schema),
+              '$source/content/${_encodePointerSegment(entry.key.toString())}/schema',
+            );
+          }
+        }
+      }
+    }
+  }
+
+  Map<String, EncodingObject> _parseEncoding(Object? raw, String pointer) {
     if (raw is! Map) return const {};
-    return {
-      for (final MapEntry(:key, :value) in raw.entries)
-        if (value is Map)
-          key.toString(): EncodingObject(
-            contentType: value['contentType'] as String?,
-            style: value['style'] as String?,
-            explode: value['explode'] as bool?,
-            allowReserved: value['allowReserved'] as bool? ?? false,
-            hasHeaders: value['headers'] is Map,
-          ),
-    };
+    final encodings = <String, EncodingObject>{};
+    for (final MapEntry(:key, :value) in raw.entries) {
+      if (value is! Map) continue;
+      _resolveHeaders(
+        value['headers'],
+        '$pointer/${_encodePointerSegment(key.toString())}/headers',
+      );
+      encodings[key.toString()] = EncodingObject(
+        contentType: value['contentType'] as String?,
+        style: value['style'] as String?,
+        explode: value['explode'] as bool?,
+        allowReserved: value['allowReserved'] as bool? ?? false,
+        hasHeaders: value['headers'] is Map,
+      );
+    }
+    return encodings;
   }
 
   /// Encodes a path segment for use in a JSON Pointer per RFC 6901.

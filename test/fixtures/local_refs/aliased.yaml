@@ -1,0 +1,13 @@
+openapi: 3.2.0
+components:
+  schemas:
+    Group:
+      type: object
+      properties:
+        direct: {$ref: 'schemas/definitions.yaml#/Person'}
+        member: {$ref: '#/components/schemas/Account'}
+        other: {$ref: 'links.yaml#/Owner'}
+    Account: {$ref: 'links.yaml#/Account'}
+    Animal: {$ref: 'links.yaml#/Base'}
+    Cat: {$ref: 'links.yaml#/Feline'}
+    Dog: {$ref: 'schemas/definitions.yaml#/Puppy'}

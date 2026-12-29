@@ -1,0 +1,4 @@
+Account: {$ref: '#/Owner'}
+Owner: {$ref: 'schemas/definitions.yaml#/Person'}
+Base: {$ref: 'schemas/definitions.yaml#/Creature'}
+Feline: {$ref: 'schemas/definitions.yaml#/Kitten'}

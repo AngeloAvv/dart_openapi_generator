@@ -16,13 +16,23 @@ import 'package:yaml/yaml.dart';
 final class SourceMap {
   final Map<String, SourceSpan> _spans;
 
-  const SourceMap(this._spans);
+  final SourceMap? Function(String)? _lookup;
+
+  const SourceMap(this._spans) : _lookup = null;
+
+  SourceMap.withDocuments(SourceMap root, this._lookup) : _spans = root._spans;
 
   /// Creates an empty [SourceMap] for JSON input (no span information available).
-  const SourceMap.empty() : _spans = const {};
+  const SourceMap.empty() : _spans = const {}, _lookup = null;
 
   /// Returns the [SourceSpan] recorded for [jsonPointer], or `null` if absent.
-  SourceSpan? spanAt(String jsonPointer) => _spans[jsonPointer];
+  SourceSpan? spanAt(String jsonPointer) {
+    final hash = jsonPointer.indexOf('#');
+    if (hash <= 0 || _lookup == null) return _spans[jsonPointer];
+    return _lookup(
+      jsonPointer.substring(0, hash),
+    )?.spanAt(jsonPointer.substring(hash));
+  }
 }
 
 /// Builds a [SourceMap] by recursively walking [root] (the result of

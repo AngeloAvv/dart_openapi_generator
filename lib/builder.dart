@@ -15,6 +15,5 @@ import 'src/generator_config.dart';
 /// out-of-band via `dart:io`.
 Builder dartOpenApiBuilder(BuilderOptions options) {
   final config = GeneratorConfig.fromBuilderOptions(options);
-  final result = OpenApiBuilder.generateFiles(config);
-  return OpenApiBuilder(config, result.files, result.warnings);
+  return OpenApiBuilder(config);
 }

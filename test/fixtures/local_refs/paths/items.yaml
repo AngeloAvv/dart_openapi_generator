@@ -1,0 +1,10 @@
+parameters:
+  - $ref: '../common.yaml#/Tenant'
+post:
+  operationId: createItem
+  tags: [Items]
+  requestBody:
+    $ref: '../common.yaml#/Body'
+  responses:
+    '201':
+      $ref: '../common.yaml#/Created'

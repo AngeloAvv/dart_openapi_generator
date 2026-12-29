@@ -15,7 +15,7 @@ Full documentation at **[docs.page/angeloavv/dart_openapi_generator](https://doc
 1. `build_runner` invokes the `dartOpenApiBuilder` factory once, synchronously — before it freezes its asset graph for the invocation.
 2. The factory reads `input_spec`/`output_dir` and other options from your `build.yaml`, loads the spec from disk (local files only — no HTTPS), and runs the full pipeline: parse into an internal document model (schemas, operations, security schemes), then `ModelGenerator`, `ServiceGenerator`, `AggregatorGenerator` emit Dart source, formatted with `dart_style`.
 3. The resulting `Builder` instance's `buildExtensions` declares the real, per-project list of output files computed in step 2 — so build_runner tracks every generated file in its asset graph from the start.
-4. `build()` itself just writes the precomputed files via `buildStep.writeAsString` — since they're declared outputs, downstream builders (e.g. your own `source_gen`-based builder) resolve them correctly in the same `build_runner build` invocation, no second pass needed.
+4. `build()` tracks the spec and its local references through the build step, regenerates if an input changed, and writes the declared files with `buildStep.writeAsString`. Downstream builders can resolve them in the same pass.
 
 Caching and cleanup of stale outputs are handled by build_runner's own incremental engine and `--delete-conflicting-outputs` — nothing to configure. See `HANDOVER-single-pass-build.md` for the full incident writeup behind this design.
 
@@ -58,6 +58,31 @@ Or watch for changes:
 ```sh
 dart run build_runner watch
 ```
+
+### Splitting a spec across files
+
+Each `$ref` resolves relative to the file containing it. For example, in
+`openapi/my_api.yaml` you can import a whole path item and a single schema.
+
+```yaml
+paths:
+  /users:
+    $ref: './paths/users.yaml'
+components:
+  schemas:
+    User:
+      $ref: './schemas/people.json#/User'
+```
+
+Inside `paths/users.yaml`, use `../schemas/people.json#/User` to reach the same
+model. A reference starting with `#/` stays in the current file. HTTP and
+HTTPS references fail the build.
+
+For `watch`, keep the files in the package's target sources. A directory such
+as `tool/openapi/` is included by default. For the `openapi/` directory above,
+include `openapi/**` in your target's `sources` alongside your other source
+patterns. Keep `$package$` and `lib/**` in that list. Restart `watch` when a
+change adds a new output file, since the builder declares output paths at startup.
 
 ## Configuration reference
 
@@ -278,7 +303,7 @@ final client = MyApiClient(
 | OpenAPI version | 3.x only (3.0, 3.1, 3.2). Version 2 (Swagger) is rejected. |
 | Spec formats | YAML and JSON |
 | Spec sources | Local file only — no remote/HTTPS spec URLs |
-| `$ref` | Same-file `$ref` only: schemas (a component, or any local pointer such as `#/components/schemas/Order/$defs/Address`, generated as a class named after the pointer, `OrderAddress`), parameters, request bodies, responses and path items (`components/pathItems`, or any local pointer), chains included |
+| `$ref` | Local YAML and JSON files, including chains and JSON Pointers, for schemas, parameters, request bodies, responses, headers and path items. See [Splitting a spec across files](#splitting-a-spec-across-files) |
 | Names | Any spec name becomes a valid, unique Dart identifier: non-identifier characters (`.`, `@`, `$`, ...) separate words, a leading digit is prefixed, collisions (with each other, with generated members, with Dart core types or with generated classes and files) get a numeric suffix or a trailing `_`; `package:dio` is imported with the prefix `dio_`, so its exports (`Response`, `Options`, ...) never collide with a schema; wire names are kept |
 | Primitive types | `string`, `integer`, `number`, `boolean` |
 | Formats | `date-time` → `DateTime` (via `date_time_converter`); `uuid` → `UuidValue` (via `uuid_type`); `decimal` → `Decimal` (via `decimal_type`); `date` → `DateTime` at UTC midnight (via `date_type`); `uri` and `uri-reference` → `Uri`; in a `multipart/form-data` body, `binary` (3.0) and `contentMediaType` (3.1) → `MultipartFile`; all other formats ignored |
