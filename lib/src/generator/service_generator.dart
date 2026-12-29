@@ -3374,7 +3374,9 @@ final class ServiceGenerator {
   String _escapePathText(String text) => text
       .replaceAll(r'\', r'\\')
       .replaceAll("'", r"\'")
-      .replaceAll(r'$', r'\$');
+      .replaceAll(r'$', r'\$')
+      .replaceAll('\n', r'\n')
+      .replaceAll('\r', r'\r');
 
   /// Unwraps anonymous compositions and references to scalar or array aliases.
   /// Named compositions with a generated class keep their own representation.
