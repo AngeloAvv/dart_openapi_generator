@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **An empty body of a scalar response is no cast error.** A number, boolean, enum, date or UUID response with an empty body failed with a `TypeError`. It is now `null` when nullable and a `StateError` otherwise. ([#59](https://github.com/AngeloAvv/dart_openapi_generator/issues/59))
 - **An `&` in an `allowReserved` value no longer adds a query pair.** `&` and `+` inside a value were written as they are, so `a&admin=true` sent a second pair and `+` was read as a space by many servers. They are now sent as `%26` and `%2B`. ([#125](https://github.com/AngeloAvv/dart_openapi_generator/issues/125))
 - **A query API key is sent once.** A field or pair of an `allowReserved` parameter with the name of the key was sent next to the credential. `apiKeyQueryAuth` now removes such pairs from the request path. ([#125](https://github.com/AngeloAvv/dart_openapi_generator/issues/125))
 

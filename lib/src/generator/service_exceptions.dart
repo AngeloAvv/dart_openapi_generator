@@ -161,19 +161,20 @@ extension _ExceptionGeneration on ServiceGenerator {
             final decoder = '_${_lowerFirst(error.className)}Body';
             // Dio delivers a JSON `""` and an absent body alike, as an empty
             // text or as null: a string that cannot be null is then empty.
-            final isString =
-                !type.isList &&
-                !type.isJsonValue &&
-                type.decodedClass == 'String';
-            final data = isString ? 'e.response?.data' : 'data';
-            readsData = readsData || !isString;
+            final keeps = _takesEmptyText(type, error.response.schema);
+            final data = keeps ? 'e.response?.data' : 'data';
+            readsData = readsData || !keeps;
             var source =
                 isSplit
                     ? '_errorJson(e.requestOptions, $data)'
                     : undecoded
                     ? '_jsonBody($data)'
                     : data;
-            if (isString && !type.dartType.endsWith('?')) {
+            // Parsed here, `""` is still the empty string.
+            if (!keeps && (isSplit || undecoded)) {
+              source = '_emptyAsNull($source)';
+            }
+            if (_isPlainString(type) && !type.isNullable) {
               source = "$source ?? ''";
             }
             body = '$decoder($source)';
@@ -391,8 +392,11 @@ dynamic _jsonBody(dynamic data) {
       if (textBody)
         const Code('''
 /// The text of a body, received as text or bytes; empty when there is none.
+/// Malformed UTF-8 is read as Dio reads it.
 String _textBody(Object? data) =>
-    data is List<int> ? utf8.decode(data) : data as String? ?? '';
+    data is List<int>
+        ? utf8.decode(data, allowMalformed: true)
+        : data as String? ?? '';
 
 '''),
     ];

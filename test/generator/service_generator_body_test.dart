@@ -744,9 +744,13 @@ void main() {
         method,
         contains('Future<Session> signIn(\n    SignInBody body, {'),
       );
-      expect(method, contains('data: body.toJson(),'));
+      final request = requestSource(
+        result.files['services/auth_api.dart']!,
+        'signIn',
+      );
+      expect(request, contains('data: body.toJson(),'));
       expect(
-        method,
+        request,
         contains('contentType: dio_.Headers.formUrlEncodedContentType,'),
       );
     });
@@ -761,12 +765,16 @@ void main() {
         method,
         contains('Future<Preview> getPreview(\n    PreviewBody body, {'),
       );
-      expect(method, contains('final formData = dio_.FormData();'));
+      final request = requestSource(
+        result.files['services/links_api.dart']!,
+        'getPreview',
+      );
+      expect(request, contains('final formData = dio_.FormData();'));
       expect(
-        method,
+        request,
         contains("formData.fields.add(MapEntry('url', body.url));"),
       );
-      expect(method, contains('data: formData,'));
+      expect(request, contains('data: formData,'));
     });
 
     test('every form body is typed: no request body warning', () async {
@@ -780,7 +788,7 @@ void main() {
         final src = methodSource(result.files['services/$file']!, method);
         expect(src, contains('$type body'), reason: method);
         expect(
-          src,
+          requestSource(result.files['services/$file']!, method),
           contains('Headers.formUrlEncodedContentType'),
           reason: method,
         );
@@ -821,20 +829,26 @@ void main() {
     test('JSON wins over XML and url-encoded, in body and response', () {
       final method = methodSource(pets, 'createPet');
       expect(method, contains('Future<Pet> createPet(\n    Pet body, {'));
-      expect(method, contains('data: body.toJson(),'));
+      final request = requestSource(pets, 'createPet');
+      expect(request, contains('data: body.toJson(),'));
       expect(method, isNot(contains('contentType')));
+      expect(request, isNot(contains('contentType')));
     });
 
     test('url-encoded wins over multipart', () {
-      final method = methodSource(pets, 'updatePetForm');
+      final method = requestSource(pets, 'updatePetForm');
       expect(method, contains('Headers.formUrlEncodedContentType'));
       expect(method, isNot(contains('FormData')));
+      expect(methodSource(pets, 'updatePetForm'), isNot(contains('FormData')));
     });
 
     test('merge-patch+json and a charset parameter are JSON', () {
       final method = methodSource(pets, 'patchPet');
       expect(method, contains('Future<Pet> patchPet('));
-      expect(method, contains("contentType: 'application/merge-patch+json',"));
+      expect(
+        requestSource(pets, 'patchPet'),
+        contains("contentType: 'application/merge-patch+json',"),
+      );
     });
 
     test('an image upload takes the content type from the caller', () {
@@ -905,7 +919,7 @@ void main() {
 
     test('a free-form body sends its map', () async {
       final result = await generateFixture('form_urlencoded.yaml');
-      final method = methodSource(
+      final method = requestSource(
         result.files['services/forms_api.dart']!,
         'putSettings',
       );
@@ -916,7 +930,7 @@ void main() {
   group('Fixture multipart.yaml', () {
     test('a free-form multipart body is FormData.fromMap', () async {
       final result = await generateFixture('multipart.yaml');
-      final method = methodSource(
+      final method = requestSource(
         result.files['services/tickets_api.dart']!,
         'importTickets',
       );
@@ -928,7 +942,7 @@ void main() {
 
     test('a vendor JSON part keeps its declared content type', () async {
       final result = await generateFixture('multipart.yaml');
-      final method = methodSource(
+      final method = requestSource(
         result.files['services/tickets_api.dart']!,
         'createTicket',
       );
@@ -953,7 +967,7 @@ void main() {
     );
 
     String method(List<SecurityRequirement> security) =>
-        methodSource(_source(_doc([op(security)])), 'getThing');
+        requestSource(_source(_doc([op(security)])), 'getThing');
 
     test('the requirements travel in the extra of the request', () {
       final source = method(const [

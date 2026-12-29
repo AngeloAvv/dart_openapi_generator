@@ -58,17 +58,21 @@ void main() {
     test('the preferred media type keeps the plain name', () {
       final source = methodSource(items, 'createItem');
       expect(source, contains('Item body'));
+      final request = requestSource(items, 'createItem');
       expect(source, isNot(contains('FormData')));
+      expect(request, isNot(contains('FormData')));
     });
 
     test('each other media type gets a suffixed, typed variant', () {
       expect(
         methodSource(items, 'createItemMultipart'),
-        allOf(contains('ItemUpload body'), contains('FormData')),
+        contains('ItemUpload body'),
       );
+      expect(requestSource(items, 'createItemMultipart'), contains('FormData'));
+      expect(methodSource(items, 'createItemForm'), contains('Item body'));
       expect(
-        methodSource(items, 'createItemForm'),
-        allOf(contains('Item body'), contains('formUrlEncodedContentType')),
+        requestSource(items, 'createItemForm'),
+        contains('formUrlEncodedContentType'),
       );
       expect(
         methodSource(items, 'createItemOctetStream'),

@@ -1,0 +1,128 @@
+openapi: 3.1.0
+info: { title: t, version: 1.0.0 }
+paths:
+  /int:
+    get:
+      operationId: intOp
+      responses:
+        '200': { description: d, content: { application/json: { schema: { type: integer } } } }
+  /nint:
+    get:
+      operationId: nintOp
+      responses:
+        '200': { description: d, content: { application/json: { schema: { type: [integer, 'null'] } } } }
+  /num:
+    get:
+      operationId: numOp
+      responses:
+        '200': { description: d, content: { application/json: { schema: { type: number } } } }
+  /bool:
+    get:
+      operationId: boolOp
+      responses:
+        '200': { description: d, content: { application/json: { schema: { type: boolean } } } }
+  /enum:
+    get:
+      operationId: enumOp
+      responses:
+        '200': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Color' } } } }
+  /nenum:
+    get:
+      operationId: nenumOp
+      responses:
+        '200': { description: d, content: { application/json: { schema: { anyOf: [ { $ref: '#/components/schemas/Color' }, { type: 'null' } ] } } } }
+  /int-enum:
+    get:
+      operationId: intEnumOp
+      responses:
+        '200': { description: d, content: { application/json: { schema: { type: integer, enum: [1, 2] } } } }
+  /blank-enum:
+    get:
+      operationId: blankEnumOp
+      responses:
+        '200': { description: d, content: { application/json: { schema: { type: string, enum: ['', 'a'] } } } }
+  /date:
+    get:
+      operationId: dateOp
+      responses:
+        '200': { description: d, content: { application/json: { schema: { type: string, format: date } } } }
+  /date-time:
+    get:
+      operationId: dateTimeOp
+      responses:
+        '200': { description: d, content: { application/json: { schema: { type: string, format: date-time } } } }
+  /uuid:
+    get:
+      operationId: uuidOp
+      responses:
+        '200': { description: d, content: { application/json: { schema: { type: string, format: uuid } } } }
+  /nuuid:
+    get:
+      operationId: nuuidOp
+      responses:
+        '200': { description: d, content: { application/json: { schema: { type: [string, 'null'], format: uuid } } } }
+  /decimal:
+    get:
+      operationId: decimalOp
+      responses:
+        '200': { description: d, content: { application/json: { schema: { type: string, format: decimal } } } }
+  /uri:
+    get:
+      operationId: uriOp
+      responses:
+        '200': { description: d, content: { application/json: { schema: { type: string, format: uri } } } }
+  /string:
+    get:
+      operationId: stringOp
+      responses:
+        '200': { description: d, content: { application/json: { schema: { type: string } } } }
+  /second-string:
+    get:
+      operationId: secondStringOp
+      responses:
+        '200': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
+        '201': { description: d, content: { application/json: { schema: { type: string } } } }
+        '202': { description: d, content: { application/json: { schema: { type: [string, 'null'] } } } }
+        '203': { description: d, content: { application/json: { schema: { type: integer } } } }
+  /bytes-second-string:
+    get:
+      operationId: bytesSecondStringOp
+      responses:
+        '200': { description: d, content: { application/octet-stream: {} } }
+        '201': { description: d, content: { application/json: { schema: { type: string } } } }
+  /int-bytes:
+    get:
+      operationId: intBytesOp
+      responses:
+        '200': { description: d, content: { application/json: { schema: { type: integer } } } }
+        '201': { description: d, content: { application/octet-stream: {} } }
+  /any-bytes:
+    get:
+      operationId: anyBytesOp
+      responses:
+        '200': { description: d, content: { application/json: { schema: {} } } }
+        '201': { description: d, content: { application/octet-stream: {} } }
+  /text-bytes:
+    get:
+      operationId: textBytesOp
+      responses:
+        '200': { description: d, content: { text/plain: {} } }
+        '201': { description: d, content: { application/octet-stream: {} } }
+  /dates:
+    get:
+      operationId: datesOp
+      responses:
+        '200':
+          description: d
+          headers:
+            X-When: { schema: { type: string, format: date } }
+            X-Days: { schema: { type: array, items: { type: string, format: date } } }
+        '201':
+          description: d
+          headers:
+            X-When: { schema: { type: string, format: date-time } }
+            X-Days: { schema: { type: array, items: { type: string, format: date-time } } }
+components:
+  schemas:
+    Item: { type: object, required: [name], properties: { name: { type: string } } }
+    Color: { type: string, enum: [red, blue] }

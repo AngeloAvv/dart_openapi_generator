@@ -61,10 +61,6 @@ final class _SuccessPlan {
   /// is `dynamic`, Dio is what reads an empty body as null and casts the rest.
   final String primaryShape;
 
-  /// Whether an empty body, which a `dynamic` Dio call delivers as `''`, is
-  /// read as null.
-  final bool emptyIsNull;
-
   const _SuccessPlan({
     required this.primary,
     required this.bodies,
@@ -72,7 +68,6 @@ final class _SuccessPlan {
     required this.requested,
     required this.dioType,
     this.primaryShape = 'void',
-    this.emptyIsNull = false,
   });
 
   /// Whether this plan asks `dynamic` of Dio where [primary] alone would not.
@@ -87,7 +82,6 @@ final class _SuccessPlan {
     requested: kind,
     dioType: dioType,
     primaryShape: primaryShape,
-    emptyIsNull: emptyIsNull,
   );
 }
 
@@ -160,7 +154,8 @@ extension _ResponseGeneration on ServiceGenerator {
     required bool required,
   }) {
     final types = [for (final h in declared) _headerType(h.schema)];
-    final agrees = types.every((t) => t.type == types.first.type);
+    // The decoder too: a `date` and a `date-time` are both a `DateTime`.
+    final agrees = types.every((t) => t == types.first);
     final type =
         agrees ? types.first : (type: 'String', decoder: null, model: null);
     return _Header(
@@ -323,16 +318,6 @@ extension _ResponseGeneration on ServiceGenerator {
             : shapes.length == 1
             ? shapes.single
             : 'dynamic';
-    // A body-less response, which answers with nothing, is no number.
-    final scalar =
-        returnType.scalar?.primitiveType ??
-        (returnType.isJsonValue ? returnType.decoder : null);
-    final emptyIsNull =
-        dioType == 'dynamic' &&
-        (primaryShape != 'dynamic' ||
-            (bodies.any((b) => b.$2.isVoid) &&
-                scalar != null &&
-                scalar != 'string'));
     return _SuccessPlan(
       primary: primary,
       bodies: bodies,
@@ -340,8 +325,30 @@ extension _ResponseGeneration on ServiceGenerator {
       requested: requested,
       dioType: dioType,
       primaryShape: primaryShape,
-      emptyIsNull: emptyIsNull,
     );
+  }
+
+  /// Whether [type] is a `String` read as it is, which the empty one is too.
+  bool _isPlainString(_ReturnType type) =>
+      !type.isList && !type.isJsonValue && type.decodedClass == 'String';
+
+  /// Whether the decoder of [type], generated for [schema], takes the empty
+  /// string. Where it does not, an empty body is no body: null.
+  bool _takesEmptyText(_ReturnType type, SchemaObject? schema) {
+    bool takes(SchemaObject schema) => switch (aliasTarget(
+      _effectiveSchema(schema),
+    )) {
+      final PrimitiveSchema s =>
+        s.primitiveType == 'string' &&
+            !s.isBinary &&
+            (s.format == 'uri' ||
+                s.format != 'date-time' &&
+                    !_scalars.isStrong(s.primitiveType, s.format)),
+      EnumSchema(:final values) => values.contains(''),
+      OneOfSchema(:final variants) => variants.any(takes),
+      _ => false,
+    };
+    return _isPlainString(type) || schema != null && takes(schema);
   }
 
   /// The `ResponseType` a request of [plan] names, if it has to name one.
@@ -385,7 +392,8 @@ extension _ResponseGeneration on ServiceGenerator {
     required _ResponseKind requested,
     required String shape,
     required String dataType,
-    bool emptyIsNull = false,
+    required bool emptyIsNull,
+    required bool nullIsEmpty,
   }) {
     final undecodedRequest =
         requested == _ResponseKind.text || requested == _ResponseKind.bytes;
@@ -397,37 +405,55 @@ extension _ResponseGeneration on ServiceGenerator {
     if (kind == _ResponseKind.json && undecodedRequest) {
       source = '_jsonBody($data)';
       type = 'dynamic';
-    } else if (kind == _ResponseKind.json && emptyIsNull) {
-      source = '_emptyAsNull($data)';
     }
+    if (emptyIsNull) source = '_emptyAsNull($source)';
+    if (nullIsEmpty) source = "$source ?? ''";
+
     final cast = type != shape && shape != 'dynamic' && shape != 'Object?';
     return CodeExpression(Code(cast ? '$source as $shape?' : source));
   }
 
   /// The statements of a public method decoding `response.data` as the body
-  /// of [response].
+  /// of [response]. With [emptyString], a missing plain string is `''`.
   List<Code> _buildDecodeStatements(
     ResponseObject response,
     _SuccessPlan success, {
     Expression Function(Expression)? wrap,
     _ReturnType? type,
+    bool emptyString = false,
   }) {
     final returnType =
         type ?? success.bodies.firstWhere((b) => b.$1 == response).$2;
     final kind = _kindOf(response);
     final shape = _shapeOf(returnType, kind);
+    final isJson = kind == _ResponseKind.json;
+    final undecoded =
+        success.requested == _ResponseKind.text ||
+        success.requested == _ResponseKind.bytes;
+    // Where Dio would have cast the body, a failure is the one it throws.
+    final casts =
+        success.isWidened &&
+        (shape == 'List<dynamic>' || shape == 'Map<String, dynamic>');
     var source = _bodySource(
       'response.data',
       kind: kind,
       requested: success.requested,
       shape: shape,
       dataType: success.dioType,
-      emptyIsNull: success.emptyIsNull,
+      // Dio reads an empty body as null itself when the call names its type.
+      emptyIsNull:
+          isJson &&
+          (undecoded || success.dioType == 'dynamic') &&
+          !_takesEmptyText(returnType, response.schema),
+      nullIsEmpty:
+          emptyString &&
+          isJson &&
+          _isPlainString(returnType) &&
+          !returnType.isNullable,
     );
-    // Where Dio would have cast the body, a failure is the one it throws.
-    if (success.isWidened &&
-        kind == _ResponseKind.json &&
-        (shape == 'List<dynamic>' || shape == 'Map<String, dynamic>')) {
+    // A body that is no JSON, or of another shape, fails as it does when Dio
+    // is what reads it. What the model decoders throw stays outside.
+    if (isJson && (undecoded || casts)) {
       source = CodeExpression(
         Code('_readBody(response, () => ${_emit(source)})'),
       );
@@ -467,7 +493,14 @@ extension _ResponseGeneration on ServiceGenerator {
     List<Code> decode(ResponseObject response, _ReturnType type) =>
         type.isVoid || success.primary == null
             ? [wrap(literalNull).returned.statement]
-            : _buildDecodeStatements(response, success, wrap: wrap, type: type);
+            : _buildDecodeStatements(
+              response,
+              success,
+              wrap: wrap,
+              type: type,
+              // The primary body reads as in the plain method.
+              emptyString: response != success.primary,
+            );
     String text(List<Code> code) =>
         Block.of(code).accept(DartEmitter()).toString();
 

@@ -35,10 +35,13 @@ void main() {
       // `createItemMultipart` is an operation of the spec: it keeps its name
       // and its endpoint, the variant is numbered.
       expect(
-        methodSource(items, 'createItemMultipart'),
+        requestSource(items, 'createItemMultipart'),
         contains("'/items/multipart'"),
       );
-      expect(methodSource(items, 'createItemMultipart2'), contains("'/items'"));
+      expect(
+        requestSource(items, 'createItemMultipart2'),
+        contains("'/items'"),
+      );
     });
 
     test('an operation that sends no body has no variants', () {

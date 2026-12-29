@@ -766,14 +766,17 @@ final total = response.typedHeaders.xTotalCount; // int?
 
 - The body is decoded after the actual status: the exact `2xx` code, then `2XX`, then the
   primary response
+- An empty body of a value (a number, a boolean, an enum, a date, ...) is `null` when the type is
+  nullable and a `StateError` otherwise, in both methods. A JSON body that cannot be
+  parsed is an `ApiTransportException` of kind `unknown`
 - `T` is the type of the primary body when every `2xx` response has it, `X?` when some have no
   body, `Object?` when the types differ
 - The headers class holds the headers of every `2xx` response (of `default` when there is none).
   A getter is non-nullable only when all of them require the header, and then throws a
   `StateError` if the server leaves it out. Headers are read when asked for
 - Strings, numbers, booleans, enums, `date-time`, `date`, `uri`, `uuid`, `decimal` and arrays of
-  them are typed; objects, unions, headers described by `content` and headers whose type differs
-  between responses stay `String`. `Content-Type` is ignored
+  them are typed; objects, unions, headers described by `content` and headers whose type or format
+  differs between responses stay `String`. `Content-Type` is ignored
 
 A `HEAD` response has no body, so for a `HEAD` operation the twin is `ApiResponse<void>` (or
 `ApiResponseWithHeaders<void, H>`), even when the spec declares one.

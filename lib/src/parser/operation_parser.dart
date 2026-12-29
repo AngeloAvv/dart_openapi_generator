@@ -109,15 +109,21 @@ final class OperationParser {
             }
           }
           if (op['responses'] case final Map responses) {
-            for (final MapEntry(:key, :value) in responses.entries) {
-              if (value is! Map) continue;
-              final (resolved, _) = _followRefs(
-                Map<String, dynamic>.from(value),
-                '$pointer/responses/$key',
-                'response',
-              );
-              if (isInline(resolved['content'])) {
-                names.add('$base${responseSuffix(key.toString())}');
+            final resolved = {
+              for (final MapEntry(:key, :value) in responses.entries)
+                if (value is Map)
+                  key.toString():
+                      _followRefs(
+                        Map<String, dynamic>.from(value),
+                        '$pointer/responses/$key',
+                        'response',
+                      ).$1,
+            };
+            for (final MapEntry(key: code, value: response)
+                in resolved.entries) {
+              if (isInline(response['content'])) {
+                final suffix = _ownModelSuffix(code, response, resolved['200']);
+                names.add('$base${suffix ?? responseSuffix(code)}');
               }
             }
           }
@@ -377,13 +383,13 @@ final class OperationParser {
     final responsesRaw = op['responses'] as Map? ?? {};
     final responses = <String, ResponseObject>{};
     // `200` is parsed first: a `201` with a schema of its own must not take
-    // the model name of the `200` one.
+    // the model name of the `200` one (see [_ownModelSuffix]).
     final ordered = [
       for (final first in [true, false])
         for (final entry in responsesRaw.entries)
           if ((entry.key.toString() == '200') == first) entry,
     ];
-    Object? schema200;
+    Map<String, dynamic>? response200;
     for (final MapEntry(key: statusCode, value: responseRaw) in ordered) {
       if (responseRaw is! Map) continue;
       final code = statusCode.toString();
@@ -392,16 +398,8 @@ final class OperationParser {
         '$pointer/responses/$statusCode',
         'response',
       );
-      final rawSchema = _rawSchema(response);
-      String? modelSuffix;
-      if (code == '201' &&
-          rawSchema != null &&
-          schema200 != null &&
-          '$schema200' != '$rawSchema' &&
-          _namesModel(responses['200']?.schema, '${baseName}Response')) {
-        modelSuffix = 'Status201Response';
-      }
-      if (code == '200') schema200 = rawSchema;
+      if (code == '200') response200 = response;
+      final modelSuffix = _ownModelSuffix(code, response, response200);
       responses[code] = _parseResponse(
         response,
         code,
@@ -702,27 +700,86 @@ final class OperationParser {
     );
   }
 
-  /// The raw schema of the content a generated method decodes, if any.
+  /// The model suffix of the response [code], when its status does not give it:
+  /// a `201` whose inline schema differs from the one of the `200` needs a model
+  /// of its own. Read from the raw responses, so that the name is reserved
+  /// before anything is parsed exactly when it is used.
+  static String? _ownModelSuffix(
+    String code,
+    Map<String, dynamic> response,
+    Map<String, dynamic>? response200,
+  ) {
+    if (code != '201' || response200 == null) return null;
+    final schema = _rawSchema(response);
+    final schema200 = _rawSchema(response200);
+    return _mayNameModel(schema) &&
+            _mayNameModel(schema200) &&
+            !_sameSchema(schema, schema200)
+        ? 'Status201Response'
+        : null;
+  }
+
+  /// The raw schema of the content a generated method decodes into a model: the
+  /// selected one, if it is JSON.
   static Object? _rawSchema(Map<String, dynamic> response) {
     final content = response['content'];
     if (content is! Map) return null;
     final mediaType = selectMediaType(content.keys.map((k) => k.toString()));
+    if (mediaType == null ||
+        classifyMediaType(mediaType) != MediaTypeKind.json) {
+      return null;
+    }
     final media = content[mediaType];
     return media is Map ? media['schema'] : null;
   }
 
-  /// Whether the inline [schema] of a response gives its name, [owner], to a
-  /// model: its own or the one of its items.
-  static bool _namesModel(SchemaObject? schema, String owner) =>
-      switch (schema) {
-        ObjectSchema(name: null) ||
-        EnumSchema(name: null) ||
-        OneOfSchema(name: null) ||
-        AllOfSchema(name: null) => true,
-        ArraySchema(:final items) =>
-          items.name?.startsWith(owner) ?? _namesModel(items, owner),
-        _ => false,
-      };
+  /// Whether the raw [schema] of a response may give the response's name to a
+  /// model, its own or the one of its items: not a `$ref`, which has the name
+  /// of its target, nor a scalar or a value of any type.
+  static bool _mayNameModel(Object? schema) {
+    if (schema is! Map || schema.containsKey(r'$ref')) return false;
+    if (['enum', 'allOf'].any(schema.containsKey)) return true;
+    if (schema['anyOf'] ?? schema['oneOf'] case final List members) {
+      final values = [
+        for (final m in members)
+          if (m is! Map || m['type'] != 'null') m,
+      ];
+      // A lone member beside `null` is that member, made nullable.
+      return values.length != 1 || _mayNameModel(values.single);
+    }
+    var type = schema['type'];
+    if (type is List) {
+      final types = type.where((t) => t != 'null').toList();
+      if (types.length > 1) return true;
+      type = types.isEmpty ? 'null' : types.single;
+    }
+    return switch (type) {
+      'string' || 'integer' || 'number' || 'boolean' || 'null' => false,
+      'array' => _mayNameModel(schema['items']),
+      null when schema.containsKey('items') => _mayNameModel(schema['items']),
+      null => [
+        'properties',
+        'additionalProperties',
+        'required',
+        'const',
+      ].any(schema.containsKey),
+      _ => true,
+    };
+  }
+
+  /// Whether two raw schemas say the same: the keys of a map come in any order,
+  /// the items of a list in theirs.
+  static bool _sameSchema(Object? a, Object? b) => switch ((a, b)) {
+    (final Map a, final Map b) =>
+      a.length == b.length &&
+          a.keys.every((k) => b.containsKey(k) && _sameSchema(a[k], b[k])),
+    (final List a, final List b) =>
+      a.length == b.length &&
+          Iterable<int>.generate(
+            a.length,
+          ).every((i) => _sameSchema(a[i], b[i])),
+    _ => a == b,
+  };
 
   ResponseObject _parseResponse(
     Map<String, dynamic> raw,

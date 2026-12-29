@@ -1,0 +1,58 @@
+openapi: 3.0.3
+info: {title: Response names, version: 1.0.0}
+paths:
+  /shape:
+    get:
+      operationId: getShape
+      responses:
+        '200': {description: ok, content: {application/json: {schema: {type: object, properties: {id: {type: integer}}}}}}
+        '201': {description: created, content: {application/json: {schema: {type: object, properties: {url: {type: string}}}}}}
+  /same:
+    post:
+      operationId: sameOrder
+      responses:
+        '200': {description: ok, content: {application/json: {schema: {type: object, properties: {a: {type: string}, b: {type: integer}}, required: [a, b]}}}}
+        '201': {description: created, content: {application/json: {schema: {required: [a, b], properties: {b: {type: integer}, a: {type: string}}, type: object}}}}
+  /required:
+    post:
+      operationId: requiredOrder
+      responses:
+        '200': {description: ok, content: {application/json: {schema: {type: object, properties: {a: {type: string}, b: {type: integer}}, required: [a, b]}}}}
+        '201': {description: created, content: {application/json: {schema: {type: object, properties: {a: {type: string}, b: {type: integer}}, required: [b, a]}}}}
+  /referenced:
+    post:
+      operationId: refCreated
+      responses:
+        '200': {description: ok, content: {application/json: {schema: {type: object, properties: {id: {type: integer}}}}}}
+        '201': {description: created, content: {application/json: {schema: {$ref: '#/components/schemas/Link'}}}}
+  /nullable:
+    post:
+      operationId: nullableCreated
+      responses:
+        '200': {description: ok, content: {application/json: {schema: {type: object, properties: {id: {type: integer}}}}}}
+        '201': {description: created, content: {application/json: {schema: {anyOf: [{$ref: '#/components/schemas/Link'}, {type: 'null'}]}}}}
+  /plain:
+    post:
+      operationId: plainCreated
+      responses:
+        '200': {description: ok, content: {application/json: {schema: {type: object, properties: {id: {type: integer}}}}}}
+        '201': {description: created, content: {application/json: {schema: {type: array, items: {type: string}}}}}
+components:
+  schemas:
+    Link: {type: object, properties: {url: {type: string}}}
+    GetShape:
+      type: object
+      properties:
+        status201_response: {type: string, enum: [a, b]}
+    RefCreated:
+      type: object
+      properties:
+        status201_response: {type: string, enum: [a, b]}
+    NullableCreated:
+      type: object
+      properties:
+        status201_response: {type: string, enum: [a, b]}
+    PlainCreated:
+      type: object
+      properties:
+        status201_response: {type: string, enum: [a, b]}

@@ -63,7 +63,7 @@ void main() {
       contains('responseType: dio_.ResponseType.json'),
     );
     expect(
-      methodSource(api, 'getTextMix'),
+      requestSource(api, 'getTextMix'),
       contains('responseType: dio_.ResponseType.plain'),
     );
   });
