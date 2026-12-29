@@ -42,6 +42,9 @@ final class RefResolver {
   /// given: they are generated like component schemas.
   final _pointerSchemas = <String, SchemaObject>{};
 
+  /// Those of [_pointerSchemas] that are deprecated, with their description.
+  final _pointerDeprecations = <String, String?>{};
+
   final LocalDocuments? documents;
 
   RefResolver(this._document, this._sourceMap, {this.documents});
@@ -68,6 +71,10 @@ final class RefResolver {
   /// component schemas.
   Map<String, SchemaObject> get pointerSchemas =>
       Map.unmodifiable(_pointerSchemas);
+
+  /// The deprecated [pointerSchemas], with their description.
+  Map<String, String?> get pointerDeprecations =>
+      Map.unmodifiable(_pointerDeprecations);
 
   /// Called by [SchemaParser] after construction to wire the mutual dependency.
   void bindParser(SchemaParser parser) {
@@ -218,7 +225,12 @@ final class RefResolver {
         return schema;
       }
       _resolved[pointer] = schema;
-      if (!isComponent) _pointerSchemas[componentName] = schema;
+      if (!isComponent) {
+        _pointerSchemas[componentName] = schema;
+        if (deprecationOf(rawSchema, pointer) case final deprecation?) {
+          _pointerDeprecations[componentName] = deprecation.description;
+        }
+      }
       return schema;
     } finally {
       _inProgress.remove(pointer);
@@ -326,6 +338,99 @@ final class RefResolver {
       }
     }
     return false;
+  }
+
+  /// The `default` of the raw schema [raw]: its own, else the one of the
+  /// component its `$ref` chain leads to, else of a member of its `allOf`.
+  /// The nearest one wins, and an explicit `null` is no default.
+  ({Object? value})? defaultOf(Map raw, String caller) =>
+      _defaultOf(raw, caller, <String>{});
+
+  ({Object? value})? _defaultOf(Map raw, String caller, Set<String> seen) {
+    if (raw.containsKey('default')) return (value: raw['default']);
+    final ref = raw[r'$ref'];
+    if (ref is String) {
+      try {
+        final pointer = location(ref, caller);
+        if (!seen.add(pointer)) return null;
+        return _defaultOf(objectAt(pointer, caller), pointer, seen);
+      } on OpenApiParseException {
+        // Reported by the parse of the schema itself.
+        return null;
+      }
+    }
+    if (raw['allOf'] case final List allOf) {
+      for (final member in allOf.whereType<Map>()) {
+        if (_defaultOf(member, caller, seen) case final found?) return found;
+      }
+    }
+    return null;
+  }
+
+  /// The `description` of the first deprecated schema among [raw], what it
+  /// `$ref`s and the members of its `allOf`; null when none says why. The
+  /// description of a schema that is not deprecated is no reason. With
+  /// [throughAllOf] false, what an `allOf` extends is left out.
+  String? deprecationReason(
+    Map raw,
+    String caller, {
+    bool throughAllOf = true,
+  }) {
+    final seen = <String>{};
+    String? reasonOf(Map raw, String caller) {
+      if (raw['deprecated'] == true) {
+        if (raw['description'] case final String text) return text;
+      }
+      final ref = raw[r'$ref'];
+      if (ref is String) {
+        try {
+          final pointer = location(ref, caller);
+          if (!seen.add(pointer)) return null;
+          return reasonOf(objectAt(pointer, caller), pointer);
+        } on OpenApiParseException {
+          // Reported by the parse of the schema itself.
+          return null;
+        }
+      }
+      if (throughAllOf) {
+        if (raw['allOf'] case final List allOf) {
+          for (final member in allOf.whereType<Map>()) {
+            if (reasonOf(member, caller) case final reason?) return reason;
+          }
+        }
+      }
+      return null;
+    }
+
+    return reasonOf(raw, caller);
+  }
+
+  /// The component [raw] declared `deprecated`, by itself or by a schema it
+  /// is a `\$ref` alias of, with its `description`, else the one of the
+  /// deprecated schema; null when it is not. What an `allOf` extends does not
+  /// deprecate it.
+  ({String? description})? deprecationOf(Map raw, String caller) {
+    var schema = raw;
+    var pointer = caller;
+    var deprecated = false;
+    final seen = <String>{};
+    while (true) {
+      deprecated |= schema['deprecated'] == true;
+      final ref = schema[r'$ref'];
+      if (ref is! String) break;
+      final target = location(ref, pointer);
+      if (!seen.add(target)) break;
+      schema = objectAt(target, pointer);
+      pointer = target;
+    }
+    if (!deprecated) return null;
+    final own = raw['description'];
+    return (
+      description:
+          own is String
+              ? own
+              : deprecationReason(raw, caller, throughAllOf: false),
+    );
   }
 
   static final _remote = RegExp(r'^(https?:|//)', caseSensitive: false);

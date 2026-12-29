@@ -9,10 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`deprecated: true` generates `@Deprecated`.** Service methods, their parameters, component schemas and fields are annotated with the first paragraph of the description (the summary for an operation without one; for a field or parameter without one, the description of the deprecated schema it references), also when `deprecated` is next to a `$ref`. Fields were annotated with a bare `@deprecated`. Generated files ignore `deprecated_member_use` and `deprecated_member_use_from_same_package` for their own use of what they declare. ([#56](https://github.com/AngeloAvv/dart_openapi_generator/issues/56))
 - **Local file references.** Split schemas, parameters, responses, request bodies, headers and path items across YAML and JSON files. Nested `$ref` paths resolve from the containing file, and `build_runner` tracks referenced files in the target sources. HTTP and HTTPS references still fail the build. ([#64](https://github.com/AngeloAvv/dart_openapi_generator/issues/64))
 
 ### Changed (breaking)
 
+- **Schema `default`s are honoured.** A property that is not `required` and has a constant default (a `String`, `bool`, number, enum, list or map) is now non-nullable, unless its schema is `nullable`: the constructor and `fromJson` use the default for a missing key (and `fromJson` for a `null` one). `toJson()` therefore **sends the default**, which matters for `PATCH`-style bodies, where an omitted key meant "leave unchanged". A `nullable` one stays nullable and `toJson()` writes its explicit `null`. An optional query, header or cookie parameter with a constant default takes it as its Dart default, so it **is now sent** unless `null` is passed. Defaults are read inline, next to a `$ref`, from the referenced component and from the members of an `allOf` (an explicit `default: null` hides an inherited one); other ones (a date-time, an object) are applied by `fromJson` to a field that stays nullable. ([#55](https://github.com/AngeloAvv/dart_openapi_generator/issues/55))
 - **Cookie parameters are generated.** `in: cookie` parameters were skipped with a warning. They are now typed named arguments, sent in one `Cookie` header in the `form` style, so a required one is a new required argument. Browsers do not let scripts set that header, so they are not sent on Flutter web. ([#54](https://github.com/AngeloAvv/dart_openapi_generator/issues/54))
 
 ### Fixed

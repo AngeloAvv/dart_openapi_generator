@@ -1289,10 +1289,18 @@ final class SchemaParser {
             isRequired: requiredList.contains(propName),
             constraints: {
               ..._constraintsOf(value),
-              if (value[r'$ref'] is String && value['default'] != null)
-                'default': value['default'] as Object,
+              if (_refResolver.defaultOf(value, propPointer)
+                  case final fallback?)
+                // An explicit null is kept apart: it hides the default an
+                // `allOf` would inherit.
+                if (fallback.value case final Object found)
+                  'default': found
+                else
+                  'nullDefault': true,
+              // The reason a referenced schema gives, when it gives one.
               if (_refResolver.declaresFlag(value, 'deprecated', propPointer))
-                'deprecated': true,
+                'deprecated':
+                    _refResolver.deprecationReason(value, propPointer) ?? true,
             },
             isReadOnly: _refResolver.declaresFlag(
               value,

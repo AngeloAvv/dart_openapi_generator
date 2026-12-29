@@ -14,6 +14,7 @@ import '../name_registry/unique_names.dart';
 import '../parser/operation_naming.dart';
 import 'code_builder_emitter.dart';
 import 'code_builder_helpers.dart';
+import 'const_default.dart';
 import 'dio_prefix.dart';
 import 'form_body.dart';
 import 'parameter_serialization.dart';
@@ -61,6 +62,12 @@ final class ServiceGenerator {
   final ModelLayout _layout;
 
   final StrongScalars _scalars;
+
+  late final _constDefaults = ConstDefaults(
+    registry: _registry,
+    scalars: _scalars,
+    isNullable: _layout.isNullable,
+  );
 
   ServiceGenerator(
     this._registry,
@@ -410,6 +417,11 @@ final class ServiceGenerator {
     final emitReceiveProgress = verbLower != 'head' && verbLower != 'delete';
 
     return Method((m) {
+      if (op.deprecated) {
+        m.annotations.add(
+          deprecatedAnnotation(op.description, summary: op.summary),
+        );
+      }
       // Dartdoc
       final docTitle =
           op.summary ??
@@ -474,6 +486,7 @@ final class ServiceGenerator {
           Parameter((param) {
             param.name = dartName;
             param.type = refer(type);
+            _annotate(param, p);
           }),
         );
       }
@@ -496,6 +509,7 @@ final class ServiceGenerator {
             param.type = refer(type);
             param.named = true;
             param.required = p.required;
+            _annotate(param, p);
           }),
         );
       }
@@ -510,6 +524,7 @@ final class ServiceGenerator {
             );
             param.named = true;
             param.required = p.required;
+            _annotate(param, p);
           }),
         );
       }
@@ -598,6 +613,22 @@ final class ServiceGenerator {
         body: body,
       );
     });
+  }
+
+  /// Adds to the argument of [p] what the spec says of its value: that it is
+  /// deprecated, and the default an optional one sends unless given `null`.
+  void _annotate(ParameterBuilder param, ParameterObject p) {
+    if (p.deprecated) {
+      param.annotations.add(
+        deprecatedAnnotation(p.description, summary: p.deprecationReason),
+      );
+    }
+    if (!p.required && p.location != 'querystring') {
+      if (_constDefaults.ofParameter(p.schema, p.defaultValue)
+          case final value?) {
+        param.defaultTo = Code(value);
+      }
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -2109,6 +2140,10 @@ final class ServiceGenerator {
       description: p.description,
       required: p.required,
       isNullable: p.isNullable,
+      deprecated: p.deprecated,
+      deprecationReason: p.deprecationReason,
+      // Only a String one is a constant of the new type.
+      defaultValue: p.defaultValue,
       schema: const PrimitiveSchema(primitiveType: 'string'),
       contentMediaType: p.contentMediaType,
       allowReserved: p.allowReserved,
@@ -2896,6 +2931,7 @@ final class ServiceGenerator {
               modelName,
               _registry,
               requestBody.encoding,
+              _constDefaults,
             );
     if (properties == null) {
       return _planUntypedBody(
@@ -2957,10 +2993,24 @@ final class ServiceGenerator {
       );
     }
 
-    final toJson =
+    var toJson =
         required
             ? refer('body').property('toJson').call([])
             : refer('body').nullSafeProperty('toJson').call([]);
+    // Dio would send a null as a bare key: a form leaves it out.
+    final nulls = [
+      for (final p in properties)
+        if (p.writesNull) dartStringLiteral(p.wireName),
+    ];
+    if (nulls.isNotEmpty) {
+      final cascade = required ? '..' : '?..';
+      toJson = CodeExpression(
+        Code(
+          '${toJson.accept(DartEmitter())}${cascade}removeWhere('
+          '(k, v) => v == null && const <String>{${nulls.join(', ')}}.contains(k))',
+        ),
+      );
+    }
     final listFormats = encoder.urlEncodedListFormats(properties);
     if (listFormats.isEmpty) return plan(data: toJson);
     final adjustments = [

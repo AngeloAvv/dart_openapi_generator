@@ -78,17 +78,22 @@ FlattenedAllOf flattenAllOf(
               }
               // The first declaration supplies the schema; the flags of every
               // declaration apply, whatever the order of the members.
-              if ((prop.isReadOnly && !existing.isReadOnly) ||
-                  (prop.isWriteOnly && !existing.isWriteOnly)) {
-                properties[prop.specName] = SchemaProperty(
-                  specName: existing.specName,
-                  schema: existing.schema,
-                  isRequired: existing.isRequired,
-                  constraints: existing.constraints,
-                  isReadOnly: existing.isReadOnly || prop.isReadOnly,
-                  isWriteOnly: existing.isWriteOnly || prop.isWriteOnly,
-                );
-              }
+              properties[prop.specName] = SchemaProperty(
+                specName: existing.specName,
+                schema: existing.schema,
+                isRequired: existing.isRequired,
+                constraints: {
+                  ...existing.constraints,
+                  // A reason says more than the bare flag.
+                  if (prop.constraints['deprecated'] case final value?
+                      when value is String ||
+                          !existing.constraints.containsKey('deprecated'))
+                    'deprecated': value,
+                },
+                isReadOnly: existing.isReadOnly || prop.isReadOnly,
+                isWriteOnly: existing.isWriteOnly || prop.isWriteOnly,
+                description: existing.description ?? prop.description,
+              );
             }
           }
           required.addAll(member.required);
@@ -114,6 +119,23 @@ FlattenedAllOf flattenAllOf(
   }
 
   merge(schema, reported: true);
+  for (final MapEntry(key: name, :value) in _nearestDefaults(schema).entries) {
+    final property = properties[name]!;
+    properties[name] = SchemaProperty(
+      specName: property.specName,
+      schema: property.schema,
+      isRequired: property.isRequired,
+      constraints: {
+        for (final MapEntry(:key, value: constraint)
+            in property.constraints.entries)
+          if (key != 'default' && key != 'nullDefault') key: constraint,
+        if (value != null) 'default': value else 'nullDefault': true,
+      },
+      isReadOnly: property.isReadOnly,
+      isWriteOnly: property.isWriteOnly,
+      description: property.description,
+    );
+  }
   return FlattenedAllOf(
     properties: properties,
     required: required,
@@ -123,6 +145,59 @@ FlattenedAllOf flattenAllOf(
     conflicts: conflicts,
   );
 }
+
+/// The default of each property [schema] merges, an explicit null included:
+/// the one declared the fewest named schemas away, whatever the order of the
+/// members. Among equals a null wins, then the first declaration.
+///
+/// The walk goes one level of named schemas at a time, so that a composition
+/// reachable by several paths counts at its shortest distance.
+Map<String, Object?> _nearestDefaults(AllOfSchema schema) {
+  final defaults = <String, Object?>{};
+  final visited = Set<SchemaObject>.identity();
+  var level = <SchemaObject>[schema];
+  while (level.isNotEmpty) {
+    final found = <String, Object?>{};
+    final next = <SchemaObject>[];
+
+    void collect(SchemaObject declaration) {
+      if (!visited.add(declaration)) return;
+      if (declaration is ObjectSchema) {
+        for (final SchemaProperty(:specName, :constraints)
+            in declaration.properties) {
+          final value = constraints['default'];
+          if (constraints['nullDefault'] == true) {
+            found[specName] = null;
+          } else if (value != null) {
+            found.putIfAbsent(specName, () => value);
+          }
+        }
+      } else if (declaration is AllOfSchema) {
+        for (final member in declaration.schemas) {
+          if (member.name == null || _isTransparent(member)) {
+            collect(member);
+          } else {
+            next.add(member);
+          }
+        }
+      }
+    }
+
+    level.forEach(collect);
+    for (final MapEntry(:key, :value) in found.entries) {
+      defaults.putIfAbsent(key, () => value);
+    }
+    level = next;
+  }
+  return defaults;
+}
+
+/// Whether [schema] is an `allOf` around a single `$ref`, which the parser
+/// gives the name of its target.
+bool _isTransparent(SchemaObject schema) =>
+    schema is AllOfSchema &&
+    schema.schemas.length == 1 &&
+    schema.schemas.single.name == schema.name;
 
 // Compared structurally: two primitives share a runtimeType but not a Dart
 // type when their primitiveType differs.

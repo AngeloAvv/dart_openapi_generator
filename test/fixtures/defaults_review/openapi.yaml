@@ -1,0 +1,80 @@
+openapi: 3.1.0
+info:
+  title: Defaults and deprecations, edges
+  version: "1"
+paths:
+  /things:
+    get:
+      operationId: listThings
+      parameters:
+        - {name: wrapped, in: query, schema: {allOf: [{type: integer}], default: 3}}
+        - {name: wrappedList, in: query, schema: {type: array, items: {allOf: [{type: integer}]}, default: [1]}}
+        - {name: wrappedObject, in: query, schema: {allOf: [{type: object, properties: {a: {type: integer}}}, {type: object, properties: {b: {type: integer}}}], default: {a: 1}}}
+        - {name: weights, in: query, schema: {type: object, additionalProperties: {type: number}, default: {a: 9007199254740993}}}
+        - name: text
+          in: query
+          content:
+            application/x-custom:
+              schema: {type: string, default: hello}
+        - {name: byType, in: query, schema: {$ref: "#/components/schemas/Retired"}}
+        - {name: bySelf, in: query, deprecated: true, schema: {$ref: "#/components/schemas/Current"}}
+        - {name: own, in: query, description: Own reason., schema: {$ref: "#/components/schemas/Retired"}}
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Holder"}
+components:
+  schemas:
+    Count:
+      type: integer
+      default: 1
+    Retired:
+      type: string
+      deprecated: true
+      description: Retired type.
+    Current:
+      type: string
+      description: A current type.
+    Holder:
+      type: object
+      properties:
+        byType: {$ref: "#/components/schemas/Retired"}
+        byWrapper: {allOf: [{$ref: "#/components/schemas/Retired"}]}
+        bySelf: {$ref: "#/components/schemas/Current", deprecated: true}
+        own: {$ref: "#/components/schemas/Retired", description: Own reason.}
+        counts: {type: object, additionalProperties: {type: number}, default: {a: 9007199254740993}}
+        series: {type: object, additionalProperties: {type: array, items: {type: number}}, default: {a: [1, 1.5]}}
+        nested: {type: array, items: {type: object, additionalProperties: {type: object, additionalProperties: {type: number}}}, default: [{a: {b: 2}}]}
+        doubles: {type: object, additionalProperties: {type: number, format: double}, default: {a: 2}}
+        plain: {type: array, items: {type: number}, default: [2]}
+        external: {$ref: "./models.yaml#/components/schemas/External"}
+        deep: {$ref: "./models.yaml#/$defs/Deep"}
+        aliased: {$ref: "#/components/schemas/Imported"}
+    Imported:
+      $ref: "./models.yaml#/components/schemas/Imported"
+    Base:
+      type: object
+      properties:
+        x: {$ref: "#/components/schemas/Count"}
+        y: {type: integer, default: null}
+        z: {$ref: "#/components/schemas/Count"}
+    Middle:
+      allOf:
+        - {$ref: "#/components/schemas/Base"}
+        - type: object
+          properties:
+            x: {type: integer}
+    Child:
+      allOf:
+        - {$ref: "#/components/schemas/Middle"}
+      properties:
+        x: {$ref: "#/components/schemas/Count", default: null}
+        y: {type: integer, default: 5}
+    Sibling:
+      allOf:
+        - {$ref: "#/components/schemas/Base"}
+        - type: object
+          properties:
+            z: {$ref: "#/components/schemas/Count", default: null}

@@ -6,6 +6,7 @@ import '../model/spec_document.dart';
 import '../name_registry/name_registry.dart';
 import 'strong_scalars.dart';
 import 'code_builder_helpers.dart';
+import 'const_default.dart';
 import 'dio_prefix.dart';
 
 /// One property of a form body model (`application/x-www-form-urlencoded` or
@@ -23,6 +24,10 @@ final class FormProperty {
   /// `nullable` one. A null value is never sent.
   final bool isNullable;
 
+  /// Whether `toJson()` writes a null of this property, which a form cannot
+  /// carry.
+  final bool writesNull;
+
   /// The Encoding Object declared for this property, if any.
   final EncodingObject? encoding;
 
@@ -32,6 +37,7 @@ final class FormProperty {
     required this.schema,
     required this.isNullable,
     this.encoding,
+    this.writesNull = false,
   });
 }
 
@@ -48,6 +54,7 @@ List<FormProperty>? formProperties(
   String modelSpecName,
   NameRegistry registry,
   Map<String, EncodingObject> encoding,
+  ConstDefaults defaults,
 ) {
   final List<SchemaProperty> properties;
   final Set<String> required;
@@ -66,18 +73,37 @@ List<FormProperty>? formProperties(
     // A readOnly property is never sent, as `toJson()` leaves it out.
     for (final prop in properties)
       if (!prop.isReadOnly)
-        FormProperty(
-          wireName: prop.specName,
+        _formProperty(
+          prop,
+          isRequired: prop.isRequired || required.contains(prop.specName),
           fieldName: registry.dartFieldName(modelSpecName, prop.specName),
-          schema: prop.schema,
-          isNullable:
-              !(prop.isRequired || required.contains(prop.specName)) ||
-              prop.schema.isNullable ||
-              // The model declares a writeOnly field nullable.
-              prop.isWriteOnly,
           encoding: encoding[prop.specName],
+          defaults: defaults,
         ),
   ];
+}
+
+FormProperty _formProperty(
+  SchemaProperty prop, {
+  required bool isRequired,
+  required String fieldName,
+  required EncodingObject? encoding,
+  required ConstDefaults defaults,
+}) {
+  // The nullability of the field, as [ModelGenerator] declares it.
+  final hasDefault = defaults.ofProperty(prop, isRequired: isRequired) != null;
+  final isNullable =
+      hasDefault
+          ? defaults.isNullable(prop.schema)
+          : !isRequired || prop.schema.isNullable || prop.isWriteOnly;
+  return FormProperty(
+    wireName: prop.specName,
+    fieldName: fieldName,
+    schema: prop.schema,
+    isNullable: isNullable,
+    writesNull: hasDefault && isNullable,
+    encoding: encoding,
+  );
 }
 
 /// Encodes form bodies into Dart statements of a generated service method.

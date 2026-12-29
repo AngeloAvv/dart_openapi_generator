@@ -27,6 +27,10 @@ final class SpecDocument {
   final List<OperationItem> operations;
   final Map<String, SecurityScheme> securitySchemes;
 
+  /// The component schemas declared `deprecated`, by name, with their
+  /// `description`.
+  final Map<String, String?> deprecatedSchemas;
+
   const SpecDocument({
     required this.specVersion,
     required this.title,
@@ -35,6 +39,7 @@ final class SpecDocument {
     required this.schemas,
     required this.operations,
     required this.securitySchemes,
+    this.deprecatedSchemas = const {},
   });
 }
 
@@ -106,6 +111,7 @@ final class OperationItem {
   final Map<String, ResponseObject> responses;
   final List<SecurityRequirement> security;
   final List<ServerObject> servers;
+  final bool deprecated;
 
   /// The unique base name of the operation's methods and inline schemas
   /// (`<base>Request`, `<base>Response`); null until the parser allocates it.
@@ -131,6 +137,7 @@ final class OperationItem {
     required this.responses,
     required this.security,
     this.servers = const [],
+    this.deprecated = false,
     String? baseName,
   }) : _baseName = baseName;
 
@@ -148,6 +155,7 @@ final class OperationItem {
         responses: responses,
         security: security,
         servers: servers,
+        deprecated: deprecated,
         baseName: _baseName,
       );
 
@@ -186,6 +194,15 @@ final class ParameterObject {
   /// that even a [required] parameter takes `null`.
   final bool isNullable;
 
+  /// Whether the parameter, or its schema, is declared `deprecated`.
+  final bool deprecated;
+
+  /// The `description` of the deprecated schema that deprecates it.
+  final String? deprecationReason;
+
+  /// The `default` of the schema of the parameter.
+  final Object? defaultValue;
+
   /// Whether the parameter always has a value to send: a `null` one is left
   /// out of the request.
   bool get isAlwaysSent => required && !isNullable;
@@ -201,6 +218,9 @@ final class ParameterObject {
     this.contentMediaType,
     this.allowReserved = false,
     this.isNullable = false,
+    this.deprecated = false,
+    this.deprecationReason,
+    this.defaultValue,
   });
 }
 
