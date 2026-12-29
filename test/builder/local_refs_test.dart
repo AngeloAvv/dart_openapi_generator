@@ -99,7 +99,7 @@ paths:
   );
 
   for (final missing in [true, false]) {
-    test('watch tracks a newly referenced ${missing ? "missing" : "malformed"} '
+    test('build tracks a newly referenced ${missing ? "missing" : "malformed"} '
         'file through failure and repair', () async {
       // The factory reads from disk, while BuildStep tracks package assets.
       final root = Directory('test').createTempSync('watch_refs_');

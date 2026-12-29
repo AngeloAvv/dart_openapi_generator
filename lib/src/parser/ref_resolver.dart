@@ -74,7 +74,8 @@ final class RefResolver {
     _schemaParser = parser;
   }
 
-  final _imports = <String, String>{};
+  /// External pointers in order from the public import to its definition.
+  final _imports = <String, List<String>>{};
 
   /// A component that imports a file gives that target its public name.
   /// Reserve it before traversal so a direct reference encountered earlier
@@ -85,13 +86,17 @@ final class RefResolver {
       if (raw is! Map) continue;
       final ref = raw[r'$ref'];
       if (ref is! String || ref.startsWith('#')) continue;
-      final target = location(
-        ref,
-        '#/components/schemas/${_encode(entry.key)}',
-      );
-      if (!target.startsWith('#') && !_pointerNames.containsKey(target)) {
+      var caller = '#/components/schemas/${_encode(entry.key)}';
+      var target = location(ref, caller);
+      // Stop at an existing binding, including a cycle. Resolution below
+      // reports circular aliases and preserves annotations on each hop.
+      while (!target.startsWith('#') && !_pointerNames.containsKey(target)) {
         _pointerNames[target] = entry.key;
-        _imports[entry.key] = target;
+        (_imports[entry.key] ??= []).add(target);
+        final next = objectAt(target, caller)[r'$ref'];
+        if (next is! String) break;
+        caller = target;
+        target = location(next, caller);
       }
     }
   }
@@ -103,7 +108,7 @@ final class RefResolver {
     if (_imports.isEmpty) return schemas;
     final definitions = {...schemas};
     for (final entry in schemas.entries) {
-      final imported = _imports[entry.key];
+      final imported = _imports[entry.key]?.last;
       final pointer = imported ?? '#/components/schemas/${_encode(entry.key)}';
       final raw = imported == null ? entry.value : objectAt(pointer, pointer);
       if (raw is! Map) continue;
@@ -135,7 +140,9 @@ final class RefResolver {
   /// resolves with `inherit: true` still gets the original component.
   void replaceComponent(String name, SchemaObject schema) {
     _replaced['#/components/schemas/${_encode(name)}'] = schema;
-    if (_imports[name] case final pointer?) _replaced[pointer] = schema;
+    for (final pointer in _imports[name] ?? const <String>[]) {
+      _replaced[pointer] = schema;
+    }
   }
 
   static String _encode(String segment) =>
@@ -197,17 +204,18 @@ final class RefResolver {
         pointer,
         componentName,
       );
-      // Recursion through a property produces a real object containing a
-      // back-reference. A loop of aliases has no object to emit at all.
-      if (hash > 0 &&
-          rawSchema[r'$ref'] is String &&
-          isCyclicRef(schema) &&
-          cyclicRefTargetName(schema) == componentName) {
-        throw OpenApiParseException(
-          'Circular \$ref chain while resolving schema "$pointer".',
-          jsonPointer: pointer,
-          sourceSpan: _sourceMap.spanAt(pointer),
-        );
+      if (rawSchema[r'$ref'] is String && isCyclicRef(schema)) {
+        // Only a return to this exact pointer is an alias loop. A recursive
+        // property can reach an in-progress object through a different alias
+        // with the same public name. Never cache that temporary back-reference.
+        if (hash > 0 && cyclicRefPointer(schema) == pointer) {
+          throw OpenApiParseException(
+            'Circular \$ref chain while resolving schema "$pointer".',
+            jsonPointer: pointer,
+            sourceSpan: _sourceMap.spanAt(pointer),
+          );
+        }
+        return schema;
       }
       _resolved[pointer] = schema;
       if (!isComponent) _pointerSchemas[componentName] = schema;

@@ -286,6 +286,10 @@ SchemaObject createCyclicRef(String refPointer, {String? targetName}) =>
 /// in a switch arm due to Dart's library privacy rules.
 bool isCyclicRef(SchemaObject schema) => schema is _CyclicRefSchema;
 
+/// The exact target of a back-reference. Aliases may share its public name.
+String? cyclicRefPointer(SchemaObject schema) =>
+    schema is _CyclicRefSchema ? schema.refPointer : null;
+
 /// Copies a cyclic reference while preserving its target.
 SchemaObject cyclicRefWithNullability(SchemaObject schema, bool isNullable) {
   final ref = schema as _CyclicRefSchema;

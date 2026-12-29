@@ -83,4 +83,38 @@ void main(List<String> args, SendPort port) {
       ]);
     },
   );
+
+  test('an import names every alias and its recursive target', () async {
+    final generated = await generateFixture('local_refs/aliased.yaml');
+    final result = await runGeneratedSource(generated.files, r"""
+import 'dart:isolate';
+import 'generated/generated.dart';
+
+void main(List<String> args, SendPort port) {
+  final group = Group.fromJson({
+    'direct': {'parent': {'name': 'Alice'}},
+    'member': {'name': 'Bob'},
+    'other': {'name': 'Carol'},
+  });
+  final accounts = <Account>[group.direct!.parent!, group.member!, group.other!];
+  port.send(accounts.map((a) => a.name).toList());
+}
+""");
+    expect(result, ['Alice', 'Bob', 'Carol']);
+  });
+
+  test('an aliased base resolves mappings from its terminal file', () async {
+    final generated = await generateFixture('local_refs/aliased.yaml');
+    final result = await runGeneratedSource(generated.files, r"""
+import 'dart:isolate';
+import 'generated/generated.dart';
+
+void main(List<String> args, SendPort port) {
+  final cat = Animal.fromJson({'kind': 'feline', 'lives': 9}) as Cat;
+  final dog = Animal.fromJson({'breed': 'collie'}) as Dog;
+  port.send([cat.lives, dog.breed]);
+}
+""");
+    expect(result, [9, 'collie']);
+  });
 }
