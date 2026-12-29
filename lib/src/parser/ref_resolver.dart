@@ -208,7 +208,7 @@ final class RefResolver {
         // Only a return to this exact pointer is an alias loop. A recursive
         // property can reach an in-progress object through a different alias
         // with the same public name. Never cache that temporary back-reference.
-        if (hash > 0 && cyclicRefPointer(schema) == pointer) {
+        if (cyclicRefPointer(schema) == pointer) {
           throw OpenApiParseException(
             'Circular \$ref chain while resolving schema "$pointer".',
             jsonPointer: pointer,

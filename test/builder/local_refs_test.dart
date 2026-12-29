@@ -377,6 +377,33 @@ components:
     );
   });
 
+  for (final (pointer, definition) in [
+    (r'#/$defs/Loop', '\$defs:\n  Loop:\n    \$ref: back.yaml'),
+    ('#/components/schemas/Loop', '    Loop:\n      \$ref: back.yaml'),
+  ]) {
+    test('an alias loop back to the entry pointer $pointer is reported', () {
+      write('back.yaml', '\$ref: "api.yaml$pointer"');
+      expect(
+        () => build('''
+components:
+  schemas:
+    Holder:
+      properties:
+        value:
+          \$ref: '$pointer'
+$definition
+'''),
+        throwsA(
+          isA<OpenApiParseException>().having(
+            (e) => e.message,
+            'message',
+            contains('Circular'),
+          ),
+        ),
+      );
+    });
+  }
+
   test('an imported discriminator base still dispatches to allOf subtypes', () {
     write('models/animal.yaml', r'''
 type: object
