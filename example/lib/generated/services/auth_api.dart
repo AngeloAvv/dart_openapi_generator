@@ -4,6 +4,7 @@
 // ignore_for_file: deprecated_member_use, deprecated_member_use_from_same_package
 
 import 'package:dio/dio.dart' as dio_;
+import '../api_exception.dart';
 import '../models/session_form.dart';
 import '../models/token_request.dart';
 import '../models/token_response.dart';
@@ -17,7 +18,8 @@ class AuthApi {
   ///
   /// [body] is sent as `application/x-www-form-urlencoded`.
   ///
-  /// Throws [dio_.DioException] on non-2xx response.
+  /// Throws [ApiResponseException] for any other rejected status, and
+  /// [ApiTransportException] when no response arrives.
   Future<TokenResponse> createSession(
     SessionForm body, {
     dio_.CancelToken? cancelToken,
@@ -27,19 +29,24 @@ class AuthApi {
     dio_.ProgressCallback? onSendProgress,
     dio_.ProgressCallback? onReceiveProgress,
   }) async {
-    final response = await _dio.post<Map<String, dynamic>>(
-      '/auth/session',
-      data: body.toJson(),
-      options: dio_.Options(
-        contentType: dio_.Headers.formUrlEncodedContentType,
-        headers: headers,
-        extra: {'security': const <Map<String, List<String>>>[], ...?extra},
-        validateStatus: validateStatus,
-      ),
-      cancelToken: cancelToken,
-      onSendProgress: onSendProgress,
-      onReceiveProgress: onReceiveProgress,
-    );
+    final dio_.Response<Map<String, dynamic>> response;
+    try {
+      response = await _dio.post<Map<String, dynamic>>(
+        '/auth/session',
+        data: body.toJson(),
+        options: dio_.Options(
+          contentType: dio_.Headers.formUrlEncodedContentType,
+          headers: headers,
+          extra: {'security': const <Map<String, List<String>>>[], ...?extra},
+          validateStatus: validateStatus,
+        ),
+        cancelToken: cancelToken,
+        onSendProgress: onSendProgress,
+        onReceiveProgress: onReceiveProgress,
+      );
+    } on dio_.DioException catch (e) {
+      Error.throwWithStackTrace(_apiException(e), e.stackTrace);
+    }
     final data = response.data;
     if (data == null) {
       throw StateError('Expected JSON response body but received null.');
@@ -49,7 +56,8 @@ class AuthApi {
 
   /// Obtain a bearer token
   ///
-  /// Throws [dio_.DioException] on non-2xx response.
+  /// Throws [ApiResponseException] for any other rejected status, and
+  /// [ApiTransportException] when no response arrives.
   Future<TokenResponse> createToken(
     TokenRequest body, {
     dio_.CancelToken? cancelToken,
@@ -59,23 +67,28 @@ class AuthApi {
     dio_.ProgressCallback? onSendProgress,
     dio_.ProgressCallback? onReceiveProgress,
   }) async {
-    final response = await _dio.post<Map<String, dynamic>>(
-      '/auth/token',
-      data: body.toJson(),
-      options: dio_.Options(
-        headers: headers,
-        extra: {
-          'security': const <Map<String, List<String>>>[
-            {'basicAuth': <String>[]}
-          ],
-          ...?extra
-        },
-        validateStatus: validateStatus,
-      ),
-      cancelToken: cancelToken,
-      onSendProgress: onSendProgress,
-      onReceiveProgress: onReceiveProgress,
-    );
+    final dio_.Response<Map<String, dynamic>> response;
+    try {
+      response = await _dio.post<Map<String, dynamic>>(
+        '/auth/token',
+        data: body.toJson(),
+        options: dio_.Options(
+          headers: headers,
+          extra: {
+            'security': const <Map<String, List<String>>>[
+              {'basicAuth': <String>[]}
+            ],
+            ...?extra
+          },
+          validateStatus: validateStatus,
+        ),
+        cancelToken: cancelToken,
+        onSendProgress: onSendProgress,
+        onReceiveProgress: onReceiveProgress,
+      );
+    } on dio_.DioException catch (e) {
+      Error.throwWithStackTrace(_apiException(e), e.stackTrace);
+    }
     final data = response.data;
     if (data == null) {
       throw StateError('Expected JSON response body but received null.');
@@ -83,3 +96,54 @@ class AuthApi {
     return TokenResponse.fromJson(data);
   }
 }
+
+/// The [ApiException] standing for [e]; [declared] builds the exception of a
+/// declared error response.
+ApiException _apiException(
+  dio_.DioException e, [
+  ApiResponseException? Function(
+    dio_.DioException e,
+    int status,
+    Map<String, List<String>> headers,
+  )? declared,
+]) {
+  final request = e.requestOptions;
+  final response = e.response;
+  final status = response?.statusCode;
+  if (e.type == dio_.DioExceptionType.badResponse &&
+      response != null &&
+      status != null) {
+    final headers = _headersOf(response.headers);
+    return declared?.call(e, status, headers) ??
+        ApiResponseException(
+          cause: e,
+          stackTrace: e.stackTrace,
+          method: request.method,
+          uri: request.uri,
+          statusCode: status,
+          headers: headers,
+          rawBody: response.data,
+        );
+  }
+  return ApiTransportException(
+    cause: e,
+    stackTrace: e.stackTrace,
+    method: request.method,
+    uri: request.uri,
+    kind: switch (e.type) {
+      dio_.DioExceptionType.cancel => ApiTransportErrorKind.cancelled,
+      dio_.DioExceptionType.connectionError => ApiTransportErrorKind.connection,
+      dio_.DioExceptionType.badCertificate =>
+        ApiTransportErrorKind.badCertificate,
+      // By name: Dio adds kinds of timeout over time.
+      _ when e.type.name.endsWith('Timeout') => ApiTransportErrorKind.timeout,
+      _ => ApiTransportErrorKind.unknown,
+    },
+  );
+}
+
+/// [headers] with lower-case names, unmodifiable.
+Map<String, List<String>> _headersOf(dio_.Headers headers) => Map.unmodifiable({
+      for (final MapEntry(:key, :value) in headers.map.entries)
+        key.toLowerCase(): List<String>.unmodifiable(value),
+    });

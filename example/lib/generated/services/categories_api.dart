@@ -4,7 +4,9 @@
 // ignore_for_file: deprecated_member_use, deprecated_member_use_from_same_package
 
 import 'package:dio/dio.dart' as dio_;
+import '../api_exception.dart';
 import '../models/category.dart';
+import '../models/problem.dart';
 
 class CategoriesApi {
   const CategoriesApi(this._dio);
@@ -13,7 +15,8 @@ class CategoriesApi {
 
   /// Create a category
   ///
-  /// Throws [dio_.DioException] on non-2xx response.
+  /// Throws [ApiResponseException] for any other rejected status, and
+  /// [ApiTransportException] when no response arrives.
   Future<Category> createCategory(
     Category body, {
     dio_.CancelToken? cancelToken,
@@ -23,23 +26,28 @@ class CategoriesApi {
     dio_.ProgressCallback? onSendProgress,
     dio_.ProgressCallback? onReceiveProgress,
   }) async {
-    final response = await _dio.post<Map<String, dynamic>>(
-      '/categories',
-      data: body.toJson(),
-      options: dio_.Options(
-        headers: headers,
-        extra: {
-          'security': const <Map<String, List<String>>>[
-            {'apiKeyHeader': <String>[]}
-          ],
-          ...?extra
-        },
-        validateStatus: validateStatus,
-      ),
-      cancelToken: cancelToken,
-      onSendProgress: onSendProgress,
-      onReceiveProgress: onReceiveProgress,
-    );
+    final dio_.Response<Map<String, dynamic>> response;
+    try {
+      response = await _dio.post<Map<String, dynamic>>(
+        '/categories',
+        data: body.toJson(),
+        options: dio_.Options(
+          headers: headers,
+          extra: {
+            'security': const <Map<String, List<String>>>[
+              {'apiKeyHeader': <String>[]}
+            ],
+            ...?extra
+          },
+          validateStatus: validateStatus,
+        ),
+        cancelToken: cancelToken,
+        onSendProgress: onSendProgress,
+        onReceiveProgress: onReceiveProgress,
+      );
+    } on dio_.DioException catch (e) {
+      Error.throwWithStackTrace(_apiException(e), e.stackTrace);
+    }
     final data = response.data;
     if (data == null) {
       throw StateError('Expected JSON response body but received null.');
@@ -49,7 +57,9 @@ class CategoriesApi {
 
   /// Get a category by ID
   ///
-  /// Throws [dio_.DioException] on non-2xx response.
+  /// Throws [GetCategory404Exception] on 404: Not found
+  /// Throws [ApiResponseException] for any other rejected status, and
+  /// [ApiTransportException] when no response arrives.
   Future<Category> getCategory(
     String id, {
     dio_.CancelToken? cancelToken,
@@ -58,23 +68,27 @@ class CategoriesApi {
     dio_.ValidateStatus? validateStatus,
     dio_.ProgressCallback? onReceiveProgress,
   }) async {
-    // NOTE: only 2xx responses are handled. Add error handling for: 404
-// Access error body via: (e as dio_.DioException).response?.data
-    final response = await _dio.get<Map<String, dynamic>>(
-      '/categories/${Uri.encodeComponent(id)}',
-      options: dio_.Options(
-        headers: headers,
-        extra: {
-          'security': const <Map<String, List<String>>>[
-            {'bearerAuth': <String>[]}
-          ],
-          ...?extra
-        },
-        validateStatus: validateStatus,
-      ),
-      cancelToken: cancelToken,
-      onReceiveProgress: onReceiveProgress,
-    );
+    final dio_.Response<Map<String, dynamic>> response;
+    try {
+      response = await _dio.get<Map<String, dynamic>>(
+        '/categories/${Uri.encodeComponent(id)}',
+        options: dio_.Options(
+          headers: headers,
+          extra: {
+            'security': const <Map<String, List<String>>>[
+              {'bearerAuth': <String>[]}
+            ],
+            ...?extra
+          },
+          validateStatus: validateStatus,
+        ),
+        cancelToken: cancelToken,
+        onReceiveProgress: onReceiveProgress,
+      );
+    } on dio_.DioException catch (e) {
+      Error.throwWithStackTrace(
+          _apiException(e, _getCategoryError), e.stackTrace);
+    }
     final data = response.data;
     if (data == null) {
       throw StateError('Expected JSON response body but received null.');
@@ -84,7 +98,8 @@ class CategoriesApi {
 
   /// List all categories
   ///
-  /// Throws [dio_.DioException] on non-2xx response.
+  /// Throws [ApiResponseException] for any other rejected status, and
+  /// [ApiTransportException] when no response arrives.
   Future<List<Category>> listCategories({
     String? filter,
     dio_.CancelToken? cancelToken,
@@ -119,22 +134,27 @@ class CategoriesApi {
       requestPath +=
           (requestPath.contains('?') ? '&' : '?') + reservedQuery.join('&');
     }
-    final response = await _dio.get<List<dynamic>>(
-      requestPath,
-      queryParameters: queryParameters,
-      options: dio_.Options(
-        headers: headers,
-        extra: {
-          'security': const <Map<String, List<String>>>[
-            {'bearerAuth': <String>[]}
-          ],
-          ...?extra
-        },
-        validateStatus: validateStatus,
-      ),
-      cancelToken: cancelToken,
-      onReceiveProgress: onReceiveProgress,
-    );
+    final dio_.Response<List<dynamic>> response;
+    try {
+      response = await _dio.get<List<dynamic>>(
+        requestPath,
+        queryParameters: queryParameters,
+        options: dio_.Options(
+          headers: headers,
+          extra: {
+            'security': const <Map<String, List<String>>>[
+              {'bearerAuth': <String>[]}
+            ],
+            ...?extra
+          },
+          validateStatus: validateStatus,
+        ),
+        cancelToken: cancelToken,
+        onReceiveProgress: onReceiveProgress,
+      );
+    } on dio_.DioException catch (e) {
+      Error.throwWithStackTrace(_apiException(e), e.stackTrace);
+    }
     final data = response.data;
     if (data == null) {
       throw StateError('Expected JSON list response body but received null.');
@@ -144,3 +164,111 @@ class CategoriesApi {
         .toList();
   }
 }
+
+/// The `404` response of `getCategory`.
+///
+/// Not found
+final class GetCategory404Exception extends ApiResponseException {
+  const GetCategory404Exception({
+    required super.cause,
+    required super.stackTrace,
+    required super.method,
+    required super.uri,
+    required super.statusCode,
+    required super.headers,
+    super.rawBody,
+    required this.body,
+  });
+
+  /// The decoded body.
+  final Problem body;
+}
+
+/// The exception of the error `getCategory` declares for [status], or null when
+/// it declares none or the body does not decode.
+ApiResponseException? _getCategoryError(
+  dio_.DioException e,
+  int status,
+  Map<String, List<String>> headers,
+) {
+  // An empty JSON body arrives as text.
+  final data = e.response?.data == '' ? null : e.response?.data;
+  try {
+    return switch (status) {
+      404 => GetCategory404Exception(
+          cause: e,
+          stackTrace: e.stackTrace,
+          method: e.requestOptions.method,
+          uri: e.requestOptions.uri,
+          statusCode: status,
+          headers: headers,
+          rawBody: e.response?.data,
+          body: _getCategory404ExceptionBody(data),
+        ),
+      _ => null,
+    };
+  } catch (_) {
+    // A body that does not decode must not hide the HTTP error.
+    return null;
+  }
+}
+
+/// Decodes the body of [GetCategory404Exception].
+Problem _getCategory404ExceptionBody(dynamic source) {
+  final data = source as Map<String, dynamic>?;
+  if (data == null) {
+    throw StateError('Expected JSON response body but received null.');
+  }
+  return Problem.fromJson(data);
+}
+
+/// The [ApiException] standing for [e]; [declared] builds the exception of a
+/// declared error response.
+ApiException _apiException(
+  dio_.DioException e, [
+  ApiResponseException? Function(
+    dio_.DioException e,
+    int status,
+    Map<String, List<String>> headers,
+  )? declared,
+]) {
+  final request = e.requestOptions;
+  final response = e.response;
+  final status = response?.statusCode;
+  if (e.type == dio_.DioExceptionType.badResponse &&
+      response != null &&
+      status != null) {
+    final headers = _headersOf(response.headers);
+    return declared?.call(e, status, headers) ??
+        ApiResponseException(
+          cause: e,
+          stackTrace: e.stackTrace,
+          method: request.method,
+          uri: request.uri,
+          statusCode: status,
+          headers: headers,
+          rawBody: response.data,
+        );
+  }
+  return ApiTransportException(
+    cause: e,
+    stackTrace: e.stackTrace,
+    method: request.method,
+    uri: request.uri,
+    kind: switch (e.type) {
+      dio_.DioExceptionType.cancel => ApiTransportErrorKind.cancelled,
+      dio_.DioExceptionType.connectionError => ApiTransportErrorKind.connection,
+      dio_.DioExceptionType.badCertificate =>
+        ApiTransportErrorKind.badCertificate,
+      // By name: Dio adds kinds of timeout over time.
+      _ when e.type.name.endsWith('Timeout') => ApiTransportErrorKind.timeout,
+      _ => ApiTransportErrorKind.unknown,
+    },
+  );
+}
+
+/// [headers] with lower-case names, unmodifiable.
+Map<String, List<String>> _headersOf(dio_.Headers headers) => Map.unmodifiable({
+      for (final MapEntry(:key, :value) in headers.map.entries)
+        key.toLowerCase(): List<String>.unmodifiable(value),
+    });

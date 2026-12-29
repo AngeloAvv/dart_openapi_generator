@@ -4,6 +4,7 @@
 // ignore_for_file: deprecated_member_use, deprecated_member_use_from_same_package
 
 import 'package:dio/dio.dart' as dio_;
+import '../api_exception.dart';
 import '../models/metadata.dart';
 import '../models/notification.dart';
 import '../models/upload_avatar_request.dart';
@@ -18,7 +19,9 @@ class UsersApi {
 
   /// Check if user exists
   ///
-  /// Throws [dio_.DioException] on non-2xx response.
+  /// Throws [CheckUser404Exception] on 404: Not found
+  /// Throws [ApiResponseException] for any other rejected status, and
+  /// [ApiTransportException] when no response arrives.
   Future<void> checkUser(
     String id, {
     dio_.CancelToken? cancelToken,
@@ -26,27 +29,31 @@ class UsersApi {
     Map<String, dynamic>? extra,
     dio_.ValidateStatus? validateStatus,
   }) async {
-    // NOTE: only 2xx responses are handled. Add error handling for: 404
-// Access error body via: (e as dio_.DioException).response?.data
-    await _dio.head<void>(
-      '/users/${Uri.encodeComponent(id)}',
-      options: dio_.Options(
-        headers: headers,
-        extra: {
-          'security': const <Map<String, List<String>>>[
-            {'apiKeyQuery': <String>[]}
-          ],
-          ...?extra
-        },
-        validateStatus: validateStatus,
-      ),
-      cancelToken: cancelToken,
-    );
+    try {
+      await _dio.head<void>(
+        '/users/${Uri.encodeComponent(id)}',
+        options: dio_.Options(
+          headers: headers,
+          extra: {
+            'security': const <Map<String, List<String>>>[
+              {'apiKeyQuery': <String>[]}
+            ],
+            ...?extra
+          },
+          validateStatus: validateStatus,
+        ),
+        cancelToken: cancelToken,
+      );
+    } on dio_.DioException catch (e) {
+      Error.throwWithStackTrace(
+          _apiException(e, _checkUserError), e.stackTrace);
+    }
   }
 
   /// Create a user
   ///
-  /// Throws [dio_.DioException] on non-2xx response.
+  /// Throws [ApiResponseException] for any other rejected status, and
+  /// [ApiTransportException] when no response arrives.
   Future<User> createUser(
     User body, {
     dio_.CancelToken? cancelToken,
@@ -56,23 +63,28 @@ class UsersApi {
     dio_.ProgressCallback? onSendProgress,
     dio_.ProgressCallback? onReceiveProgress,
   }) async {
-    final response = await _dio.post<Map<String, dynamic>>(
-      '/users',
-      data: body.toJson(),
-      options: dio_.Options(
-        headers: headers,
-        extra: {
-          'security': const <Map<String, List<String>>>[
-            {'bearerAuth': <String>[]}
-          ],
-          ...?extra
-        },
-        validateStatus: validateStatus,
-      ),
-      cancelToken: cancelToken,
-      onSendProgress: onSendProgress,
-      onReceiveProgress: onReceiveProgress,
-    );
+    final dio_.Response<Map<String, dynamic>> response;
+    try {
+      response = await _dio.post<Map<String, dynamic>>(
+        '/users',
+        data: body.toJson(),
+        options: dio_.Options(
+          headers: headers,
+          extra: {
+            'security': const <Map<String, List<String>>>[
+              {'bearerAuth': <String>[]}
+            ],
+            ...?extra
+          },
+          validateStatus: validateStatus,
+        ),
+        cancelToken: cancelToken,
+        onSendProgress: onSendProgress,
+        onReceiveProgress: onReceiveProgress,
+      );
+    } on dio_.DioException catch (e) {
+      Error.throwWithStackTrace(_apiException(e), e.stackTrace);
+    }
     final data = response.data;
     if (data == null) {
       throw StateError('Expected JSON response body but received null.');
@@ -82,7 +94,8 @@ class UsersApi {
 
   /// Delete a user
   ///
-  /// Throws [dio_.DioException] on non-2xx response.
+  /// Throws [ApiResponseException] for any other rejected status, and
+  /// [ApiTransportException] when no response arrives.
   Future<void> deleteUser(
     String id, {
     dio_.CancelToken? cancelToken,
@@ -90,25 +103,31 @@ class UsersApi {
     Map<String, dynamic>? extra,
     dio_.ValidateStatus? validateStatus,
   }) async {
-    await _dio.delete<void>(
-      '/users/${Uri.encodeComponent(id)}',
-      options: dio_.Options(
-        headers: headers,
-        extra: {
-          'security': const <Map<String, List<String>>>[
-            {'bearerAuth': <String>[]}
-          ],
-          ...?extra
-        },
-        validateStatus: validateStatus,
-      ),
-      cancelToken: cancelToken,
-    );
+    try {
+      await _dio.delete<void>(
+        '/users/${Uri.encodeComponent(id)}',
+        options: dio_.Options(
+          headers: headers,
+          extra: {
+            'security': const <Map<String, List<String>>>[
+              {'bearerAuth': <String>[]}
+            ],
+            ...?extra
+          },
+          validateStatus: validateStatus,
+        ),
+        cancelToken: cancelToken,
+      );
+    } on dio_.DioException catch (e) {
+      Error.throwWithStackTrace(_apiException(e), e.stackTrace);
+    }
   }
 
   /// Get a user by ID
   ///
-  /// Throws [dio_.DioException] on non-2xx response.
+  /// Throws [GetUser404Exception] on 404: Not found
+  /// Throws [ApiResponseException] for any other rejected status, and
+  /// [ApiTransportException] when no response arrives.
   Future<User> getUser(
     String id, {
     dio_.CancelToken? cancelToken,
@@ -117,23 +136,26 @@ class UsersApi {
     dio_.ValidateStatus? validateStatus,
     dio_.ProgressCallback? onReceiveProgress,
   }) async {
-    // NOTE: only 2xx responses are handled. Add error handling for: 404
-// Access error body via: (e as dio_.DioException).response?.data
-    final response = await _dio.get<Map<String, dynamic>>(
-      '/users/${Uri.encodeComponent(id)}',
-      options: dio_.Options(
-        headers: headers,
-        extra: {
-          'security': const <Map<String, List<String>>>[
-            {'bearerAuth': <String>[]}
-          ],
-          ...?extra
-        },
-        validateStatus: validateStatus,
-      ),
-      cancelToken: cancelToken,
-      onReceiveProgress: onReceiveProgress,
-    );
+    final dio_.Response<Map<String, dynamic>> response;
+    try {
+      response = await _dio.get<Map<String, dynamic>>(
+        '/users/${Uri.encodeComponent(id)}',
+        options: dio_.Options(
+          headers: headers,
+          extra: {
+            'security': const <Map<String, List<String>>>[
+              {'bearerAuth': <String>[]}
+            ],
+            ...?extra
+          },
+          validateStatus: validateStatus,
+        ),
+        cancelToken: cancelToken,
+        onReceiveProgress: onReceiveProgress,
+      );
+    } on dio_.DioException catch (e) {
+      Error.throwWithStackTrace(_apiException(e, _getUserError), e.stackTrace);
+    }
     final data = response.data;
     if (data == null) {
       throw StateError('Expected JSON response body but received null.');
@@ -143,7 +165,8 @@ class UsersApi {
 
   /// Get user metadata (additionalProperties example)
   ///
-  /// Throws [dio_.DioException] on non-2xx response.
+  /// Throws [ApiResponseException] for any other rejected status, and
+  /// [ApiTransportException] when no response arrives.
   Future<Metadata> getUserMetadata(
     String id, {
     dio_.CancelToken? cancelToken,
@@ -152,21 +175,26 @@ class UsersApi {
     dio_.ValidateStatus? validateStatus,
     dio_.ProgressCallback? onReceiveProgress,
   }) async {
-    final response = await _dio.get<Map<String, dynamic>>(
-      '/users/${Uri.encodeComponent(id)}/metadata',
-      options: dio_.Options(
-        headers: headers,
-        extra: {
-          'security': const <Map<String, List<String>>>[
-            {'bearerAuth': <String>[]}
-          ],
-          ...?extra
-        },
-        validateStatus: validateStatus,
-      ),
-      cancelToken: cancelToken,
-      onReceiveProgress: onReceiveProgress,
-    );
+    final dio_.Response<Map<String, dynamic>> response;
+    try {
+      response = await _dio.get<Map<String, dynamic>>(
+        '/users/${Uri.encodeComponent(id)}/metadata',
+        options: dio_.Options(
+          headers: headers,
+          extra: {
+            'security': const <Map<String, List<String>>>[
+              {'bearerAuth': <String>[]}
+            ],
+            ...?extra
+          },
+          validateStatus: validateStatus,
+        ),
+        cancelToken: cancelToken,
+        onReceiveProgress: onReceiveProgress,
+      );
+    } on dio_.DioException catch (e) {
+      Error.throwWithStackTrace(_apiException(e), e.stackTrace);
+    }
     final data = response.data;
     if (data == null) {
       throw StateError('Expected JSON response body but received null.');
@@ -176,7 +204,8 @@ class UsersApi {
 
   /// Get notifications for a user (oneOf example)
   ///
-  /// Throws [dio_.DioException] on non-2xx response.
+  /// Throws [ApiResponseException] for any other rejected status, and
+  /// [ApiTransportException] when no response arrives.
   Future<List<Notification>> getUserNotifications(
     String id, {
     dio_.CancelToken? cancelToken,
@@ -185,21 +214,26 @@ class UsersApi {
     dio_.ValidateStatus? validateStatus,
     dio_.ProgressCallback? onReceiveProgress,
   }) async {
-    final response = await _dio.get<List<dynamic>>(
-      '/users/${Uri.encodeComponent(id)}/notifications',
-      options: dio_.Options(
-        headers: headers,
-        extra: {
-          'security': const <Map<String, List<String>>>[
-            {'bearerAuth': <String>[]}
-          ],
-          ...?extra
-        },
-        validateStatus: validateStatus,
-      ),
-      cancelToken: cancelToken,
-      onReceiveProgress: onReceiveProgress,
-    );
+    final dio_.Response<List<dynamic>> response;
+    try {
+      response = await _dio.get<List<dynamic>>(
+        '/users/${Uri.encodeComponent(id)}/notifications',
+        options: dio_.Options(
+          headers: headers,
+          extra: {
+            'security': const <Map<String, List<String>>>[
+              {'bearerAuth': <String>[]}
+            ],
+            ...?extra
+          },
+          validateStatus: validateStatus,
+        ),
+        cancelToken: cancelToken,
+        onReceiveProgress: onReceiveProgress,
+      );
+    } on dio_.DioException catch (e) {
+      Error.throwWithStackTrace(_apiException(e), e.stackTrace);
+    }
     final data = response.data;
     if (data == null) {
       throw StateError('Expected JSON list response body but received null.');
@@ -211,7 +245,8 @@ class UsersApi {
 
   /// Get a user profile (allOf example)
   ///
-  /// Throws [dio_.DioException] on non-2xx response.
+  /// Throws [ApiResponseException] for any other rejected status, and
+  /// [ApiTransportException] when no response arrives.
   Future<UserProfile> getUserProfile(
     String id, {
     dio_.CancelToken? cancelToken,
@@ -220,21 +255,26 @@ class UsersApi {
     dio_.ValidateStatus? validateStatus,
     dio_.ProgressCallback? onReceiveProgress,
   }) async {
-    final response = await _dio.get<Map<String, dynamic>>(
-      '/users/${Uri.encodeComponent(id)}/profile',
-      options: dio_.Options(
-        headers: headers,
-        extra: {
-          'security': const <Map<String, List<String>>>[
-            {'bearerAuth': <String>[]}
-          ],
-          ...?extra
-        },
-        validateStatus: validateStatus,
-      ),
-      cancelToken: cancelToken,
-      onReceiveProgress: onReceiveProgress,
-    );
+    final dio_.Response<Map<String, dynamic>> response;
+    try {
+      response = await _dio.get<Map<String, dynamic>>(
+        '/users/${Uri.encodeComponent(id)}/profile',
+        options: dio_.Options(
+          headers: headers,
+          extra: {
+            'security': const <Map<String, List<String>>>[
+              {'bearerAuth': <String>[]}
+            ],
+            ...?extra
+          },
+          validateStatus: validateStatus,
+        ),
+        cancelToken: cancelToken,
+        onReceiveProgress: onReceiveProgress,
+      );
+    } on dio_.DioException catch (e) {
+      Error.throwWithStackTrace(_apiException(e), e.stackTrace);
+    }
     final data = response.data;
     if (data == null) {
       throw StateError('Expected JSON response body but received null.');
@@ -244,7 +284,8 @@ class UsersApi {
 
   /// List all users
   ///
-  /// Throws [dio_.DioException] on non-2xx response.
+  /// Throws [ApiResponseException] for any other rejected status, and
+  /// [ApiTransportException] when no response arrives.
   Future<List<User>> listUsers({
     int? page,
     dio_.CancelToken? cancelToken,
@@ -257,22 +298,27 @@ class UsersApi {
     if (page != null) {
       queryParameters['page'] = page;
     }
-    final response = await _dio.get<List<dynamic>>(
-      '/users',
-      queryParameters: queryParameters,
-      options: dio_.Options(
-        headers: headers,
-        extra: {
-          'security': const <Map<String, List<String>>>[
-            {'bearerAuth': <String>[]}
-          ],
-          ...?extra
-        },
-        validateStatus: validateStatus,
-      ),
-      cancelToken: cancelToken,
-      onReceiveProgress: onReceiveProgress,
-    );
+    final dio_.Response<List<dynamic>> response;
+    try {
+      response = await _dio.get<List<dynamic>>(
+        '/users',
+        queryParameters: queryParameters,
+        options: dio_.Options(
+          headers: headers,
+          extra: {
+            'security': const <Map<String, List<String>>>[
+              {'bearerAuth': <String>[]}
+            ],
+            ...?extra
+          },
+          validateStatus: validateStatus,
+        ),
+        cancelToken: cancelToken,
+        onReceiveProgress: onReceiveProgress,
+      );
+    } on dio_.DioException catch (e) {
+      Error.throwWithStackTrace(_apiException(e), e.stackTrace);
+    }
     final data = response.data;
     if (data == null) {
       throw StateError('Expected JSON list response body but received null.');
@@ -282,7 +328,8 @@ class UsersApi {
 
   /// CORS probe for /users
   ///
-  /// Throws [dio_.DioException] on non-2xx response.
+  /// Throws [ApiResponseException] for any other rejected status, and
+  /// [ApiTransportException] when no response arrives.
   Future<void> optionsUsers({
     dio_.CancelToken? cancelToken,
     Map<String, dynamic>? headers,
@@ -290,22 +337,27 @@ class UsersApi {
     dio_.ValidateStatus? validateStatus,
     dio_.ProgressCallback? onReceiveProgress,
   }) async {
-    await _dio.request<void>(
-      '/users',
-      options: dio_.Options(
-        method: 'OPTIONS',
-        headers: headers,
-        extra: {'security': const <Map<String, List<String>>>[], ...?extra},
-        validateStatus: validateStatus,
-      ),
-      cancelToken: cancelToken,
-      onReceiveProgress: onReceiveProgress,
-    );
+    try {
+      await _dio.request<void>(
+        '/users',
+        options: dio_.Options(
+          method: 'OPTIONS',
+          headers: headers,
+          extra: {'security': const <Map<String, List<String>>>[], ...?extra},
+          validateStatus: validateStatus,
+        ),
+        cancelToken: cancelToken,
+        onReceiveProgress: onReceiveProgress,
+      );
+    } on dio_.DioException catch (e) {
+      Error.throwWithStackTrace(_apiException(e), e.stackTrace);
+    }
   }
 
   /// Partially update a user
   ///
-  /// Throws [dio_.DioException] on non-2xx response.
+  /// Throws [ApiResponseException] for any other rejected status, and
+  /// [ApiTransportException] when no response arrives.
   Future<User> patchUser(
     String id,
     User body, {
@@ -324,23 +376,28 @@ class UsersApi {
     if (headers != null) {
       specHeaders.addAll(headers);
     }
-    final response = await _dio.patch<Map<String, dynamic>>(
-      '/users/${Uri.encodeComponent(id)}',
-      data: body.toJson(),
-      options: dio_.Options(
-        headers: specHeaders,
-        extra: {
-          'security': const <Map<String, List<String>>>[
-            {'bearerAuth': <String>[]}
-          ],
-          ...?extra
-        },
-        validateStatus: validateStatus,
-      ),
-      cancelToken: cancelToken,
-      onSendProgress: onSendProgress,
-      onReceiveProgress: onReceiveProgress,
-    );
+    final dio_.Response<Map<String, dynamic>> response;
+    try {
+      response = await _dio.patch<Map<String, dynamic>>(
+        '/users/${Uri.encodeComponent(id)}',
+        data: body.toJson(),
+        options: dio_.Options(
+          headers: specHeaders,
+          extra: {
+            'security': const <Map<String, List<String>>>[
+              {'bearerAuth': <String>[]}
+            ],
+            ...?extra
+          },
+          validateStatus: validateStatus,
+        ),
+        cancelToken: cancelToken,
+        onSendProgress: onSendProgress,
+        onReceiveProgress: onReceiveProgress,
+      );
+    } on dio_.DioException catch (e) {
+      Error.throwWithStackTrace(_apiException(e), e.stackTrace);
+    }
     final data = response.data;
     if (data == null) {
       throw StateError('Expected JSON response body but received null.');
@@ -350,7 +407,8 @@ class UsersApi {
 
   /// Search users (3.2 additionalOperations)
   ///
-  /// Throws [dio_.DioException] on non-2xx response.
+  /// Throws [ApiResponseException] for any other rejected status, and
+  /// [ApiTransportException] when no response arrives.
   Future<List<User>> searchUsers(
     UserSearchRequest body, {
     dio_.CancelToken? cancelToken,
@@ -360,19 +418,24 @@ class UsersApi {
     dio_.ProgressCallback? onSendProgress,
     dio_.ProgressCallback? onReceiveProgress,
   }) async {
-    final response = await _dio.request<List<dynamic>>(
-      '/users',
-      data: body.toJson(),
-      options: dio_.Options(
-        method: 'QUERY',
-        headers: headers,
-        extra: {'security': const <Map<String, List<String>>>[], ...?extra},
-        validateStatus: validateStatus,
-      ),
-      cancelToken: cancelToken,
-      onSendProgress: onSendProgress,
-      onReceiveProgress: onReceiveProgress,
-    );
+    final dio_.Response<List<dynamic>> response;
+    try {
+      response = await _dio.request<List<dynamic>>(
+        '/users',
+        data: body.toJson(),
+        options: dio_.Options(
+          method: 'QUERY',
+          headers: headers,
+          extra: {'security': const <Map<String, List<String>>>[], ...?extra},
+          validateStatus: validateStatus,
+        ),
+        cancelToken: cancelToken,
+        onSendProgress: onSendProgress,
+        onReceiveProgress: onReceiveProgress,
+      );
+    } on dio_.DioException catch (e) {
+      Error.throwWithStackTrace(_apiException(e), e.stackTrace);
+    }
     final data = response.data;
     if (data == null) {
       throw StateError('Expected JSON list response body but received null.');
@@ -382,7 +445,8 @@ class UsersApi {
 
   /// Replace a user
   ///
-  /// Throws [dio_.DioException] on non-2xx response.
+  /// Throws [ApiResponseException] for any other rejected status, and
+  /// [ApiTransportException] when no response arrives.
   Future<User> updateUser(
     String id,
     User body, {
@@ -393,23 +457,28 @@ class UsersApi {
     dio_.ProgressCallback? onSendProgress,
     dio_.ProgressCallback? onReceiveProgress,
   }) async {
-    final response = await _dio.put<Map<String, dynamic>>(
-      '/users/${Uri.encodeComponent(id)}',
-      data: body.toJson(),
-      options: dio_.Options(
-        headers: headers,
-        extra: {
-          'security': const <Map<String, List<String>>>[
-            {'bearerAuth': <String>[]}
-          ],
-          ...?extra
-        },
-        validateStatus: validateStatus,
-      ),
-      cancelToken: cancelToken,
-      onSendProgress: onSendProgress,
-      onReceiveProgress: onReceiveProgress,
-    );
+    final dio_.Response<Map<String, dynamic>> response;
+    try {
+      response = await _dio.put<Map<String, dynamic>>(
+        '/users/${Uri.encodeComponent(id)}',
+        data: body.toJson(),
+        options: dio_.Options(
+          headers: headers,
+          extra: {
+            'security': const <Map<String, List<String>>>[
+              {'bearerAuth': <String>[]}
+            ],
+            ...?extra
+          },
+          validateStatus: validateStatus,
+        ),
+        cancelToken: cancelToken,
+        onSendProgress: onSendProgress,
+        onReceiveProgress: onReceiveProgress,
+      );
+    } on dio_.DioException catch (e) {
+      Error.throwWithStackTrace(_apiException(e), e.stackTrace);
+    }
     final data = response.data;
     if (data == null) {
       throw StateError('Expected JSON response body but received null.');
@@ -428,7 +497,8 @@ class UsersApi {
   /// The spec expects the `image` file as `image/png, image/jpeg`: set it as
   /// the `contentType` of its [dio_.MultipartFile].
   ///
-  /// Throws [dio_.DioException] on non-2xx response.
+  /// Throws [ApiResponseException] for any other rejected status, and
+  /// [ApiTransportException] when no response arrives.
   Future<void> uploadAvatar(
     String id,
     UploadAvatarRequest body, {
@@ -444,22 +514,149 @@ class UsersApi {
       formData.fields.add(MapEntry('caption', body.caption!));
     }
     formData.files.add(MapEntry('image', body.image.clone()));
-    await _dio.put<void>(
-      '/users/${Uri.encodeComponent(id)}/avatar',
-      data: formData,
-      options: dio_.Options(
-        headers: headers,
-        extra: {
-          'security': const <Map<String, List<String>>>[
-            {'bearerAuth': <String>[]}
-          ],
-          ...?extra
-        },
-        validateStatus: validateStatus,
-      ),
-      cancelToken: cancelToken,
-      onSendProgress: onSendProgress,
-      onReceiveProgress: onReceiveProgress,
-    );
+    try {
+      await _dio.put<void>(
+        '/users/${Uri.encodeComponent(id)}/avatar',
+        data: formData,
+        options: dio_.Options(
+          headers: headers,
+          extra: {
+            'security': const <Map<String, List<String>>>[
+              {'bearerAuth': <String>[]}
+            ],
+            ...?extra
+          },
+          validateStatus: validateStatus,
+        ),
+        cancelToken: cancelToken,
+        onSendProgress: onSendProgress,
+        onReceiveProgress: onReceiveProgress,
+      );
+    } on dio_.DioException catch (e) {
+      Error.throwWithStackTrace(_apiException(e), e.stackTrace);
+    }
   }
 }
+
+/// The `404` response of `checkUser`.
+///
+/// Not found
+final class CheckUser404Exception extends ApiResponseException {
+  const CheckUser404Exception({
+    required super.cause,
+    required super.stackTrace,
+    required super.method,
+    required super.uri,
+    required super.statusCode,
+    required super.headers,
+    super.rawBody,
+  });
+}
+
+/// The exception of the error `checkUser` declares for [status], or null when
+/// it declares none or the body does not decode.
+ApiResponseException? _checkUserError(
+  dio_.DioException e,
+  int status,
+  Map<String, List<String>> headers,
+) {
+  return switch (status) {
+    404 => CheckUser404Exception(
+        cause: e,
+        stackTrace: e.stackTrace,
+        method: e.requestOptions.method,
+        uri: e.requestOptions.uri,
+        statusCode: status,
+        headers: headers,
+        rawBody: e.response?.data,
+      ),
+    _ => null,
+  };
+}
+
+/// The `404` response of `getUser`.
+///
+/// Not found
+final class GetUser404Exception extends ApiResponseException {
+  const GetUser404Exception({
+    required super.cause,
+    required super.stackTrace,
+    required super.method,
+    required super.uri,
+    required super.statusCode,
+    required super.headers,
+    super.rawBody,
+  });
+}
+
+/// The exception of the error `getUser` declares for [status], or null when
+/// it declares none or the body does not decode.
+ApiResponseException? _getUserError(
+  dio_.DioException e,
+  int status,
+  Map<String, List<String>> headers,
+) {
+  return switch (status) {
+    404 => GetUser404Exception(
+        cause: e,
+        stackTrace: e.stackTrace,
+        method: e.requestOptions.method,
+        uri: e.requestOptions.uri,
+        statusCode: status,
+        headers: headers,
+        rawBody: e.response?.data,
+      ),
+    _ => null,
+  };
+}
+
+/// The [ApiException] standing for [e]; [declared] builds the exception of a
+/// declared error response.
+ApiException _apiException(
+  dio_.DioException e, [
+  ApiResponseException? Function(
+    dio_.DioException e,
+    int status,
+    Map<String, List<String>> headers,
+  )? declared,
+]) {
+  final request = e.requestOptions;
+  final response = e.response;
+  final status = response?.statusCode;
+  if (e.type == dio_.DioExceptionType.badResponse &&
+      response != null &&
+      status != null) {
+    final headers = _headersOf(response.headers);
+    return declared?.call(e, status, headers) ??
+        ApiResponseException(
+          cause: e,
+          stackTrace: e.stackTrace,
+          method: request.method,
+          uri: request.uri,
+          statusCode: status,
+          headers: headers,
+          rawBody: response.data,
+        );
+  }
+  return ApiTransportException(
+    cause: e,
+    stackTrace: e.stackTrace,
+    method: request.method,
+    uri: request.uri,
+    kind: switch (e.type) {
+      dio_.DioExceptionType.cancel => ApiTransportErrorKind.cancelled,
+      dio_.DioExceptionType.connectionError => ApiTransportErrorKind.connection,
+      dio_.DioExceptionType.badCertificate =>
+        ApiTransportErrorKind.badCertificate,
+      // By name: Dio adds kinds of timeout over time.
+      _ when e.type.name.endsWith('Timeout') => ApiTransportErrorKind.timeout,
+      _ => ApiTransportErrorKind.unknown,
+    },
+  );
+}
+
+/// [headers] with lower-case names, unmodifiable.
+Map<String, List<String>> _headersOf(dio_.Headers headers) => Map.unmodifiable({
+      for (final MapEntry(:key, :value) in headers.map.entries)
+        key.toLowerCase(): List<String>.unmodifiable(value),
+    });

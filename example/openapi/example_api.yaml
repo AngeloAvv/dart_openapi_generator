@@ -105,6 +105,10 @@ paths:
                 $ref: '#/components/schemas/Category'
           description: A category
         "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
           description: Not found
       security:
         - bearerAuth: []
@@ -410,6 +414,13 @@ paths:
         - Users
 components:
   schemas:
+    Problem:
+      properties:
+        message:
+          type: string
+      required:
+        - message
+      type: object
     Category:
       properties:
         children:

@@ -1,0 +1,122 @@
+openapi: 3.1.0
+info: { title: t, version: 1.0.0 }
+paths:
+  /tagged:
+    get:
+      operationId: readTagged
+      tags: [first, second, third]
+      responses:
+        '200': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
+        '404': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
+  /clash0:
+    get:
+      operationId: get_item
+      responses:
+        '200': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
+        '404': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
+  /clash1:
+    get:
+      operationId: getItem
+      responses:
+        '200': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
+        '404': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
+  /clash2:
+    get:
+      operationId: getItem2
+      responses:
+        '200': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
+        '404': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
+  /clash3:
+    get:
+      operationId: getItemWithResponse
+      responses:
+        '200': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
+        '404': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
+  /clash4:
+    get:
+      operationId: getItemRequest
+      responses:
+        '200': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
+        '404': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
+  /clash5:
+    get:
+      operationId: getItemError
+      responses:
+        '200': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
+        '404': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
+  /params:
+    post:
+      operationId: sendParams
+      parameters:
+        - { in: query, name: 'response', schema: { type: string } }
+        - { in: query, name: 'data', schema: { type: string } }
+        - { in: query, name: 'e', schema: { type: string } }
+        - { in: query, name: 'source', schema: { type: string } }
+        - { in: query, name: 'status', schema: { type: string } }
+        - { in: query, name: 'error', schema: { type: string } }
+        - { in: query, name: 'utf8', schema: { type: string } }
+        - { in: query, name: 'int', schema: { type: string } }
+        - { in: query, name: 'typed', schema: { type: string } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
+      responses:
+        '200': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
+        '201': { description: d }
+        '404': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
+        'default': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
+  /head:
+    head:
+      operationId: checkHead
+      responses:
+        '200': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
+        '404': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
+  /head-default:
+    head:
+      operationId: checkDefault
+      responses:
+        'default': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
+  /errors:
+    get:
+      operationId: readErrors
+      responses:
+        '200': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
+        '400': { description: d, content: { application/json: { schema: { type: array, items: { type: object, properties: { a: { type: string } } } } } } }
+        '401': { description: d, content: { application/json: { schema: { type: integer } } } }
+        '402': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Color' } } } }
+        '403': { description: d, content: { application/json: { schema: { type: string, enum: [x, y] } } } }
+        '404': { description: d, content: { application/json: { schema: { anyOf: [ { $ref: '#/components/schemas/Item' }, { type: 'null' } ] } } } }
+        '405': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Shape' } } } }
+        '406': { description: d, content: { application/json: { schema: { type: [integer, 'null'] } } } }
+        '407': { description: d, content: { application/json: { schema: { type: string, format: date-time } } } }
+        '408': { description: d, content: { application/json: { schema: { type: string, format: uuid } } } }
+        '409': { description: d, content: { application/json: { schema: { type: object, additionalProperties: { $ref: '#/components/schemas/Item' } } } } }
+        '410': { description: d, content: { application/json: { schema: { oneOf: [ { $ref: '#/components/schemas/Circle' }, { $ref: '#/components/schemas/Square' } ], discriminator: { propertyName: kind, mapping: { circle: '#/components/schemas/Circle', square: '#/components/schemas/Square' } } } } } }
+        '411': { description: d, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Color' } } } } }
+        '412': { description: d, content: { application/json: { schema: {} } } }
+        '413': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Score' } } } }
+        '414': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Items' } } } }
+        '415': { description: d, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Shape' } } } } }
+        '416': { description: d, content: { application/json: { schema: { type: object, properties: { a: { type: string } } } } } }
+        '417': { description: d, content: { application/json: { schema: { type: number } } } }
+        '418': { description: d, content: { application/json: { schema: { type: boolean } } } }
+        '419': { description: d, content: { application/json: { schema: { allOf: [ { $ref: '#/components/schemas/Item' } ], nullable: true } } } }
+        '420': { description: d, content: { application/json: { schema: { type: [array, 'null'], items: { type: string } } } } }
+        '421': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Maybe' } } } }
+  /lower:
+    get:
+      operationId: readLower
+      responses:
+        '200': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
+        '4xx': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
+        '5xx': { description: d }
+components:
+  schemas:
+    Item: { type: object, required: [name], properties: { name: { type: string } } }
+    Items: { type: array, items: { $ref: '#/components/schemas/Item' } }
+    Maybe: { type: [object, 'null'], properties: { name: { type: string } } }
+    Score: { type: number }
+    Color: { type: string, enum: [red, blue] }
+    Circle: { type: object, required: [kind, radius], properties: { kind: { type: string }, radius: { type: integer } } }
+    Square: { type: object, required: [kind, side], properties: { kind: { type: string }, side: { type: integer } } }
+    Shape:
+      oneOf: [ { $ref: '#/components/schemas/Circle' }, { $ref: '#/components/schemas/Square' } ]
+      discriminator: { propertyName: kind, mapping: { circle: '#/components/schemas/Circle', square: '#/components/schemas/Square' } }
