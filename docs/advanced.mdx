@@ -255,7 +255,8 @@ try {
 
 - The `DioException` is kept as `cause`; the public API of a client does not need it
 - `toString()` leaves out the query, the fragment and the user info of the URL, which may hold
-  credentials. `uri`, `rawBody` and `cause` keep everything
+  credentials, and the message of the `cause`, which may quote the URL. `uri`, `rawBody` and
+  `cause` keep everything
 - A `validateStatus` argument that accepts an error status makes the method decode the response
   as a successful one instead of throwing
 

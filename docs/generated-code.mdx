@@ -776,9 +776,11 @@ Each declared `4xx`, `5xx`, range and `default` response has a subclass of
 `ApiResponseException` named `<Operation><Code>Exception` (`GetUser404Exception`,
 `GetUser4XXException`, `GetUserDefaultException`), with a `body` typed like a success body of
 its schema (a `String` for `text/*`, none without a schema, for bytes or on `HEAD`). The exact
-code wins over the range, and the range over `default`. A status that is not declared, a
-rejected `2xx` and a body that does not decode are a plain `ApiResponseException`. Without a
-`2xx` response, `default` is the success one and has no exception.
+code wins over the range, and the range over `default`. A status that is not declared and a
+rejected `2xx` are a plain `ApiResponseException`, and so is a declared error whose body Dio
+delivers but the generated decoder cannot read. When Dio itself cannot decode or cast the
+response (malformed JSON, for example), it is an `ApiTransportException` of kind `unknown`.
+Without a `2xx` response, `default` is the success one and has no exception.
 
 **Parameter handling:**
 

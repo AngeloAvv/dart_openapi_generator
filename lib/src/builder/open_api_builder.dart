@@ -154,6 +154,18 @@ final class OpenApiBuilder implements Builder {
       strongScalars: scalars,
       onWarning: onWarning,
     ).generate(parseResult.document);
+    final aggregator = AggregatorGenerator(
+      onWarning: onWarning,
+      modelClassNames: registry.dartClassNames.toSet(),
+    );
+    final serverEnumNames = aggregator.serverEnumNames(
+      parseResult.document,
+      ServiceNames.forDocument(
+        parseResult.document,
+        escapeKeyword(config.clientName),
+      ),
+      config,
+    );
     final serviceFiles = ServiceGenerator(
       registry,
       layout,
@@ -161,11 +173,9 @@ final class OpenApiBuilder implements Builder {
       dateTimeConverter: config.dateTimeConverter,
       clientClassName: escapeKeyword(config.clientName),
       strongScalars: scalars,
+      serverEnumNames: serverEnumNames.values.toSet(),
     ).generate(parseResult.document);
-    final aggregatorFiles = AggregatorGenerator(
-      onWarning: onWarning,
-      modelClassNames: registry.dartClassNames.toSet(),
-    ).generate(parseResult.document, config);
+    final aggregatorFiles = aggregator.generate(parseResult.document, config);
 
     final allFiles = {
       ...runtimeFiles,

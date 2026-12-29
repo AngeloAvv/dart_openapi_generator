@@ -249,7 +249,7 @@ try {
 }
 ```
 
-A declared error response whose body cannot be decoded is thrown as a plain `ApiResponseException`. The `DioException` is kept as `cause`.
+When Dio delivers a rejected response but the generated decoder of the typed body fails, a plain `ApiResponseException` is thrown. When Dio itself cannot decode or cast the response (malformed JSON, for example), it is an `ApiTransportException` of kind `unknown`. The `DioException` is kept as `cause`.
 
 ### Request and response media types
 

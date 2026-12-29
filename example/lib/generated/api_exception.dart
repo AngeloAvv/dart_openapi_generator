@@ -74,18 +74,9 @@ final class ApiTransportException extends ApiException {
 
   final ApiTransportErrorKind kind;
 
+  /// Leaves [cause] out, as its message may quote the URL with credentials.
   @override
-  String toString() {
-    // The message of the cause may quote the URL.
-    final reason = cause.toString().replaceAllMapped(
-      RegExp(r'[A-Za-z][A-Za-z0-9+.-]*://[^\s,]+'),
-      (match) {
-        final url = Uri.tryParse(match[0]!);
-        return url == null ? '<url>' : _withoutSecrets(url);
-      },
-    );
-    return 'ApiTransportException(${kind.name}): $_request: $reason';
-  }
+  String toString() => 'ApiTransportException(${kind.name}): $_request';
 }
 
 /// [uri] without its user info, query and fragment.

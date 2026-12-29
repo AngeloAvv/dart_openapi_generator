@@ -49,6 +49,7 @@ extension _ExceptionGeneration on ServiceGenerator {
       ...kReservedClassNames,
       ..._registry.dartClassNames,
       ...services.classNames,
+      ...serverEnumNames,
       _clientClassName,
       'UuidValue',
       'Decimal',
@@ -136,7 +137,9 @@ extension _ExceptionGeneration on ServiceGenerator {
       if (!seen.add(op.baseName)) continue;
       final plan = errors[op.baseName]!;
       if (plan.responses.isEmpty) continue;
-      final name = op.operationId ?? '${op.method.toUpperCase()} ${op.path}';
+      // On one line: it goes inside `///` comments.
+      final name = (op.operationId ?? '${op.method.toUpperCase()} ${op.path}')
+          .replaceAll(RegExp(r'\s+'), ' ');
       final requested = _responseKind(op);
       final decoders = <Spec>[];
       final arms = <String>[];

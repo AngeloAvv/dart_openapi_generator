@@ -65,4 +65,29 @@ void main() {
       throwsArgumentError,
     );
   });
+
+  group('names', () {
+    late Map<String, String> named;
+
+    setUpAll(() async {
+      named = (await generateFixture('exception_names.yaml')).files;
+    });
+
+    test('an exception class yields to a server variable enum', () {
+      expect(
+        named['api_client.dart'],
+        contains('enum ApiClientServer0DefaultException {'),
+      );
+      expect(
+        named['services/default_api.dart'],
+        contains('class ApiClientServer0DefaultException2 extends'),
+      );
+    });
+
+    test('a line break in an operationId stays in the comment', () {
+      final source = named['services/default_api.dart']!;
+      expect(source, contains('response of `read broken lines`.'));
+      expect(source, contains('error `read broken lines` declares'));
+    });
+  });
 }

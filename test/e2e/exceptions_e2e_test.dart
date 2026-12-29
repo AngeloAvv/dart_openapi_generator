@@ -53,6 +53,7 @@ void main() {
       'undeclared': 'plain 409 no',
       'errorHtml': 'plain 404 <html>',
       'errorMissingField': 'plain 500 {}',
+      'errorMalformed': 'transport unknown',
       'errorEmpty': 'plain 500 null',
       'bytesErrorHtml': 'ApiResponseException <html>',
       'defaultRejected': 'plain 500 {name: a}',
@@ -76,9 +77,11 @@ void main() {
   test('the text of an exception leaves the credentials of the URL out', () {
     expect(
       result['transportText'],
-      startsWith(
-        'ApiTransportException(connection): GET https://api.test/items/1: ',
-      ),
+      'ApiTransportException(connection): GET https://api.test/items/1',
+    );
+    expect(
+      result['causeText'],
+      'ApiTransportException(unknown): GET https://api.test/a,b',
     );
     expect(result['responseText'], contains('returned 418'));
     expect(result['query'], 'api_key=hidden');

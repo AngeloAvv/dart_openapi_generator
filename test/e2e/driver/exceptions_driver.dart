@@ -157,6 +157,8 @@ Future<void> main(List<String> args, SendPort port) async {
     body: '<html>',
     contentType: 'text/html',
   );
+  // Dio fails to read this one, so no response reaches the generated code.
+  await run('errorMalformed', () => items.getItem('1'), status: 404, body: '{');
   await run(
     'errorMissingField',
     () => items.getItem('1'),
@@ -273,6 +275,15 @@ Future<void> main(List<String> args, SendPort port) async {
     result['responseText'] = '$e';
     result['rethrown'] = '${'$stackTrace' == '${e.stackTrace}'}';
   }
+  // The message of the cause quotes a URL, with a comma before the key.
+  final leaking = ApiTransportException(
+    cause: StateError('GET https://api.test/a,b?api_key=hidden failed'),
+    stackTrace: StackTrace.empty,
+    method: 'GET',
+    uri: Uri.parse('https://api.test/a,b?api_key=hidden'),
+    kind: ApiTransportErrorKind.unknown,
+  );
+  result['causeText'] = '$leaking';
   dio.options.queryParameters = {'api_key': 'hidden'};
   try {
     await items.getItem('1');
