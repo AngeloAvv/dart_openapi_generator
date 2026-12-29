@@ -4,6 +4,7 @@
 // ignore_for_file: deprecated_member_use, deprecated_member_use_from_same_package
 
 import 'package:dio/dio.dart' as dio_;
+import '../api_response.dart';
 import '../models/session_form.dart';
 import '../models/token_request.dart';
 import '../models/token_response.dart';
@@ -27,7 +28,68 @@ class AuthApi {
     dio_.ProgressCallback? onSendProgress,
     dio_.ProgressCallback? onReceiveProgress,
   }) async {
-    final response = await _dio.post<Map<String, dynamic>>(
+    final response = await _createSessionRequest(
+      body,
+      cancelToken: cancelToken,
+      headers: headers,
+      extra: extra,
+      validateStatus: validateStatus,
+      onSendProgress: onSendProgress,
+      onReceiveProgress: onReceiveProgress,
+    );
+    final data = response.data;
+    if (data == null) {
+      throw StateError('Expected JSON response body but received null.');
+    }
+    return TokenResponse.fromJson(data);
+  }
+
+  /// Sign in with a login form
+  ///
+  /// Like [createSession], with the status code and the response headers.
+  ///
+  /// [body] is sent as `application/x-www-form-urlencoded`.
+  ///
+  /// Throws [dio_.DioException] on non-2xx response.
+  Future<ApiResponse<TokenResponse>> createSessionWithResponse(
+    SessionForm body, {
+    dio_.CancelToken? cancelToken,
+    Map<String, dynamic>? headers,
+    Map<String, dynamic>? extra,
+    dio_.ValidateStatus? validateStatus,
+    dio_.ProgressCallback? onSendProgress,
+    dio_.ProgressCallback? onReceiveProgress,
+  }) async {
+    final response = await _createSessionRequest(
+      body,
+      cancelToken: cancelToken,
+      headers: headers,
+      extra: extra,
+      validateStatus: validateStatus,
+      onSendProgress: onSendProgress,
+      onReceiveProgress: onReceiveProgress,
+    );
+    final data = response.data;
+    if (data == null) {
+      throw StateError('Expected JSON response body but received null.');
+    }
+    return _apiResponse<TokenResponse>(
+      response,
+      TokenResponse.fromJson(data),
+    );
+  }
+
+  /// Sends the request of [createSession] and [createSessionWithResponse].
+  Future<dio_.Response<Map<String, dynamic>>> _createSessionRequest(
+    SessionForm body, {
+    required dio_.CancelToken? cancelToken,
+    required Map<String, dynamic>? headers,
+    required Map<String, dynamic>? extra,
+    required dio_.ValidateStatus? validateStatus,
+    required dio_.ProgressCallback? onSendProgress,
+    required dio_.ProgressCallback? onReceiveProgress,
+  }) async {
+    return await _dio.post<Map<String, dynamic>>(
       '/auth/session',
       data: body.toJson(),
       options: dio_.Options(
@@ -40,11 +102,6 @@ class AuthApi {
       onSendProgress: onSendProgress,
       onReceiveProgress: onReceiveProgress,
     );
-    final data = response.data;
-    if (data == null) {
-      throw StateError('Expected JSON response body but received null.');
-    }
-    return TokenResponse.fromJson(data);
   }
 
   /// Obtain a bearer token
@@ -59,7 +116,66 @@ class AuthApi {
     dio_.ProgressCallback? onSendProgress,
     dio_.ProgressCallback? onReceiveProgress,
   }) async {
-    final response = await _dio.post<Map<String, dynamic>>(
+    final response = await _createTokenRequest(
+      body,
+      cancelToken: cancelToken,
+      headers: headers,
+      extra: extra,
+      validateStatus: validateStatus,
+      onSendProgress: onSendProgress,
+      onReceiveProgress: onReceiveProgress,
+    );
+    final data = response.data;
+    if (data == null) {
+      throw StateError('Expected JSON response body but received null.');
+    }
+    return TokenResponse.fromJson(data);
+  }
+
+  /// Obtain a bearer token
+  ///
+  /// Like [createToken], with the status code and the response headers.
+  ///
+  /// Throws [dio_.DioException] on non-2xx response.
+  Future<ApiResponse<TokenResponse>> createTokenWithResponse(
+    TokenRequest body, {
+    dio_.CancelToken? cancelToken,
+    Map<String, dynamic>? headers,
+    Map<String, dynamic>? extra,
+    dio_.ValidateStatus? validateStatus,
+    dio_.ProgressCallback? onSendProgress,
+    dio_.ProgressCallback? onReceiveProgress,
+  }) async {
+    final response = await _createTokenRequest(
+      body,
+      cancelToken: cancelToken,
+      headers: headers,
+      extra: extra,
+      validateStatus: validateStatus,
+      onSendProgress: onSendProgress,
+      onReceiveProgress: onReceiveProgress,
+    );
+    final data = response.data;
+    if (data == null) {
+      throw StateError('Expected JSON response body but received null.');
+    }
+    return _apiResponse<TokenResponse>(
+      response,
+      TokenResponse.fromJson(data),
+    );
+  }
+
+  /// Sends the request of [createToken] and [createTokenWithResponse].
+  Future<dio_.Response<Map<String, dynamic>>> _createTokenRequest(
+    TokenRequest body, {
+    required dio_.CancelToken? cancelToken,
+    required Map<String, dynamic>? headers,
+    required Map<String, dynamic>? extra,
+    required dio_.ValidateStatus? validateStatus,
+    required dio_.ProgressCallback? onSendProgress,
+    required dio_.ProgressCallback? onReceiveProgress,
+  }) async {
+    return await _dio.post<Map<String, dynamic>>(
       '/auth/token',
       data: body.toJson(),
       options: dio_.Options(
@@ -76,10 +192,18 @@ class AuthApi {
       onSendProgress: onSendProgress,
       onReceiveProgress: onReceiveProgress,
     );
-    final data = response.data;
-    if (data == null) {
-      throw StateError('Expected JSON response body but received null.');
-    }
-    return TokenResponse.fromJson(data);
   }
 }
+
+/// [headers] with lower-case names, unmodifiable.
+Map<String, List<String>> _headersOf(dio_.Headers headers) => Map.unmodifiable({
+      for (final MapEntry(:key, :value) in headers.map.entries)
+        key.toLowerCase(): List<String>.unmodifiable(value),
+    });
+
+ApiResponse<T> _apiResponse<T>(dio_.Response<Object?> response, T data) =>
+    ApiResponse<T>(
+      data: data,
+      statusCode: response.statusCode!,
+      headers: _headersOf(response.headers),
+    );

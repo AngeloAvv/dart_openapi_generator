@@ -155,7 +155,7 @@ final class OpenApiParser {
         final responseSchema = response.schema;
         if (responseSchema != null && _isNameableInlineSchema(responseSchema)) {
           registerInlineBodySchema(
-            '$base${responseSuffix(response.statusCode)}',
+            '$base${responseModelSuffix(response)}',
             responseSchema,
           );
         }

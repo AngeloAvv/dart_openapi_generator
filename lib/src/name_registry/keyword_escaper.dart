@@ -56,11 +56,18 @@ String escapeMember(String identifier) =>
         ? '${identifier}_'
         : escapeKeyword(identifier);
 
+/// The classes of the runtime files (`api_response.dart`), exported from the barrel with everything else.
+const Set<String> kRuntimeClassNames = {
+  'ApiResponse',
+  'ApiResponseWithHeaders',
+};
+
 /// Names the generated code refers to without a prefix and that a schema
 /// class must therefore not take: the Dart core types it spells out. The
 /// exports of `package:dio` are not among them: every generated file imports
 /// it with a prefix (see `dio_prefix.dart`).
 const Set<String> kReservedClassNames = {
+  ...kRuntimeClassNames,
   // dart:core, dart:typed_data and dart:convert, as used by the generated code
   'ArgumentError', 'BigInt', 'Comparable', 'DateTime', 'Deprecated',
   'Duration',

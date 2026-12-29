@@ -153,7 +153,7 @@ NameRegistry buildNameRegistry(
     for (final response in op.responses.values) {
       final responseSchema = response.schema;
       if (responseSchema != null && isNameable(responseSchema)) {
-        final suffix = responseSuffix(response.statusCode);
+        final suffix = responseModelSuffix(response);
         final name = '$base$suffix';
         classSpecNames.putIfAbsent(
           name,

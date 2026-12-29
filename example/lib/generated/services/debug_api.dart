@@ -4,6 +4,7 @@
 // ignore_for_file: deprecated_member_use, deprecated_member_use_from_same_package
 
 import 'package:dio/dio.dart' as dio_;
+import '../api_response.dart';
 
 class DebugApi {
   const DebugApi(this._dio);
@@ -23,7 +24,64 @@ class DebugApi {
     dio_.ProgressCallback? onSendProgress,
     dio_.ProgressCallback? onReceiveProgress,
   }) async {
-    final response = await _dio.request<String>(
+    final response = await _traceDebugRequest(
+      cancelToken: cancelToken,
+      headers: headers,
+      extra: extra,
+      validateStatus: validateStatus,
+      onSendProgress: onSendProgress,
+      onReceiveProgress: onReceiveProgress,
+    );
+    final data = response.data;
+    if (data == null) {
+      throw StateError('Expected a response body but received null.');
+    }
+    return data;
+  }
+
+  /// Trace echo for debugging
+  ///
+  /// Like [traceDebug], with the status code and the response headers.
+  ///
+  /// Returns the `text/plain` response body as text.
+  ///
+  /// Throws [dio_.DioException] on non-2xx response.
+  Future<ApiResponse<String>> traceDebugWithResponse({
+    dio_.CancelToken? cancelToken,
+    Map<String, dynamic>? headers,
+    Map<String, dynamic>? extra,
+    dio_.ValidateStatus? validateStatus,
+    dio_.ProgressCallback? onSendProgress,
+    dio_.ProgressCallback? onReceiveProgress,
+  }) async {
+    final response = await _traceDebugRequest(
+      cancelToken: cancelToken,
+      headers: headers,
+      extra: extra,
+      validateStatus: validateStatus,
+      onSendProgress: onSendProgress,
+      onReceiveProgress: onReceiveProgress,
+    );
+    final data = response.data;
+    if (data == null) {
+      throw StateError('Expected a response body but received null.');
+    }
+    return _apiResponse<String>(
+      response,
+      data,
+    );
+  }
+
+  /// Sends the request of [traceDebug] and [traceDebugWithResponse].
+  Future<dio_.Response<String>> _traceDebugRequest({
+    required dio_.CancelToken? cancelToken,
+    required Map<String, dynamic>? headers,
+    required Map<String, dynamic>? extra,
+    required dio_.ValidateStatus? validateStatus,
+    required dio_.ProgressCallback? onSendProgress,
+    required dio_.ProgressCallback? onReceiveProgress,
+  }) async {
+    return await _dio.request<String>(
       '/debug',
       options: dio_.Options(
         method: 'TRACE',
@@ -36,10 +94,18 @@ class DebugApi {
       onSendProgress: onSendProgress,
       onReceiveProgress: onReceiveProgress,
     );
-    final data = response.data;
-    if (data == null) {
-      throw StateError('Expected a response body but received null.');
-    }
-    return data;
   }
 }
+
+/// [headers] with lower-case names, unmodifiable.
+Map<String, List<String>> _headersOf(dio_.Headers headers) => Map.unmodifiable({
+      for (final MapEntry(:key, :value) in headers.map.entries)
+        key.toLowerCase(): List<String>.unmodifiable(value),
+    });
+
+ApiResponse<T> _apiResponse<T>(dio_.Response<Object?> response, T data) =>
+    ApiResponse<T>(
+      data: data,
+      statusCode: response.statusCode!,
+      headers: _headersOf(response.headers),
+    );

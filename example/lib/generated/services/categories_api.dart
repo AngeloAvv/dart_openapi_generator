@@ -4,6 +4,7 @@
 // ignore_for_file: deprecated_member_use, deprecated_member_use_from_same_package
 
 import 'package:dio/dio.dart' as dio_;
+import '../api_response.dart';
 import '../models/category.dart';
 
 class CategoriesApi {
@@ -23,7 +24,66 @@ class CategoriesApi {
     dio_.ProgressCallback? onSendProgress,
     dio_.ProgressCallback? onReceiveProgress,
   }) async {
-    final response = await _dio.post<Map<String, dynamic>>(
+    final response = await _createCategoryRequest(
+      body,
+      cancelToken: cancelToken,
+      headers: headers,
+      extra: extra,
+      validateStatus: validateStatus,
+      onSendProgress: onSendProgress,
+      onReceiveProgress: onReceiveProgress,
+    );
+    final data = response.data;
+    if (data == null) {
+      throw StateError('Expected JSON response body but received null.');
+    }
+    return Category.fromJson(data);
+  }
+
+  /// Create a category
+  ///
+  /// Like [createCategory], with the status code and the response headers.
+  ///
+  /// Throws [dio_.DioException] on non-2xx response.
+  Future<ApiResponse<Category>> createCategoryWithResponse(
+    Category body, {
+    dio_.CancelToken? cancelToken,
+    Map<String, dynamic>? headers,
+    Map<String, dynamic>? extra,
+    dio_.ValidateStatus? validateStatus,
+    dio_.ProgressCallback? onSendProgress,
+    dio_.ProgressCallback? onReceiveProgress,
+  }) async {
+    final response = await _createCategoryRequest(
+      body,
+      cancelToken: cancelToken,
+      headers: headers,
+      extra: extra,
+      validateStatus: validateStatus,
+      onSendProgress: onSendProgress,
+      onReceiveProgress: onReceiveProgress,
+    );
+    final data = response.data;
+    if (data == null) {
+      throw StateError('Expected JSON response body but received null.');
+    }
+    return _apiResponse<Category>(
+      response,
+      Category.fromJson(data),
+    );
+  }
+
+  /// Sends the request of [createCategory] and [createCategoryWithResponse].
+  Future<dio_.Response<Map<String, dynamic>>> _createCategoryRequest(
+    Category body, {
+    required dio_.CancelToken? cancelToken,
+    required Map<String, dynamic>? headers,
+    required Map<String, dynamic>? extra,
+    required dio_.ValidateStatus? validateStatus,
+    required dio_.ProgressCallback? onSendProgress,
+    required dio_.ProgressCallback? onReceiveProgress,
+  }) async {
+    return await _dio.post<Map<String, dynamic>>(
       '/categories',
       data: body.toJson(),
       options: dio_.Options(
@@ -40,11 +100,6 @@ class CategoriesApi {
       onSendProgress: onSendProgress,
       onReceiveProgress: onReceiveProgress,
     );
-    final data = response.data;
-    if (data == null) {
-      throw StateError('Expected JSON response body but received null.');
-    }
-    return Category.fromJson(data);
   }
 
   /// Get a category by ID
@@ -58,9 +113,64 @@ class CategoriesApi {
     dio_.ValidateStatus? validateStatus,
     dio_.ProgressCallback? onReceiveProgress,
   }) async {
+    final response = await _getCategoryRequest(
+      id,
+      cancelToken: cancelToken,
+      headers: headers,
+      extra: extra,
+      validateStatus: validateStatus,
+      onReceiveProgress: onReceiveProgress,
+    );
+    final data = response.data;
+    if (data == null) {
+      throw StateError('Expected JSON response body but received null.');
+    }
+    return Category.fromJson(data);
+  }
+
+  /// Get a category by ID
+  ///
+  /// Like [getCategory], with the status code and the response headers.
+  ///
+  /// Throws [dio_.DioException] on non-2xx response.
+  Future<ApiResponse<Category>> getCategoryWithResponse(
+    String id, {
+    dio_.CancelToken? cancelToken,
+    Map<String, dynamic>? headers,
+    Map<String, dynamic>? extra,
+    dio_.ValidateStatus? validateStatus,
+    dio_.ProgressCallback? onReceiveProgress,
+  }) async {
+    final response = await _getCategoryRequest(
+      id,
+      cancelToken: cancelToken,
+      headers: headers,
+      extra: extra,
+      validateStatus: validateStatus,
+      onReceiveProgress: onReceiveProgress,
+    );
+    final data = response.data;
+    if (data == null) {
+      throw StateError('Expected JSON response body but received null.');
+    }
+    return _apiResponse<Category>(
+      response,
+      Category.fromJson(data),
+    );
+  }
+
+  /// Sends the request of [getCategory] and [getCategoryWithResponse].
+  Future<dio_.Response<Map<String, dynamic>>> _getCategoryRequest(
+    String id, {
+    required dio_.CancelToken? cancelToken,
+    required Map<String, dynamic>? headers,
+    required Map<String, dynamic>? extra,
+    required dio_.ValidateStatus? validateStatus,
+    required dio_.ProgressCallback? onReceiveProgress,
+  }) async {
     // NOTE: only 2xx responses are handled. Add error handling for: 404
 // Access error body via: (e as dio_.DioException).response?.data
-    final response = await _dio.get<Map<String, dynamic>>(
+    return await _dio.get<Map<String, dynamic>>(
       '/categories/${Uri.encodeComponent(id)}',
       options: dio_.Options(
         headers: headers,
@@ -75,11 +185,6 @@ class CategoriesApi {
       cancelToken: cancelToken,
       onReceiveProgress: onReceiveProgress,
     );
-    final data = response.data;
-    if (data == null) {
-      throw StateError('Expected JSON response body but received null.');
-    }
-    return Category.fromJson(data);
   }
 
   /// List all categories
@@ -92,6 +197,63 @@ class CategoriesApi {
     Map<String, dynamic>? extra,
     dio_.ValidateStatus? validateStatus,
     dio_.ProgressCallback? onReceiveProgress,
+  }) async {
+    final response = await _listCategoriesRequest(
+      filter: filter,
+      cancelToken: cancelToken,
+      headers: headers,
+      extra: extra,
+      validateStatus: validateStatus,
+      onReceiveProgress: onReceiveProgress,
+    );
+    final data = response.data;
+    if (data == null) {
+      throw StateError('Expected JSON list response body but received null.');
+    }
+    return data
+        .map((e) => Category.fromJson((e as Map<String, dynamic>)))
+        .toList();
+  }
+
+  /// List all categories
+  ///
+  /// Like [listCategories], with the status code and the response headers.
+  ///
+  /// Throws [dio_.DioException] on non-2xx response.
+  Future<ApiResponse<List<Category>>> listCategoriesWithResponse({
+    String? filter,
+    dio_.CancelToken? cancelToken,
+    Map<String, dynamic>? headers,
+    Map<String, dynamic>? extra,
+    dio_.ValidateStatus? validateStatus,
+    dio_.ProgressCallback? onReceiveProgress,
+  }) async {
+    final response = await _listCategoriesRequest(
+      filter: filter,
+      cancelToken: cancelToken,
+      headers: headers,
+      extra: extra,
+      validateStatus: validateStatus,
+      onReceiveProgress: onReceiveProgress,
+    );
+    final data = response.data;
+    if (data == null) {
+      throw StateError('Expected JSON list response body but received null.');
+    }
+    return _apiResponse<List<Category>>(
+      response,
+      data.map((e) => Category.fromJson((e as Map<String, dynamic>))).toList(),
+    );
+  }
+
+  /// Sends the request of [listCategories] and [listCategoriesWithResponse].
+  Future<dio_.Response<List<dynamic>>> _listCategoriesRequest({
+    required String? filter,
+    required dio_.CancelToken? cancelToken,
+    required Map<String, dynamic>? headers,
+    required Map<String, dynamic>? extra,
+    required dio_.ValidateStatus? validateStatus,
+    required dio_.ProgressCallback? onReceiveProgress,
   }) async {
     final reservedQuery = <String>[];
     if (filter != null) {
@@ -119,7 +281,7 @@ class CategoriesApi {
       requestPath +=
           (requestPath.contains('?') ? '&' : '?') + reservedQuery.join('&');
     }
-    final response = await _dio.get<List<dynamic>>(
+    return await _dio.get<List<dynamic>>(
       requestPath,
       queryParameters: queryParameters,
       options: dio_.Options(
@@ -135,12 +297,18 @@ class CategoriesApi {
       cancelToken: cancelToken,
       onReceiveProgress: onReceiveProgress,
     );
-    final data = response.data;
-    if (data == null) {
-      throw StateError('Expected JSON list response body but received null.');
-    }
-    return data
-        .map((e) => Category.fromJson((e as Map<String, dynamic>)))
-        .toList();
   }
 }
+
+/// [headers] with lower-case names, unmodifiable.
+Map<String, List<String>> _headersOf(dio_.Headers headers) => Map.unmodifiable({
+      for (final MapEntry(:key, :value) in headers.map.entries)
+        key.toLowerCase(): List<String>.unmodifiable(value),
+    });
+
+ApiResponse<T> _apiResponse<T>(dio_.Response<Object?> response, T data) =>
+    ApiResponse<T>(
+      data: data,
+      statusCode: response.statusCode!,
+      headers: _headersOf(response.headers),
+    );

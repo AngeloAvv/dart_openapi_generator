@@ -1,0 +1,84 @@
+openapi: 3.1.0
+info: { title: t, version: 1.0.0 }
+paths:
+  /model:
+    get:
+      operationId: modelOp
+      responses:
+        '200': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
+        '204': { description: d }
+  /nullable:
+    get:
+      operationId: nullableOp
+      responses:
+        '200': { description: d, content: { application/json: { schema: { anyOf: [ { $ref: '#/components/schemas/Item' }, { type: 'null' } ] } } } }
+        '204': { description: d }
+  /list:
+    get:
+      operationId: listOp
+      responses:
+        '200': { description: d, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Item' } } } } }
+        '204': { description: d }
+  /nlist:
+    get:
+      operationId: nlistOp
+      responses:
+        '200': { description: d, content: { application/json: { schema: { type: [array, 'null'], items: { $ref: '#/components/schemas/Item' } } } } }
+        '204': { description: d }
+  /scalar:
+    get:
+      operationId: scalarOp
+      responses:
+        '200': { description: d, content: { application/json: { schema: { type: integer } } } }
+        '204': { description: d }
+  /nscalar:
+    get:
+      operationId: nscalarOp
+      responses:
+        '200': { description: d, content: { application/json: { schema: { type: [integer, 'null'] } } } }
+        '204': { description: d }
+  /map:
+    get:
+      operationId: mapOp
+      responses:
+        '200': { description: d, content: { application/json: { schema: { type: object, additionalProperties: { type: string } } } } }
+        '204': { description: d }
+  /any:
+    get:
+      operationId: anyOp
+      responses:
+        '200': { description: d, content: { application/json: { schema: {} } } }
+        '204': { description: d }
+  /text:
+    get:
+      operationId: textOp
+      responses:
+        '200': { description: d, content: { text/plain: { schema: { type: string } } } }
+        '204': { description: d }
+  /two:
+    get:
+      operationId: twoOp
+      responses:
+        '200': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
+        '201': { description: d, content: { application/json: { schema: { type: array, items: { type: string } } } } }
+  /textjson:
+    get:
+      operationId: textJsonOp
+      responses:
+        '200': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
+        '201': { description: d, content: { text/plain: { schema: { type: string } } } }
+  /bytesjson:
+    get:
+      operationId: bytesJsonOp
+      responses:
+        '200': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
+        '201': { description: d, content: { application/octet-stream: { schema: { type: string } } } }
+  /textbytes:
+    get:
+      operationId: textBytesOp
+      responses:
+        '200': { description: d, content: { text/plain: { schema: { type: string } } } }
+        '201': { description: d, content: { application/octet-stream: { schema: { type: string } } } }
+components:
+  schemas:
+    Item: { type: object, required: [name], properties: { name: { type: string } } }
