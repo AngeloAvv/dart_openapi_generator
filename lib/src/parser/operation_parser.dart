@@ -471,9 +471,13 @@ final class OperationParser {
                 'deprecated',
                 schemaPointer,
               );
+      final deprecationReason =
+          usedSchema is Map
+              ? _refResolver.deprecationReason(usedSchema, schemaPointer)
+              : null;
       final defaultValue =
           usedSchema is Map
-              ? _refResolver.defaultOf(usedSchema, schemaPointer)
+              ? _refResolver.defaultOf(usedSchema, schemaPointer)?.value
               : null;
 
       // Only surviving parameters claim names. Cache the result so operations
@@ -497,6 +501,7 @@ final class OperationParser {
         contentMediaType: contentMediaType,
         allowReserved: allowReserved,
         deprecated: deprecated,
+        deprecationReason: deprecationReason,
         defaultValue: defaultValue,
         // A path segment has no way to say `null`.
         isNullable:

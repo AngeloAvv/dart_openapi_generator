@@ -619,10 +619,13 @@ final class ServiceGenerator {
   /// deprecated, and the default an optional one sends unless given `null`.
   void _annotate(ParameterBuilder param, ParameterObject p) {
     if (p.deprecated) {
-      param.annotations.add(deprecatedAnnotation(p.description));
+      param.annotations.add(
+        deprecatedAnnotation(p.description, summary: p.deprecationReason),
+      );
     }
     if (!p.required && p.location != 'querystring') {
-      if (_constDefaults.literal(p.schema, p.defaultValue) case final value?) {
+      if (_constDefaults.ofParameter(p.schema, p.defaultValue)
+          case final value?) {
         param.defaultTo = Code(value);
       }
     }
@@ -2138,6 +2141,9 @@ final class ServiceGenerator {
       required: p.required,
       isNullable: p.isNullable,
       deprecated: p.deprecated,
+      deprecationReason: p.deprecationReason,
+      // Only a String one is a constant of the new type.
+      defaultValue: p.defaultValue,
       schema: const PrimitiveSchema(primitiveType: 'string'),
       contentMediaType: p.contentMediaType,
       allowReserved: p.allowReserved,

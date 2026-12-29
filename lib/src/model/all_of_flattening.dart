@@ -60,15 +60,33 @@ FlattenedAllOf flattenAllOf(
   final merged = Set<AllOfSchema>.identity();
   final conflicts = <String>[];
   Object? additionalProperties;
+  // The default of each property, an explicit null included, and how deep in
+  // inherited schemas it is declared.
+  final defaults = <String, ({int depth, Object? value})>{};
 
-  void merge(AllOfSchema composition, {required bool reported}) {
+  void merge(
+    AllOfSchema composition, {
+    required bool reported,
+    required int depth,
+  }) {
     // A composition reachable by several paths contributes once: the first
     // visit, in declaration order, already set every property and conflict.
     if (!merged.add(composition)) return;
     for (final member in composition.schemas) {
       switch (member) {
         case ObjectSchema():
+          final level = depth + (member.name == null ? 0 : 1);
           for (final prop in member.properties) {
+            final value = prop.constraints['default'];
+            if (value != null || prop.constraints['nullDefault'] == true) {
+              // The nearest declaration wins; a null among equals.
+              final found = defaults[prop.specName];
+              if (found == null ||
+                  level < found.depth ||
+                  level == found.depth && value == null) {
+                defaults[prop.specName] = (depth: level, value: value);
+              }
+            }
             final existing = properties[prop.specName];
             if (existing == null) {
               properties[prop.specName] = prop;
@@ -76,19 +94,19 @@ FlattenedAllOf flattenAllOf(
               if (_conflicts(existing.schema, prop.schema)) {
                 conflicts.add(prop.specName);
               }
-              // The first declaration supplies the schema; the flags and the
-              // default of every declaration apply, whatever the order of the
-              // members.
+              // The first declaration supplies the schema; the flags of every
+              // declaration apply, whatever the order of the members.
               properties[prop.specName] = SchemaProperty(
                 specName: existing.specName,
                 schema: existing.schema,
                 isRequired: existing.isRequired,
                 constraints: {
                   ...existing.constraints,
-                  for (final key in const ['default', 'deprecated'])
-                    if (prop.constraints[key] case final value?
-                        when !existing.constraints.containsKey(key))
-                      key: value,
+                  // A reason says more than the bare flag.
+                  if (prop.constraints['deprecated'] case final value?
+                      when value is String ||
+                          !existing.constraints.containsKey('deprecated'))
+                    'deprecated': value,
                 },
                 isReadOnly: existing.isReadOnly || prop.isReadOnly,
                 isWriteOnly: existing.isWriteOnly || prop.isWriteOnly,
@@ -108,7 +126,11 @@ FlattenedAllOf flattenAllOf(
             additionalProperties ??= false;
           }
         case AllOfSchema():
-          merge(member, reported: reported && !owned(member));
+          merge(
+            member,
+            reported: reported && !owned(member),
+            depth: depth + (member.name == null ? 0 : 1),
+          );
         default:
           unmerged.add(member);
           if (reported) {
@@ -118,7 +140,25 @@ FlattenedAllOf flattenAllOf(
     }
   }
 
-  merge(schema, reported: true);
+  merge(schema, reported: true, depth: 0);
+  for (final MapEntry(key: name, value: (depth: _, :value))
+      in defaults.entries) {
+    final property = properties[name]!;
+    properties[name] = SchemaProperty(
+      specName: property.specName,
+      schema: property.schema,
+      isRequired: property.isRequired,
+      constraints: {
+        for (final MapEntry(:key, value: constraint)
+            in property.constraints.entries)
+          if (key != 'default' && key != 'nullDefault') key: constraint,
+        if (value != null) 'default': value else 'nullDefault': true,
+      },
+      isReadOnly: property.isReadOnly,
+      isWriteOnly: property.isWriteOnly,
+      description: property.description,
+    );
+  }
   return FlattenedAllOf(
     properties: properties,
     required: required,

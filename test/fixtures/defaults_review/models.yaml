@@ -1,0 +1,18 @@
+components:
+  schemas:
+    External:
+      type: object
+      deprecated: true
+      description: External is gone.
+      properties:
+        a: {type: integer}
+    Imported:
+      type: object
+      deprecated: true
+      properties:
+        a: {type: integer}
+$defs:
+  Deep:
+    type: string
+    enum: [a]
+    deprecated: true

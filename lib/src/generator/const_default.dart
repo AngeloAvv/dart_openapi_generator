@@ -23,54 +23,99 @@ final class ConstDefaults {
     required this.isNullable,
   });
 
+  /// The constant the field of [property] defaults to: an optional property
+  /// the caller sends, with a constant default.
+  String? ofProperty(SchemaProperty property, {required bool isRequired}) =>
+      isRequired || property.isWriteOnly || isBinarySchema(property.schema)
+          ? null
+          : _constant(property.schema, property.constraints['default']);
+
+  /// The constant the argument of a parameter of [schema] defaults to.
+  String? ofParameter(SchemaObject schema, Object? value) =>
+      _constant(schema, value, parameter: true);
+
   /// The constant [value] is for [schema], or null when there is none.
-  String? literal(SchemaObject schema, Object? value) {
+  String? _constant(
+    SchemaObject schema,
+    Object? value, {
+    bool parameter = false,
+  }) {
+    // The argument of an anonymous `allOf` is typed after its first member.
+    while (parameter && schema is AllOfSchema && schema.name == null) {
+      schema = schema.schemas.first;
+    }
     if (value == null ||
         isUntypedSchema(schema) ||
         isClasslessValueUnion(schema)) {
       return null;
     }
-    final result = _literal(schema, value);
+    final result = _literal(schema, value, parameter: parameter);
     if (result == null) return null;
     // A collection has to say it is constant where it is a default value.
     return result.startsWith(RegExp(r'[\[{<]')) ? 'const $result' : result;
   }
 
-  /// The constant the field of [property] defaults to: an optional property
-  /// the caller sends, with a [literal] default.
-  String? ofProperty(SchemaProperty property, {required bool isRequired}) =>
-      isRequired || property.isWriteOnly || isBinarySchema(property.schema)
-          ? null
-          : literal(property.schema, property.constraints['default']);
-
-  /// A list item or map value, or the whole default.
-  String? _literal(SchemaObject schema, Object? value) {
+  /// A list item or map value, or the whole default. With [inlineMap], it is
+  /// inside an inline map, which keeps a JSON integer of a `number` as one.
+  String? _literal(
+    SchemaObject schema,
+    Object? value, {
+    required bool parameter,
+    bool inlineMap = false,
+  }) {
     if (isCyclicRef(schema)) return null;
     if (value == null) return schema.isNullable ? 'null' : null;
     if (isUntypedSchema(schema)) return _json(value);
+    String? of(SchemaObject schema, Object? value, {bool map = false}) =>
+        _literal(
+          schema,
+          value,
+          parameter: parameter,
+          inlineMap: inlineMap || map,
+        );
     return switch (schema) {
-      PrimitiveSchema() => _primitive(schema, value),
-      EnumSchema() => _enum(schema, value),
-      ArraySchema(:final items) when value is List => _list(items, value),
-      ObjectSchema(name: null) when value is Map => _map(schema, value),
-      AllOfSchema(name: _?) => _wrapped(schema, value),
+      PrimitiveSchema() => _primitive(schema, value, inlineMap: inlineMap),
+      EnumSchema() => _enum(schema, value, inlineMap: inlineMap),
+      ArraySchema(:final items) when value is List => _list([
+        for (final item in value) of(items, item),
+      ]),
+      ObjectSchema(name: null) when value is Map => _map(
+        schema,
+        value,
+        (schema, value) => of(schema, value, map: true),
+        // An argument takes such a map as raw JSON.
+        isRaw: parameter,
+      ),
+      AllOfSchema(name: _?) => _wrapped(schema, value, of),
+      AllOfSchema(schemas: [final first, ...]) when parameter => of(
+        first,
+        value,
+      ),
       _ => null,
     };
   }
 
   /// An `allOf` which only names an enum, an array or a primitive component:
   /// any other one has a class of its own.
-  String? _wrapped(AllOfSchema schema, Object value) {
+  String? _wrapped(
+    AllOfSchema schema,
+    Object value,
+    String? Function(SchemaObject, Object?) literal,
+  ) {
     final target = aliasTarget(schema);
     final isAlias = switch (target) {
       EnumSchema() || ArraySchema() => true,
       PrimitiveSchema() => target.name != null,
       _ => false,
     };
-    return isAlias ? _literal(target, value) : null;
+    return isAlias ? literal(target, value) : null;
   }
 
-  String? _primitive(PrimitiveSchema schema, Object value) {
+  String? _primitive(
+    PrimitiveSchema schema,
+    Object value, {
+    required bool inlineMap,
+  }) {
     final PrimitiveSchema(primitiveType: type, :format) = schema;
     if (scalars.isStrong(type, format) ||
         format == 'date-time' && type == 'string' ||
@@ -81,14 +126,15 @@ final class ConstDefaults {
       'string' when value is String => dartStringLiteral(value),
       'boolean' when value is bool => '$value',
       'integer' => _int(value),
+      'number' when inlineMap && format != 'float' && format != 'double' =>
+        _num(value),
       'number' when value is num => _double(value.toDouble()),
-      numericPrimitiveType when value is int => '$value',
-      numericPrimitiveType when value is double => _double(value),
+      numericPrimitiveType => _num(value),
       _ => null,
     };
   }
 
-  String? _enum(EnumSchema schema, Object value) {
+  String? _enum(EnumSchema schema, Object value, {required bool inlineMap}) {
     bool matches(String wire) => switch (schema.enumType) {
       'integer' => value is num && int.tryParse(wire) == value,
       'number' => value is num && double.tryParse(wire) == value,
@@ -104,33 +150,37 @@ final class ConstDefaults {
     // An enum with no class is its wire value.
     return switch (schema.enumType) {
       'integer' => _int(value),
+      'number' when inlineMap => _num(value),
       'number' => _double((value as num).toDouble()),
       'boolean' => '$value',
       _ => dartStringLiteral(entry.wire),
     };
   }
 
-  String? _list(SchemaObject items, List<Object?> value) {
-    final elements = [for (final item in value) _literal(items, item)];
-    return elements.contains(null) ? null : '[${elements.join(', ')}]';
-  }
+  String? _list(List<String?> elements) =>
+      elements.contains(null) ? null : '[${elements.join(', ')}]';
 
-  String? _map(ObjectSchema schema, Map<Object?, Object?> value) {
+  String? _map(
+    ObjectSchema schema,
+    Map<Object?, Object?> value,
+    String? Function(SchemaObject, Object?) literal, {
+    required bool isRaw,
+  }) {
     final values = schema.additionalProperties;
     if (schema.properties.isEmpty && values is SchemaObject) {
       final entries = <String>[];
       for (final MapEntry(:key, value: member) in value.entries) {
-        final literal = _literal(values, member);
-        if (literal == null) return null;
-        entries.add('${dartStringLiteral('$key')}: $literal');
+        final entry = literal(values, member);
+        if (entry == null) return null;
+        entries.add('${dartStringLiteral('$key')}: $entry');
       }
-      return '{${entries.join(', ')}}';
+      return isRaw ? _rawMap(value) : '{${entries.join(', ')}}';
     }
     // A map of raw JSON: what it declares must be what the spec writes.
     final declared = {for (final p in schema.properties) p.specName: p.schema};
     for (final MapEntry(:key, value: member) in value.entries) {
       final property = declared['$key'] ?? values;
-      if (property is SchemaObject && _literal(property, member) == null) {
+      if (property is SchemaObject && literal(property, member) == null) {
         return null;
       }
     }
@@ -149,6 +199,13 @@ final class ConstDefaults {
 
   String _rawMap(Map<Object?, Object?> value) =>
       '{${value.entries.map((e) => '${dartStringLiteral('${e.key}')}: ${_json(e.value)}').join(', ')}}';
+
+  /// A number as JSON has it: an integer stays one.
+  static String? _num(Object value) => switch (value) {
+    int() => '$value',
+    double() => _double(value),
+    _ => null,
+  };
 
   /// An integer, which may be written with a zero fraction.
   static String? _int(Object value) => switch (value) {

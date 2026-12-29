@@ -197,6 +197,9 @@ final class ParameterObject {
   /// Whether the parameter, or its schema, is declared `deprecated`.
   final bool deprecated;
 
+  /// The `description` of the deprecated schema that deprecates it.
+  final String? deprecationReason;
+
   /// The `default` of the schema of the parameter.
   final Object? defaultValue;
 
@@ -216,6 +219,7 @@ final class ParameterObject {
     this.allowReserved = false,
     this.isNullable = false,
     this.deprecated = false,
+    this.deprecationReason,
     this.defaultValue,
   });
 }

@@ -660,8 +660,13 @@ final class ModelGenerator {
           Field((f) {
             f.modifier = FieldModifier.final$;
             f.name = p.fieldName;
-            if (p.constraints['deprecated'] == true) {
-              f.annotations.add(deprecatedAnnotation(p.description));
+            if (p.constraints['deprecated'] case final reason?) {
+              f.annotations.add(
+                deprecatedAnnotation(
+                  p.description,
+                  summary: reason is String ? reason : null,
+                ),
+              );
             }
             f.type = refer(p.isNullable ? '${p.dartType}?' : p.dartType);
             final description = p.description;
