@@ -8,13 +8,14 @@ import '../model/openapi_parse_exception.dart';
 import '../model/schema_object.dart';
 import '../model/spec_document.dart';
 import '../model_class_modifier.dart';
-import '../name_registry/keyword_escaper.dart';
 import '../name_registry/name_registry.dart';
 import '../parser/operation_naming.dart';
 import 'code_builder_emitter.dart';
 import 'code_builder_helpers.dart';
+import 'const_default.dart';
 import 'default_decoder.dart';
 import 'dio_prefix.dart';
+import 'enum_entries.dart';
 import 'strong_scalars.dart';
 
 /// Converts a [SpecDocument]'s schemas into a map of filename → Dart source.
@@ -80,6 +81,16 @@ final class ModelGenerator {
   /// The `default`s the generated `fromJson` can apply.
   late DefaultDecoder _defaults;
 
+  /// The `default`s a field and its constructor parameter can hold.
+  late final _constDefaults = ConstDefaults(
+    registry: _registry,
+    scalars: _scalars,
+    isNullable: _layout.isNullable,
+  );
+
+  /// See [SpecDocument.deprecatedSchemas].
+  Map<String, String?> _deprecatedSchemas = const {};
+
   /// Generates one Dart source file per model file in [document].
   ///
   /// Most schemas get a file of their own. `oneOf` wrappers and the component
@@ -91,6 +102,7 @@ final class ModelGenerator {
   /// Returns `Map<String, String>` where keys are `'models/<name>.dart'`
   /// and values are formatted Dart source strings.
   Map<String, String> generate(SpecDocument document) {
+    _deprecatedSchemas = document.deprecatedSchemas;
     _arrayComponents = {
       for (final entry in document.schemas.entries)
         if (isArrayComponent(entry.value, document.schemas)) entry.key,
@@ -264,31 +276,48 @@ final class ModelGenerator {
   }
 
   /// [specs] with the `description` (or `title`) of [schema] as the doc
-  /// comment of the class, enum or typedef declared for [specName].
+  /// comment of the class, enum or typedef declared for [specName], and the
+  /// `@Deprecated` of a deprecated component.
   _SchemaSpecs _documented(
     String specName,
     SchemaObject schema,
     _SchemaSpecs specs,
   ) {
     final description = schema.description?.trim();
-    if (description == null || description.isEmpty) return specs;
+    final doc =
+        description == null || description.isEmpty
+            ? const <String>[]
+            : docLines(description);
+    final annotations = [
+      if (_deprecatedSchemas.containsKey(specName))
+        deprecatedAnnotation(_deprecatedSchemas[specName]),
+    ];
+    if (doc.isEmpty && annotations.isEmpty) return specs;
     final className = _registry.dartClassName(specName);
-    final doc = docLines(description);
     final body = <Spec>[
       for (final spec in specs.body)
         switch (spec) {
           Class(:final name) when name == className => spec.rebuild(
-            (c) => c.docs.replace([
-              ...doc,
-              if (spec.docs.isNotEmpty) '///',
-              ...spec.docs,
-            ]),
+            (c) =>
+                c
+                  ..annotations.addAll(annotations)
+                  ..docs.replace([
+                    ...doc,
+                    if (doc.isNotEmpty && spec.docs.isNotEmpty) '///',
+                    ...spec.docs,
+                  ]),
           ),
           Enum(:final name) when name == className => spec.rebuild(
-            (e) => e.docs.replace([...doc, ...spec.docs]),
+            (e) =>
+                e
+                  ..annotations.addAll(annotations)
+                  ..docs.replace([...doc, ...spec.docs]),
           ),
           TypeDef(:final name) when name == className => spec.rebuild(
-            (t) => t.docs.replace([...doc, ...spec.docs]),
+            (t) =>
+                t
+                  ..annotations.addAll(annotations)
+                  ..docs.replace([...doc, ...spec.docs]),
           ),
           _ => spec,
         },
@@ -626,18 +655,13 @@ final class ModelGenerator {
       }
 
       // Fields
-      // A field named `deprecated` would shadow the constant of that name.
-      final deprecation =
-          props.any((p) => p.fieldName == 'deprecated')
-              ? "Deprecated('Deprecated in the API specification.')"
-              : 'deprecated';
       for (final p in props) {
         c.fields.add(
           Field((f) {
             f.modifier = FieldModifier.final$;
             f.name = p.fieldName;
             if (p.constraints['deprecated'] == true) {
-              f.annotations.add(refer(deprecation));
+              f.annotations.add(deprecatedAnnotation(p.description));
             }
             f.type = refer(p.isNullable ? '${p.dartType}?' : p.dartType);
             final description = p.description;
@@ -669,6 +693,10 @@ final class ModelGenerator {
                 param.named = true;
                 if (p.specName == r'$additionalProperties') {
                   param.defaultTo = const Code('const {}');
+                  return;
+                }
+                if (p.constDefault case final value?) {
+                  param.defaultTo = Code(value);
                   return;
                 }
                 param.required =
@@ -753,6 +781,7 @@ final class ModelGenerator {
       if (p.constraints['default'] != null &&
           !p.isRequired &&
           !p.isWriteOnly &&
+          p.constDefault == null &&
           _defaults.defaultOf(specName, p.specName) == null) {
         onWarning?.call(
           'The default of "$specName.${p.specName}" is not applied: fromJson '
@@ -780,6 +809,13 @@ final class ModelGenerator {
             } else {
               return "  ${p.fieldName}: $extras,";
             }
+          } else if (p.constDefault case final value?) {
+            final key = dartStringLiteral(p.specName);
+            final decode = _fromJsonExpr(p, 'json[$key]', nullable: false);
+            // A nullable property keeps the null the payload spells out.
+            return p.isNullable
+                ? '  ${p.fieldName}: json.containsKey($key) ? (json[$key] == null ? null : $decode) : $value,'
+                : '  ${p.fieldName}: json[$key] == null ? $value : $decode,';
           } else if (_defaults.defaultOf(specName, p.specName)
               case final fallback?) {
             final key = dartStringLiteral(p.specName);
@@ -892,6 +928,14 @@ final class ModelGenerator {
             return p.isRequired && !p.isReadOnly
                 ? "  ${dartStringLiteral(p.specName)}: ${p.fieldName},"
                 : "  if (${p.fieldName} != null) ${dartStringLiteral(p.specName)}: ${p.fieldName},";
+          } else if (p.isNullable && p.constDefault != null) {
+            // Leaving the key out would mean the default, not null.
+            final encode = _toJsonExpr(p);
+            final value =
+                encode == p.fieldName || encode == '${p.fieldName}!'
+                    ? p.fieldName
+                    : '${p.fieldName} == null ? null : $encode';
+            return "  ${dartStringLiteral(p.specName)}: $value,";
           } else if (p.isNullable) {
             final encode = _toJsonExpr(p);
             return "  if (${p.fieldName} != null) ${dartStringLiteral(p.specName)}: $encode,";
@@ -1020,37 +1064,13 @@ final class ModelGenerator {
   _SchemaSpecs _enumSpecs(String specName, EnumSchema schema) {
     final className = _registry.dartClassName(specName);
 
-    // Sanitize every value; two wire values that sanitize to the same
-    // identifier (`in-progress`, `in_progress`) keep the first one's and give
-    // the later ones a numeric suffix, in spec order.
-    final taken = <String>{};
-    final sanitized = [
-      for (final wireValue in schema.values)
-        (
-          wire: wireValue.toString(),
-          dart: _sanitizeEnumIdentifier(wireValue.toString()),
-        ),
-    ];
-    for (final e in sanitized) {
-      taken.add(e.dart);
-    }
-    final entries = <({String wire, String dart})>[];
-    final claimed = <String>{};
-    for (final e in sanitized) {
-      var dart = e.dart;
-      if (!claimed.add(dart)) {
-        var n = 1;
-        do {
-          n++;
-          dart = '${e.dart}$n';
-        } while (taken.contains(dart) || !claimed.add(dart));
-      }
-      if (dart != e.wire) {
+    final entries = enumEntries(schema);
+    for (final e in entries) {
+      if (e.dart != e.wire) {
         onWarning?.call(
-          'Enum value sanitized: "${e.wire}" \u2192 "$dart" in $specName',
+          'Enum value sanitized: "${e.wire}" \u2192 "${e.dart}" in $specName',
         );
       }
-      entries.add((wire: e.wire, dart: dart));
     }
     // Sorted alphabetically by Dart identifier.
     entries.sort((a, b) => a.dart.compareTo(b.dart));
@@ -1685,12 +1705,20 @@ final class ModelGenerator {
       final isAny =
           isUntypedSchema(prop.schema) || isClasslessValueUnion(prop.schema);
       // An untyped value may be null: `Object?`, with no wrapper nullability.
+      final constDefault = _constDefaults.ofProperty(
+        prop,
+        isRequired: prop.isRequired,
+      );
+      // A property with a constant default always has a value, unless its
+      // schema takes null.
       final isNullable =
-          isAny ||
-          !prop.isRequired ||
-          prop.schema.isNullable ||
-          prop.isReadOnly ||
-          prop.isWriteOnly;
+          constDefault != null
+              ? _layout.isNullable(prop.schema)
+              : isAny ||
+                  !prop.isRequired ||
+                  prop.schema.isNullable ||
+                  prop.isReadOnly ||
+                  prop.isWriteOnly;
 
       if (isCyclicRef(prop.schema) && !_isCyclicArrayRef(prop.schema)) {
         final targetName = cyclicRefTargetName(prop.schema);
@@ -1776,6 +1804,7 @@ final class ModelGenerator {
           isMapOfGenerated: isMapOfGenerated,
           isFile: isFile,
           isAny: isAny,
+          constDefault: constDefault,
           schema: prop.schema,
           constraints: prop.constraints,
           description: prop.description,
@@ -2437,50 +2466,6 @@ final class ModelGenerator {
   }
 
   // ---------------------------------------------------------------------------
-  // Enum identifier sanitization
-  // ---------------------------------------------------------------------------
-
-  String _sanitizeEnumIdentifier(String wire) {
-    // Step 1: treat as string
-    var s = wire;
-
-    // Step 2: split on non-alphanumeric boundaries, then on camelCase boundaries
-    final rawWords = s.split(RegExp(r'[^a-zA-Z0-9]+'));
-    final words =
-        rawWords
-            .where((w) => w.isNotEmpty)
-            .expand((w) => w.split(RegExp(r'(?<=[a-z])(?=[A-Z])')))
-            .toList();
-    final nonEmpty = words.where((w) => w.isNotEmpty).toList();
-
-    if (nonEmpty.isEmpty) {
-      s = 'enumEmpty';
-    } else {
-      // camelCase the segments: first lowercase, rest capitalized
-      final first = nonEmpty.first.toLowerCase();
-      final rest =
-          nonEmpty
-              .skip(1)
-              .map((w) => w[0].toUpperCase() + w.substring(1).toLowerCase())
-              .join();
-      s = '$first$rest';
-
-      // Handle SCREAMING_SNAKE: if original was all caps word, result is lowercase
-      // e.g. IN_PROGRESS → inProgress (correct), ACTIVE → active (correct)
-    }
-
-    // Step 3: digit-leading prefix
-    if (s.isNotEmpty && RegExp(r'^[0-9]').hasMatch(s)) {
-      s = 'enum$s';
-    }
-
-    // Step 4: escape Dart keywords and the members an enum already has
-    s = escapeEnumValue(s);
-
-    return s;
-  }
-
-  // ---------------------------------------------------------------------------
   // Enum wire-value literal helper
   // ---------------------------------------------------------------------------
 
@@ -2916,6 +2901,9 @@ final class _ResolvedProp {
   /// The description of the property itself, emitted as the doc of its field.
   final String? description;
 
+  /// The constant the field defaults to, see [ConstDefaults.ofProperty].
+  final String? constDefault;
+
   const _ResolvedProp({
     required this.specName,
     required this.fieldName,
@@ -2940,5 +2928,6 @@ final class _ResolvedProp {
     required this.schema,
     this.constraints = const {},
     this.description,
+    this.constDefault,
   });
 }

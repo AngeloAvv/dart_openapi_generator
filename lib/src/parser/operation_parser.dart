@@ -340,6 +340,7 @@ final class OperationParser {
     final operationId = op['operationId'] as String?;
     final summary = op['summary'] as String?;
     final description = op['description'] as String?;
+    final deprecated = op['deprecated'] == true;
     final tags = (op['tags'] as List? ?? []).cast<String>();
     // `security: []` on the operation is an explicit "no credentials"; only a
     // missing key falls back to the document.
@@ -402,6 +403,7 @@ final class OperationParser {
       responses: responses,
       security: security,
       servers: opServers.isNotEmpty ? opServers : pathServers,
+      deprecated: deprecated,
       baseName: baseName,
     );
   }
@@ -461,6 +463,19 @@ final class OperationParser {
             '${_encodePointerSegment(contentMediaType!)}/schema';
       }
 
+      final deprecated =
+          paramMap['deprecated'] == true ||
+          usedSchema is Map &&
+              _refResolver.declaresFlag(
+                usedSchema,
+                'deprecated',
+                schemaPointer,
+              );
+      final defaultValue =
+          usedSchema is Map
+              ? _refResolver.defaultOf(usedSchema, schemaPointer)
+              : null;
+
       // Only surviving parameters claim names. Cache the result so operations
       // inheriting the same path parameter share a single model.
       late final parameter = ParameterObject(
@@ -481,6 +496,8 @@ final class OperationParser {
         explode: explode,
         contentMediaType: contentMediaType,
         allowReserved: allowReserved,
+        deprecated: deprecated,
+        defaultValue: defaultValue,
         // A path segment has no way to say `null`.
         isNullable:
             location != 'path' &&
@@ -518,7 +535,7 @@ final class OperationParser {
     var map = raw;
     var current = pointer;
     final visited = <String>{};
-    final overrides = <String, String>{};
+    final overrides = <String, Object>{};
     while (map[r'$ref'] is String) {
       // Canonical, so an encoded and a plain spelling are one reference and
       // errors point at the location the SourceMap knows.
@@ -535,6 +552,7 @@ final class OperationParser {
         final value = map[key];
         if (value is String) overrides.putIfAbsent(key, () => value);
       }
+      if (map['deprecated'] == true) overrides['deprecated'] = true;
       map = _refResolver.objectAt(ref, current);
       current = ref;
     }

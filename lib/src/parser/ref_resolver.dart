@@ -328,6 +328,55 @@ final class RefResolver {
     return false;
   }
 
+  /// The `default` of the raw schema [raw]: its own, else the one of the
+  /// component its `$ref` chain leads to, else of a member of its `allOf`.
+  /// The nearest one wins, and an explicit `null` is no default.
+  Object? defaultOf(Map raw, String caller) =>
+      _defaultOf(raw, caller, <String>{});
+
+  Object? _defaultOf(Map raw, String caller, Set<String> seen) {
+    if (raw.containsKey('default')) return raw['default'];
+    final ref = raw[r'$ref'];
+    if (ref is String) {
+      try {
+        final pointer = location(ref, caller);
+        if (!seen.add(pointer)) return null;
+        return _defaultOf(objectAt(pointer, caller), pointer, seen);
+      } on OpenApiParseException {
+        // Reported by the parse of the schema itself.
+        return null;
+      }
+    }
+    if (raw['allOf'] case final List allOf) {
+      for (final member in allOf.whereType<Map>()) {
+        if (_defaultOf(member, caller, seen) case final value?) return value;
+      }
+    }
+    return null;
+  }
+
+  /// The component [raw] declared `deprecated`, by itself or by a schema it
+  /// is a `\$ref` alias of, with its `description`; null when it is not. What
+  /// an `allOf` extends does not deprecate it.
+  ({String? description})? deprecationOf(Map raw, String caller) {
+    var schema = raw;
+    var pointer = caller;
+    var deprecated = false;
+    String? description;
+    final seen = <String>{};
+    while (true) {
+      deprecated |= schema['deprecated'] == true;
+      if (schema['description'] case final String text) description ??= text;
+      final ref = schema[r'$ref'];
+      if (ref is! String) break;
+      final target = location(ref, pointer);
+      if (!seen.add(target)) break;
+      schema = objectAt(target, pointer);
+      pointer = target;
+    }
+    return deprecated ? (description: description) : null;
+  }
+
   static final _remote = RegExp(r'^(https?:|//)', caseSensitive: false);
 
   /// The identity used for caches, cycle detection and source locations.

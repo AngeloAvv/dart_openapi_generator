@@ -1289,8 +1289,9 @@ final class SchemaParser {
             isRequired: requiredList.contains(propName),
             constraints: {
               ..._constraintsOf(value),
-              if (value[r'$ref'] is String && value['default'] != null)
-                'default': value['default'] as Object,
+              if (_refResolver.defaultOf(value, propPointer)
+                  case final fallback?)
+                'default': fallback,
               if (_refResolver.declaresFlag(value, 'deprecated', propPointer))
                 'deprecated': true,
             },

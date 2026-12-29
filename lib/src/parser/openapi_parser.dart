@@ -89,6 +89,7 @@ final class OpenApiParser {
 
     // Eagerly resolve all component schemas so cycle detection runs now.
     final resolvedSchemas = <String, SchemaObject>{};
+    final deprecatedSchemas = <String, String?>{};
     for (final entry in schemas.entries) {
       final pointer =
           '#/components/schemas/${_encodePointerSegment(entry.key)}';
@@ -98,6 +99,10 @@ final class OpenApiParser {
           pointer,
           entry.key,
         );
+        if (refResolver.deprecationOf(entry.value as Map, pointer)
+            case final deprecation?) {
+          deprecatedSchemas[entry.key] = deprecation.description;
+        }
       }
     }
 
@@ -195,6 +200,7 @@ final class OpenApiParser {
       schemas: resolvedSchemas,
       operations: operations,
       securitySchemes: securitySchemesMap,
+      deprecatedSchemas: deprecatedSchemas,
     );
   }
 

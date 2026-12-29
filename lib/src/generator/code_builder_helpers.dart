@@ -91,6 +91,21 @@ String dartStringLiteral(String value) {
   return "'$escaped'";
 }
 
+/// The `@Deprecated` annotation of what the spec marks `deprecated`, with the
+/// first paragraph of [description], or else of [summary], on one line.
+Expression deprecatedAnnotation(String? description, {String? summary}) {
+  String paragraph(String? text) => (text ?? '')
+      .replaceAll(RegExp(r'\r\n?'), '\n')
+      .trim()
+      .split(RegExp(r'\n\s*\n'))
+      .first
+      .replaceAll(RegExp(r'\s+'), ' ');
+  var message = paragraph(description);
+  if (message.isEmpty) message = paragraph(summary);
+  if (message.isEmpty) message = 'Deprecated in the API specification.';
+  return refer('Deprecated(${dartStringLiteral(message)})');
+}
+
 /// Turns free-form spec [text] into dartdoc lines: every line of [text] gets
 /// the `///` prefix, so a description with line breaks cannot leave bare text
 /// in the generated file. Blank lines become a bare `///`.

@@ -325,6 +325,8 @@ final client = MyApiClient(
 | `allOf` | Flat merge of all `object` members, recursively through members that are `allOf` themselves; a member that is not an object (e.g. a `oneOf`) is reported as a warning |
 | `discriminator` on an `allOf` base | The base becomes a sealed class over the subtypes extending it; `fromJson` dispatches on the discriminator (explicit `mapping` or schema names) |
 | `description` / `title` | Doc comments on classes, enums, typedefs, unions and fields |
+| `default` | A property that is not `required` and whose default can be written as a Dart constant (`String`, `bool`, numbers, enums, lists and maps) is non-nullable and takes it in the constructor and in `fromJson`; other defaults are applied by `fromJson` only. Optional query, header and cookie parameters take a constant default |
+| `deprecated` | `@Deprecated` on service methods, parameters, component schemas and fields, with the first paragraph of the description; also next to a `$ref` |
 | `oneOf` with `discriminator` | Sealed class + switch expression dispatch; opt-in `Unknown<Name>` variant for values the client does not know |
 | `discriminator.defaultMapping` | A missing or unmapped discriminator value decodes into the default schema, for `oneOf` and `allOf` bases; it takes precedence over the `Unknown<Name>` variant |
 | `oneOf` without `discriminator` | Sealed class + `fromJson` that tries each variant, in descending order of required and then declared property counts, with ties (including overlapping scalars) in spec order |
@@ -356,7 +358,7 @@ The generator produces types and (de)serialization, not a validator. These JSON 
 | `minLength`, `maxLength`, `pattern` | Same: they constrain values, not types. |
 | `minItems`, `maxItems`, `uniqueItems` | Same. Arrays are plain `List<T>`, not sets. |
 | `minProperties`, `maxProperties` | Same. |
-| `required` | Only decides nullability (a property that is not required becomes nullable). Nothing beyond the Dart type is checked. |
+| `required` | Only decides nullability (a property that is not required becomes nullable, unless it has a constant `default`). Nothing beyond the Dart type is checked. |
 | `if` / `then` / `else`, `dependentRequired`, `dependentSchemas`, `not` | Conditional and negated schemas cannot be expressed as a static Dart type. |
 | `unevaluatedProperties`, `unevaluatedItems` | They depend on annotation results across `allOf`/`oneOf`, which a static type cannot represent. |
 
