@@ -71,6 +71,8 @@ void main() {
       expect(result['union $method emptyJson'], '[null]', reason: method);
       expect(result['anyError $method quotes'], '[]', reason: method);
       expect(result['anyError $method emptyJson'], '[null]', reason: method);
+      expect(result['splitError $method quotes'], '[]', reason: method);
+      expect(result['splitError $method emptyJson'], '[null]', reason: method);
       // The plain method cannot tell it from an empty body.
       expect(result['any $method quotes'], '[null]', reason: method);
     }

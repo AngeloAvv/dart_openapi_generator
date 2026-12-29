@@ -199,6 +199,24 @@ Future<void> main(List<String> args, SendPort port) async {
         contentType: type,
       );
     }
+    for (final (name, call) in <(String, Future<Object?> Function())>[
+      ('plain', api.textBytesErrorOp),
+      ('twin', api.textBytesErrorOpWithResponse),
+    ]) {
+      await run(
+        'splitError $name $label',
+        () async {
+          try {
+            return await call();
+          } on TextBytesErrorOp404Exception catch (e) {
+            return e.body;
+          }
+        },
+        status: 404,
+        body: body,
+        contentType: type,
+      );
+    }
   }
 
   adapter.headers = {

@@ -128,6 +128,13 @@ paths:
         '201': { description: d, content: { application/json: { schema: {} } } }
         '202': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/AnyAlias' } } } }
         '404': { description: d, content: { application/json: { schema: {} } } }
+  /text-bytes-error:
+    get:
+      operationId: textBytesErrorOp
+      responses:
+        '200': { description: d, content: { text/plain: {} } }
+        '201': { description: d, content: { application/octet-stream: {} } }
+        '404': { description: d, content: { application/json: { schema: {} } } }
   /dates:
     get:
       operationId: datesOp

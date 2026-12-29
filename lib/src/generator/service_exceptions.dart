@@ -130,15 +130,15 @@ extension _ExceptionGeneration on ServiceGenerator {
         op,
         primary == null ? _ReturnType.void$ : _returnTypeOf(op, primary),
       );
-      // The plain method may ask for another body than the twin.
+      bool isRaw(_SuccessPlan plan) =>
+          plan.requested == _ResponseKind.text ||
+          plan.requested == _ResponseKind.bytes;
+      final undecoded = isRaw(success);
+      // The plain method may ask for another body than the twin: only one of
+      // the two then has the error body decoded by Dio.
       final isSplit =
           primary != null &&
-          _responseTypeOf(success) !=
-              _responseTypeOf(success.asking(_kindOf(primary)));
-      // Else both ask for the success body undecoded, or neither does.
-      final undecoded =
-          success.requested == _ResponseKind.text ||
-          success.requested == _ResponseKind.bytes;
+          undecoded != isRaw(success.asking(_kindOf(primary)));
       final decoders = <Spec>[];
       final arms = <String>[];
       var hasBody = false;
