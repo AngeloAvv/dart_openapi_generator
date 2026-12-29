@@ -102,15 +102,18 @@ final class RefResolver {
   Map<String, dynamic> componentDefinitions(Map<String, dynamic> schemas) {
     if (_imports.isEmpty) return schemas;
     final definitions = {...schemas};
-    for (final entry in _imports.entries) {
-      final pointer = entry.value;
-      final raw = objectAt(pointer, pointer);
+    for (final entry in schemas.entries) {
+      final imported = _imports[entry.key];
+      final pointer = imported ?? '#/components/schemas/${_encode(entry.key)}';
+      final raw = imported == null ? entry.value : objectAt(pointer, pointer);
+      if (raw is! Map) continue;
       final discriminator = raw['discriminator'];
       if (discriminator is! Map) continue;
 
       String mapped(String target) {
-        if (schemas.containsKey(target)) return target;
-        return _pointerNames[location(target, pointer)] ?? target;
+        final ref = _mappingReference(target, pointer);
+        if (ref == null) return target;
+        return _pointerNames[location(ref, pointer)] ?? target;
       }
 
       definitions[entry.key] = {
@@ -214,19 +217,29 @@ final class RefResolver {
     }
   }
 
-  /// Discriminator mappings allow both bare schema names and references.
-  /// Only component pointers in the entry document keep their original names.
-  String? pointerTargetName(String ref, String callerPointer) {
-    const extensions = {'.yaml', '.yml', '.json'};
-    if (!ref.contains('#') && !ref.contains('/')) {
-      final components = _document['components'];
-      final schemas = components is Map ? components['schemas'] : null;
-      if (schemas is Map && schemas.containsKey(ref)) return null;
-      if (documents == null ||
-          !extensions.contains(p.extension(ref).toLowerCase())) {
-        return null;
-      }
+  /// A bare discriminator name belongs to the document declaring the
+  /// discriminator. Leave entry names intact, but qualify imported names so
+  /// both unions and inheritance can look up their assigned component names.
+  String? _mappingReference(String value, String caller) {
+    if (value.contains('#') || value.contains('/')) return value;
+    final file = documents?.resolveFile('', caller) ?? '';
+    final document = file.isEmpty ? _document : documents!.load(file);
+    final components = document['components'];
+    final schemas = components is Map ? components['schemas'] : null;
+    if (schemas is Map && schemas.containsKey(value)) {
+      if (file.isEmpty) return null;
+      return '#/components/schemas/${Uri.encodeComponent(_encode(value))}';
     }
+    const extensions = {'.yaml', '.yml', '.json'};
+    return documents != null &&
+            extensions.contains(p.extension(value).toLowerCase())
+        ? value
+        : null;
+  }
+
+  String? pointerTargetName(String value, String callerPointer) {
+    final ref = _mappingReference(value, callerPointer);
+    if (ref == null) return null;
     final pointer = location(ref, callerPointer);
     if (pointer.startsWith('#/') && _isComponentSchema(pointer.split('/'))) {
       return null;

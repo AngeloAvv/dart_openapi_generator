@@ -1,0 +1,28 @@
+openapi: 3.2.0
+components:
+  schemas:
+    Animal:
+      type: object
+      properties:
+        kind: {type: string}
+      discriminator:
+        propertyName: kind
+        mapping:
+          bird: 'schemas/pets.yaml#/Bird'
+          other: OtherAnimal
+        defaultMapping: 'schemas/pets.yaml#/Bird'
+    PetBird:
+      $ref: 'schemas/pets.yaml#/Bird'
+    OtherAnimal:
+      allOf:
+        - $ref: '#/components/schemas/Animal'
+    Cat: {type: string}
+    Dog: {type: string}
+    Pet:
+      $ref: 'schemas/pets.yaml#/components/schemas/Pet'
+    PetCat:
+      $ref: 'schemas/pets.yaml#/components/schemas/Cat'
+    PetDog:
+      $ref: 'schemas/pets.yaml#/components/schemas/Dog'
+    Choice:
+      $ref: 'schemas/pets.yaml#/Choice'

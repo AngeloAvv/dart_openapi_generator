@@ -51,4 +51,36 @@ void main(List<String> args, SendPort port) {
       contains('String? tenant'),
     );
   });
+
+  test(
+    'discriminator mappings follow the document that declares them',
+    () async {
+      final generated = await generateFixture('local_refs/animals.yaml');
+      final result = await runGeneratedSource(generated.files, r"""
+import 'dart:isolate';
+import 'generated/generated.dart';
+
+void main(List<String> args, SendPort port) {
+  port.send([
+    Animal.fromJson({'kind': 'bird'}),
+    Animal.fromJson({'kind': 'other'}),
+    Animal.fromJson({}),
+    Pet.fromJson({'kind': 'feline'}),
+    Pet.fromJson({}),
+    Choice.fromJson({'kind': 'canine'}),
+    Choice.fromJson({}),
+  ].map((value) => value.runtimeType.toString()).toList());
+}
+""");
+      expect(result, [
+        'PetBird',
+        'OtherAnimal',
+        'PetBird',
+        'PetCat',
+        'PetDog',
+        'PetDog',
+        'PetCat',
+      ]);
+    },
+  );
 }
