@@ -61,6 +61,13 @@ paths:
         - {name: any, in: query, schema: {}}
         - {name: items, in: query, schema: {type: array, items: {}}}
         - {name: reserved, in: query, allowReserved: true, schema: {}}
+        - {name: union, in: query, schema: {anyOf: [{type: string}, {}]}}
+        - {name: named, in: query, schema: {$ref: '#/components/schemas/TextOrAny'}}
+        - name: reservedUnion
+          in: query
+          allowReserved: true
+          schema: {anyOf: [{type: string}, {}]}
+        - {name: X-Union, in: header, schema: {anyOf: [{type: string}, {}]}}
       responses:
         '204': {description: Done}
   /pet-form:
@@ -316,6 +323,8 @@ components:
     OnlyMapForm:
       type: object
       additionalProperties: {type: [string, 'null']}
+    TextOrAny:
+      anyOf: [{type: string}, {}]
     ExtrasForm:
       type: object
       required: [name]

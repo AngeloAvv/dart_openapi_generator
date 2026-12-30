@@ -150,6 +150,11 @@ void main() {
       'items[0][city]=Rome',
       'reserved={city: Rome}',
       'reserved=1&any=a',
+      'union[city]=Rome',
+      'named[city]=Rome',
+      'reservedUnion={city: Rome}',
+      '',
     ]);
+    expect(results['untyped header'], '{city: Rome}');
   });
 }

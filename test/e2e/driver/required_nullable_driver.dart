@@ -109,6 +109,12 @@ Future<void> main(List<String> args, SendPort port) async {
   await api.findUntyped(items: [address.toJson()]);
   await api.findUntyped(reserved: address.toJson());
   await api.findUntyped(any: 'a', reserved: 1);
+  await api.findUntyped(union: address.toJson());
+  await api.findUntyped(named: TextOrAny.fromJson(address.toJson()));
+  await api.findUntyped(reservedUnion: address.toJson());
+  adapter.requests.clear();
+  await api.findUntyped(xUnion: address.toJson());
+  final untypedHeader = adapter.requests.single.headers['X-Union'];
   final untyped = [...adapter.queries];
 
   adapter.bodies.clear();
@@ -136,6 +142,7 @@ Future<void> main(List<String> args, SendPort port) async {
 
   port.send({
     'untyped': untyped,
+    'untyped header': untypedHeader,
     'maps': [...adapter.bodies],
     'map unions': mapUnions,
     'pets': pets,

@@ -1064,7 +1064,7 @@ final class ServiceGenerator {
         if (union == null) {
           return (
             value:
-                isUntypedSchema(_effectiveSchema(p.schema))
+                _layout.jsonMayHoldNull(p.schema)
                     ? refer('_withoutNulls').call([value])
                     : value,
             spread: null,
@@ -1162,6 +1162,14 @@ final class ServiceGenerator {
   /// The Dart source of a wire value turned into text, for the scalar [dart]
   /// of [schema].
   String _scalarText(String dart, SchemaObject schema) {
+    // An untyped value, or an untyped branch of a union, may be a map.
+    if (_layout.jsonMayHoldNull(schema)) {
+      final value =
+          _classlessUnion(schema) == null && _paramNeedsToJson(schema)
+              ? '$dart.toJson()'
+              : _unionWire(dart, [schema]) ?? dart;
+      return '_withoutNulls($value).toString()';
+    }
     if (_classlessUnion(schema) case final union?) {
       final wire = _unionWire(dart, [union]);
       return wire == null ? '$dart.toString()' : '($wire).toString()';
@@ -1170,9 +1178,6 @@ final class ServiceGenerator {
     if (_strongText(schema, dart) case final text?) return text;
     if (_pathParamIsString(schema)) return dart;
     if (_paramIsDateTime(schema)) return _dateTimeToWire(dart);
-    if (isUntypedSchema(_effectiveSchema(schema))) {
-      return '_withoutNulls($dart).toString()';
-    }
     return '$dart.toString()';
   }
 
