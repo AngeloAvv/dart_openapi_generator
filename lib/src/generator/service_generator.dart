@@ -289,7 +289,10 @@ final class ServiceGenerator {
     // so their packages are read from the code rather than from the schemas.
     final strongImports = _scalars.importsIn(source);
     final needsIntFromJson = source.contains('_intFromJson(');
-    if (strongImports.isEmpty && !needsIntFromJson) return source;
+    final needsWithoutNulls = source.contains('_withoutNulls');
+    if (strongImports.isEmpty && !needsIntFromJson && !needsWithoutNulls) {
+      return source;
+    }
     return emitLibrary(
       withImports.rebuild((lib) {
         final packages = {
@@ -303,6 +306,7 @@ final class ServiceGenerator {
           [for (final imp in sorted) packages[imp]!],
         );
         if (needsIntFromJson) lib.body.add(intFromJsonMethod());
+        if (needsWithoutNulls) lib.body.add(withoutNullsMethod());
       }),
     );
   }
@@ -965,7 +969,8 @@ final class ServiceGenerator {
           p.allowReserved
               ? "reservedQuery.add(Uri.encodeQueryComponent(e.key) + '=' + "
                   "${_reserved('e.value.toString()')});"
-              : 'queryParameters[e.key] = e.value;';
+              : 'queryParameters[e.key] = '
+                  '${_layout.jsonMayHoldNull(p.schema) ? '_withoutNulls(e.value)' : 'e.value'};';
       statements.add(
         Code(
           '$guard{ for (final e in ${_entriesText(dart, p.schema)}) { '
@@ -1032,10 +1037,15 @@ final class ServiceGenerator {
   /// This is where `style` and `explode` apply. Dio writes a list through the
   /// [ListFormat] of a `ListParam` and a nested map with brackets, which gives
   /// every style of the specification except the exploded object.
+  ///
+  /// Dio writes a null inside a nested map as a bare key, so with [dropNulls]
+  /// the ones a `toJson()` may hold are removed.
   ({Expression? value, Expression? spread}) _queryEntry(
     ParameterObject p,
-    _ParameterNames names,
-  ) {
+    _ParameterNames names, {
+    bool? dropNulls,
+  }) {
+    final drop = dropNulls ?? _layout.jsonMayHoldNull(p.schema);
     // A `content` parameter is one encoded value, whatever its style.
     if (_isJsonParam(p)) {
       return (value: _jsonParamExpr(p, names), spread: null);
@@ -1066,6 +1076,7 @@ final class ServiceGenerator {
                 ? _queryEntry(
                   list,
                   Map.identity()..[list] = _presentItems('v'),
+                  dropNulls: drop,
                 ).value
                 : null;
         final fields =
@@ -1073,6 +1084,7 @@ final class ServiceGenerator {
                 ? _queryEntry(
                   object,
                   Map.identity()..[object] = _stringKeys('v'),
+                  dropNulls: drop,
                 )
                 : null;
         final name = _emit(literalString(p.name));
@@ -1096,10 +1108,18 @@ final class ServiceGenerator {
       case ParameterValueKind.array:
         final array = _effectiveSchema(p.schema);
         final converted = _arrayItemsExpr(dart, p.schema);
-        final items =
+        final present =
             array is ArraySchema && _isNullableItem(array.items)
                 ? converted.property('nonNulls').property('toList').call([])
                 : converted;
+        final items =
+            drop
+                ? present
+                    .property('map')
+                    .call([refer('_withoutNulls')])
+                    .property('toList')
+                    .call([])
+                : present;
         // Always an explicit format: a bare list follows the `listFormat` of
         // the Dio the client was given.
         final format = switch (serialization.style) {
@@ -1121,7 +1141,8 @@ final class ServiceGenerator {
         final present = CodeExpression(
           Code(
             '{for (final e in ${_emit(entries)}) '
-            'if (e.value != null) e.key: e.value}',
+            'if (e.value != null) e.key: '
+            '${drop ? '_withoutNulls(e.value)' : 'e.value'}}',
           ),
         );
         if (serialization.style == ParameterStyle.deepObject) {
@@ -3048,6 +3069,7 @@ final class ServiceGenerator {
               _registry,
               requestBody.encoding,
               _constDefaults,
+              _layout,
             );
     if (properties == null) {
       return _planUntypedBody(
@@ -3118,7 +3140,14 @@ final class ServiceGenerator {
       for (final p in properties)
         if (p.writesNull) dartStringLiteral(p.wireName),
     ];
-    if (nulls.isNotEmpty) {
+    if (properties.any((p) => _layout.jsonMayHoldNull(p.schema))) {
+      toJson = CodeExpression(
+        Code(
+          '${required ? '' : 'body == null ? null : '}'
+          '_withoutNulls(body.toJson()) as Map<String, dynamic>',
+        ),
+      );
+    } else if (nulls.isNotEmpty) {
       final cascade = required ? '..' : '?..';
       toJson = CodeExpression(
         Code(

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:test/test.dart';
 
 import '../support/e2e.dart';
@@ -46,6 +48,9 @@ void main() {
     expect(found['valid'], isFalse);
     expect(found['loose'], isNull);
     // The three are nullable, and a null field is left out of the JSON.
-    expect(found['aliased'], '{}');
+    expect(
+      found['aliased'],
+      jsonEncode({'deep': null, 'value': null, 'wrapped': null}),
+    );
   });
 }

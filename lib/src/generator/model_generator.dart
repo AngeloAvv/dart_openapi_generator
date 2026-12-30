@@ -707,7 +707,7 @@ final class ModelGenerator {
                 param.required =
                     p.isAny
                         ? p.isRequired && !p.isReadOnly
-                        : !p.isNullable || p.isRequiredToBuild;
+                        : !p.isNullable || p.isRequiredToBuild || p.writesNull;
                 // The field is nullable but the parameter is not: the type is
                 // spelled out on the initializing formal.
                 if (!p.isAny && p.isNullable && p.isRequiredToBuild) {
@@ -933,8 +933,9 @@ final class ModelGenerator {
             return p.isRequired && !p.isReadOnly
                 ? "  ${dartStringLiteral(p.specName)}: ${p.fieldName},"
                 : "  if (${p.fieldName} != null) ${dartStringLiteral(p.specName)}: ${p.fieldName},";
-          } else if (p.isNullable && p.constDefault != null) {
-            // Leaving the key out would mean the default, not null.
+          } else if (p.isNullable && (p.constDefault != null || p.writesNull)) {
+            // Leaving the key out would mean the default, not null, or break
+            // `required`.
             final encode = _toJsonExpr(p);
             final value =
                 encode == p.fieldName || encode == '${p.fieldName}!'
@@ -1725,6 +1726,8 @@ final class ModelGenerator {
                   prop.isReadOnly ||
                   prop.isWriteOnly;
 
+      final writesNull = _layout.writesNull(prop, isRequired: prop.isRequired);
+
       if (isCyclicRef(prop.schema) && !_isCyclicArrayRef(prop.schema)) {
         final targetName = cyclicRefTargetName(prop.schema);
         final targetClass = _registry.dartClassName(targetName);
@@ -1737,6 +1740,7 @@ final class ModelGenerator {
             isRequired: prop.isRequired,
             isReadOnly: prop.isReadOnly,
             isWriteOnly: prop.isWriteOnly,
+            writesNull: writesNull,
             isListType: false,
             isMapType: false,
             isCyclic: true,
@@ -1796,6 +1800,7 @@ final class ModelGenerator {
           isRequired: prop.isRequired,
           isReadOnly: prop.isReadOnly,
           isWriteOnly: prop.isWriteOnly,
+          writesNull: writesNull,
           isListType: isListType,
           isMapType: isMapType,
           isCyclic: false,
@@ -2864,6 +2869,9 @@ final class _ResolvedProp {
 
   /// Declared `writeOnly`: encoded, absent from what the server answers.
   final bool isWriteOnly;
+
+  /// See [ModelLayout.writesNull].
+  final bool writesNull;
   final bool isListType;
   final bool isMapType;
   final bool isCyclic;
@@ -2920,6 +2928,7 @@ final class _ResolvedProp {
     required this.isRequired,
     this.isReadOnly = false,
     this.isWriteOnly = false,
+    this.writesNull = false,
     required this.isListType,
     required this.isMapType,
     required this.isCyclic,

@@ -85,6 +85,7 @@ void main() {
     expect(results['matrix'], 2026);
     expect(results['updated'], 'null');
     expect(results['pairingToJson'], {
+      'backup': null,
       'matrix': [
         ['2026-01-02T03:04:05.000Z', null],
         null,

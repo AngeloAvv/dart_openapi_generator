@@ -2401,4 +2401,35 @@ void main() {
       expect(out, isNot(contains('Constraints')));
     });
   });
+
+  test('a required back-reference is written as null only when its target '
+      'takes null', () {
+    String node({required bool isNullable}) => _source(
+      _makeDoc(
+        schemas: {
+          'Node': ObjectSchema(
+            name: 'Node',
+            isNullable: isNullable,
+            required: const ['next'],
+            properties: [
+              SchemaProperty(
+                specName: 'next',
+                schema: createCyclicRef('/components/schemas/Node'),
+                isRequired: true,
+              ),
+            ],
+          ),
+        },
+      ),
+      'models/node.dart',
+    );
+
+    final strict = node(isNullable: false);
+    expect(strict, contains('Node({this.next})'));
+    expect(strict, contains("if (next != null) 'next': next!.toJson()"));
+
+    final nullable = node(isNullable: true);
+    expect(nullable, contains('Node({required this.next})'));
+    expect(nullable, contains("'next': next == null ? null : next!.toJson()"));
+  });
 }

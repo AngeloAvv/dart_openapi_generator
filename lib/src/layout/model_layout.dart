@@ -1,3 +1,4 @@
+import '../model/all_of_flattening.dart';
 import '../model/schema_object.dart';
 import '../model/spec_document.dart';
 import '../name_registry/name_converter.dart';
@@ -85,6 +86,64 @@ final class ModelLayout {
   /// Whether [schema] accepts `null`, itself or through its aliases.
   bool isNullable(SchemaObject schema) =>
       isNullableThroughAliases(schema, _schemas);
+
+  /// Whether `toJson()` writes the `null` of [property] instead of leaving its
+  /// key out: the key must be there, and its schema takes `null`.
+  bool writesNull(SchemaProperty property, {required bool isRequired}) {
+    final schema = property.schema;
+    return isRequired &&
+        !property.isReadOnly &&
+        (isUntypedSchema(schema) ||
+            isNullable(schema) ||
+            isCyclicRef(schema) &&
+                (_schemas[cyclicRefTargetName(schema)]?.isNullable ?? false));
+  }
+
+  /// Whether the JSON of [schema] may hold a `null` written by a `toJson()`, at
+  /// any depth.
+  bool jsonMayHoldNull(SchemaObject schema) {
+    final visited = Set<SchemaObject>.identity();
+    bool visit(SchemaObject? schema) {
+      if (schema == null || !visited.add(schema)) return false;
+      if (isCyclicRef(schema)) {
+        return visit(_schemas[cyclicRefTargetName(schema)]);
+      }
+      bool anyProperty(
+        Iterable<SchemaProperty> properties,
+        Iterable<String> required,
+      ) => properties.any(
+        (p) =>
+            !p.isReadOnly &&
+            (writesNull(
+                  p,
+                  isRequired: p.isRequired || required.contains(p.specName),
+                ) ||
+                // A null that overrides a default is written too.
+                p.constraints['default'] != null && isNullable(p.schema) ||
+                visit(p.schema)),
+      );
+      bool extras(Object? additional) =>
+          additional is SchemaObject && visit(additional);
+      switch (schema) {
+        case ObjectSchema():
+          return anyProperty(schema.properties, schema.required) ||
+              extras(schema.additionalProperties);
+        case AllOfSchema():
+          final flat = flattenAllOf(schema);
+          return anyProperty(flat.properties.values, flat.required) ||
+              extras(flat.additionalProperties) ||
+              flat.unmerged.any(visit);
+        case ArraySchema():
+          return visit(schema.items);
+        case OneOfSchema():
+          return schema.variants.any(visit);
+        default:
+          return false;
+      }
+    }
+
+    return visit(schema);
+  }
 
   /// `null` unless [schema] refers back to an array component; otherwise
   /// whether that component accepts `null`. Its typedef cannot be recursive,

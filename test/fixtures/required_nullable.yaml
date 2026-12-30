@@ -1,0 +1,132 @@
+openapi: 3.1.0
+info: {title: Required nullable properties, version: '1'}
+paths:
+  /contacts:
+    get:
+      operationId: findContacts
+      tags: [Contacts]
+      parameters:
+        - {name: deep, in: query, style: deepObject, schema: {$ref: '#/components/schemas/Card'}}
+        - {name: flat, in: query, schema: {$ref: '#/components/schemas/Card'}}
+        - {name: list, in: query, schema: {type: array, items: {$ref: '#/components/schemas/Address'}}}
+        - name: merged
+          in: query
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/Card'}
+              - {type: object, properties: {tag: {type: string}}}
+        - name: pick
+          in: query
+          style: deepObject
+          schema: {oneOf: [{$ref: '#/components/schemas/Card'}, {type: string}]}
+      responses:
+        '204': {description: Done}
+    post:
+      operationId: createContact
+      tags: [Contacts]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Contact'}
+      responses:
+        '204': {description: Done}
+  /form:
+    post:
+      operationId: sendForm
+      tags: [Contacts]
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: {$ref: '#/components/schemas/FlatForm'}
+      responses:
+        '204': {description: Done}
+  /nested-form:
+    post:
+      operationId: sendNestedForm
+      tags: [Contacts]
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema: {$ref: '#/components/schemas/NestedForm'}
+            encoding:
+              card: {style: deepObject}
+              tags: {explode: false}
+      responses:
+        '204': {description: Done}
+  /multipart:
+    post:
+      operationId: sendMultipart
+      tags: [Contacts]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: {$ref: '#/components/schemas/MultipartForm'}
+      responses:
+        '204': {description: Done}
+components:
+  schemas:
+    Address:
+      type: object
+      required: [city, zip]
+      properties:
+        city: {type: string}
+        zip: {type: [string, 'null']}
+    Card:
+      type: object
+      required: [address, name]
+      properties:
+        address: {$ref: '#/components/schemas/Address'}
+        name: {type: [string, 'null']}
+    Contact:
+      type: object
+      required: [phone, address, born, extra, id, secret, pin]
+      properties:
+        phone: {type: [string, 'null']}
+        address: {anyOf: [{$ref: '#/components/schemas/Address'}, {type: 'null'}]}
+        born: {type: [string, 'null'], format: date-time}
+        extra: {}
+        note: {type: [string, 'null']}
+        id: {type: [string, 'null'], readOnly: true}
+        secret: {type: string, writeOnly: true}
+        pin: {type: [string, 'null'], writeOnly: true}
+    # `required` is declared by another member of the allOf.
+    Composed:
+      allOf:
+        - type: object
+          properties:
+            nick: {type: [string, 'null']}
+        - type: object
+          required: [nick]
+    Node:
+      type: object
+      required: [next]
+      properties:
+        next: {oneOf: [{$ref: '#/components/schemas/Node'}, {type: 'null'}]}
+    NullableNode:
+      type: [object, 'null']
+      required: [next]
+      properties:
+        next: {$ref: '#/components/schemas/NullableNode'}
+    FlatForm:
+      type: object
+      required: [name, phone]
+      properties:
+        name: {type: string}
+        phone: {type: [string, 'null']}
+    NestedForm:
+      type: object
+      required: [card, phone]
+      properties:
+        card: {$ref: '#/components/schemas/Card'}
+        phone: {type: [string, 'null']}
+        tags: {type: array, items: {type: string}}
+    MultipartForm:
+      type: object
+      required: [address, name, phone]
+      properties:
+        address: {$ref: '#/components/schemas/Address'}
+        name: {type: string}
+        phone: {type: [string, 'null']}
