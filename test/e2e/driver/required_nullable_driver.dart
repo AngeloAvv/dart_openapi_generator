@@ -12,6 +12,7 @@ import 'generated/generated.dart';
 /// Records the query and the body of each request, and answers 204.
 class _RecordingAdapter implements HttpClientAdapter {
   final queries = <String>[];
+  final requests = <RequestOptions>[];
   final bodies = <String>[];
 
   @override
@@ -26,6 +27,7 @@ class _RecordingAdapter implements HttpClientAdapter {
         body.add(chunk);
       }
     }
+    requests.add(options);
     queries.add(Uri.decodeQueryComponent(options.uri.query));
     bodies.add(utf8.decode(body.takeBytes()));
     return ResponseBody.fromString('', 204);
@@ -71,7 +73,36 @@ Future<void> main(List<String> args, SendPort port) async {
     merged: FindContactsMergedParameter(address: address, name: null, tag: 't'),
   );
 
+  final queries = [...adapter.queries];
+
+  adapter.requests.clear();
+  await api.findReserved(card, xCard: card, cookie: card);
+  final sent = adapter.requests.single;
+  adapter.queries.clear();
+  await api.findReserved(card, csv: card);
+  await api.findReserved(card, deep: card);
+  await api.findReserved(card, list: [address]);
+  await api.findReserved(
+    card,
+    merged: FindReservedMergedParameter(address: address, name: null, tag: 't'),
+  );
+  await api.findReserved(card, pick: card);
+  final reserved = [...adapter.queries];
+
+  adapter.bodies.clear();
+  await api.sendExtrasForm(
+    ExtrasForm(name: 'Ada', additionalProperties: {'home': address}),
+  );
+  await api.sendComposedExtrasForm(
+    ComposedExtrasForm(name: 'Ada', additionalProperties: {'home': address}),
+  );
+
   port.send({
+    'path': Uri.decodeComponent(sent.uri.path),
+    'header': sent.headers['X-Card'],
+    'cookie': Uri.decodeComponent(sent.headers['Cookie'] as String),
+    'reserved': reserved,
+    'extras': [...adapter.bodies],
     'built': contact.toJson(),
     // A response has no writeOnly property.
     'decoded':
@@ -96,6 +127,6 @@ Future<void> main(List<String> args, SendPort port) async {
     'node': Node(next: null).toJson(),
     'nullable node': NullableNode(next: null).toJson(),
     'bodies': bodies,
-    'queries': adapter.queries,
+    'queries': queries,
   });
 }

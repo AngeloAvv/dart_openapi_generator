@@ -31,6 +31,31 @@ paths:
             schema: {$ref: '#/components/schemas/Contact'}
       responses:
         '204': {description: Done}
+  /reserved/{id}:
+    get:
+      operationId: findReserved
+      tags: [Contacts]
+      parameters:
+        - {name: id, in: path, required: true, schema: {$ref: '#/components/schemas/Card'}}
+        - {name: X-Card, in: header, schema: {$ref: '#/components/schemas/Card'}}
+        - {name: cookie, in: cookie, schema: {$ref: '#/components/schemas/Card'}}
+        - {name: csv, in: query, explode: false, schema: {$ref: '#/components/schemas/Card'}}
+        - {name: deep, in: query, allowReserved: true, style: deepObject, schema: {$ref: '#/components/schemas/Card'}}
+        - {name: list, in: query, allowReserved: true, schema: {type: array, items: {$ref: '#/components/schemas/Address'}}}
+        - name: merged
+          in: query
+          allowReserved: true
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/Card'}
+              - {type: object, properties: {tag: {type: string}}}
+        - name: pick
+          in: query
+          allowReserved: true
+          style: deepObject
+          schema: {oneOf: [{$ref: '#/components/schemas/Card'}, {type: string}]}
+      responses:
+        '204': {description: Done}
   /form:
     post:
       operationId: sendForm
@@ -53,6 +78,28 @@ paths:
             encoding:
               card: {style: deepObject}
               tags: {explode: false}
+      responses:
+        '204': {description: Done}
+  /extras-form:
+    post:
+      operationId: sendExtrasForm
+      tags: [Contacts]
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: {$ref: '#/components/schemas/ExtrasForm'}
+      responses:
+        '204': {description: Done}
+  /composed-extras-form:
+    post:
+      operationId: sendComposedExtrasForm
+      tags: [Contacts]
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: {$ref: '#/components/schemas/ComposedExtrasForm'}
       responses:
         '204': {description: Done}
   /multipart:
@@ -123,6 +170,16 @@ components:
         card: {$ref: '#/components/schemas/Card'}
         phone: {type: [string, 'null']}
         tags: {type: array, items: {type: string}}
+    ExtrasForm:
+      type: object
+      required: [name]
+      properties:
+        name: {type: string}
+      additionalProperties: {$ref: '#/components/schemas/Address'}
+    ComposedExtrasForm:
+      allOf:
+        - {$ref: '#/components/schemas/ExtrasForm'}
+        - {type: object, properties: {tag: {type: string}}}
     MultipartForm:
       type: object
       required: [address, name, phone]

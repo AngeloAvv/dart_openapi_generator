@@ -87,4 +87,26 @@ void main() {
       'address[city]=Rome&tag=t',
     ]);
   });
+
+  test('an object sent as text leaves out nested null fields', () {
+    expect(results['path'], '/reserved/address,{city: Rome}');
+    expect(results['header'], 'address,{city: Rome}');
+    expect(results['cookie'], 'address={city: Rome}');
+    expect(results['reserved'], [
+      'csv=address,{city: Rome}',
+      'deep[address]={city: Rome}',
+      'list={city: Rome}',
+      'address={city: Rome}&tag=t',
+      'pick[address]={city: Rome}',
+    ]);
+  });
+
+  test('a url-encoded body leaves out the nulls of additional properties', () {
+    final extras = [
+      for (final body in results['extras'] as List)
+        Uri.decodeQueryComponent(body as String),
+    ];
+    expect(extras, everyElement(contains('home[city]=Rome')));
+    expect(extras, everyElement(isNot(contains('zip'))));
+  });
 }
