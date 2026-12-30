@@ -1,4 +1,4 @@
-openapi: 3.1.0
+openapi: 3.2.0
 info: {title: Response references, version: 1.0.0}
 paths:
   /separate:
@@ -13,6 +13,24 @@ paths:
       responses:
         '200': {$ref: a/response.yaml}
         '201': {$ref: b/shared-response.yaml}
+  /mapped:
+    get:
+      operationId: getMapped
+      responses:
+        '200': {$ref: a/pets-response.yaml#/mapped}
+        '201': {$ref: b/pets-response.yaml#/mapped}
+  /defaulted:
+    get:
+      operationId: getDefaulted
+      responses:
+        '200': {$ref: a/pets-response.yaml#/defaulted}
+        '201': {$ref: b/pets-response.yaml#/defaulted}
+  /shared-discriminator:
+    get:
+      operationId: getSharedDiscriminator
+      responses:
+        '200': {$ref: a/pets-response.yaml#/shared}
+        '201': {$ref: b/pets-response.yaml#/shared}
 components:
   schemas:
     GetSeparate:

@@ -741,8 +741,8 @@ final class OperationParser {
   /// before anything is parsed exactly when it is used.
   ///
   /// [pointer] is where [response] was read from and [response200] carries
-  /// its own: a `$ref` in either schema is compared by the target it resolves
-  /// to from the document that owns it, not by its text.
+  /// its own. Schema and discriminator references are compared by their
+  /// targets in the documents that own them.
   String? _ownModelSuffix(
     String code,
     Map<String, dynamic> response,
@@ -825,6 +825,12 @@ final class OperationParser {
       for (final MapEntry(:key, :value) in schema.entries)
         key: switch ((key, value)) {
           (r'$ref', final String ref) => _schemaReference(ref, pointer),
+          ('discriminator', final Map discriminator)
+              when schema['oneOf'] is List || schema['anyOf'] is List =>
+            _discriminatorWithCanonicalRefs(
+              discriminator,
+              '$pointer/discriminator',
+            ),
           ('properties', final Map properties) => {
             for (final MapEntry(key: name, value: property)
                 in properties.entries)
@@ -848,6 +854,40 @@ final class OperationParser {
           _ => value,
         },
     };
+  }
+
+  Map<Object?, Object?> _discriminatorWithCanonicalRefs(
+    Map<Object?, Object?> discriminator,
+    String pointer,
+  ) => {
+    ...discriminator,
+    if (discriminator['mapping'] case final Map mapping)
+      'mapping': {
+        for (final MapEntry(:key, :value) in mapping.entries)
+          key: _mappingTarget(
+            value,
+            '$pointer/mapping/${_encodePointerSegment('$key')}',
+          ),
+      },
+    if (discriminator['defaultMapping'] case final String target)
+      // A fragment-only default always resolves, including entry components.
+      'defaultMapping':
+          target.startsWith('#')
+              ? _schemaReference(target, '$pointer/defaultMapping')
+              : _mappingTarget(target, '$pointer/defaultMapping'),
+  };
+
+  /// Keeps names and malformed values as written until schema parsing.
+  Object? _mappingTarget(Object? value, String pointer) {
+    try {
+      final location = _refResolver.pointerTargetLocation(
+        value.toString(),
+        pointer,
+      );
+      return location == null ? value : (location, null);
+    } on OpenApiParseException {
+      return value;
+    }
   }
 
   /// Keeps malformed references comparable before schema parsing reports them.

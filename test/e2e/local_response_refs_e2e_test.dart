@@ -64,6 +64,12 @@ Future<void> main(List<String> args, SendPort port) async {
   await decode(200, '{"item":{"url":"first"}}', api.getSharedWithResponse);
   await decode(201, '{"item":{"url":"second"}}', api.getSharedWithResponse);
   outcomes.add(GetSeparate.fromJson({'status201_response': 'a'}).status201Response?.toJson());
+  await decode(200, '{"kind":"pet","meows":true}', api.getMappedWithResponse);
+  await decode(201, '{"kind":"pet","barks":true}', api.getMappedWithResponse);
+  await decode(200, '{"meows":true}', api.getDefaultedWithResponse);
+  await decode(201, '{"kind":"other","barks":true}', api.getDefaultedWithResponse);
+  await decode(200, '{"kind":"pet","meows":true}', api.getSharedDiscriminatorWithResponse);
+  await decode(201, '{"barks":true}', api.getSharedDiscriminatorWithResponse);
   port.send(outcomes);
 }
 """))
@@ -109,6 +115,51 @@ Future<void> main(List<String> args, SendPort port) async {
     expect(
       files.values.join('\n'),
       isNot(contains('GetSharedStatus201response')),
+    );
+  });
+
+  test('discriminator mappings resolve in the document of each response', () {
+    expect(result[5], [
+      200,
+      'Cat',
+      {'kind': 'pet', 'meows': true},
+    ]);
+    expect(result[6], [
+      201,
+      'Dog',
+      {'kind': 'pet', 'barks': true},
+    ]);
+  });
+
+  test('default mappings resolve in the document of each response', () {
+    expect(result[7], [
+      200,
+      'Cat',
+      {'meows': true},
+    ]);
+    expect(result[8], [
+      201,
+      'Dog',
+      {'kind': 'other', 'barks': true},
+    ]);
+  });
+
+  test('equivalent discriminator references share one response model', () {
+    expect(result[9], [
+      200,
+      'Cat',
+      {'kind': 'pet', 'meows': true},
+    ]);
+    expect(result[10], [
+      201,
+      'Dog',
+      {'barks': true},
+    ]);
+    expect(
+      files.values.any(
+        (source) => source.contains('GetSharedDiscriminatorStatus201response'),
+      ),
+      isFalse,
     );
   });
 
