@@ -1,0 +1,118 @@
+import 'package:test/test.dart';
+
+import '../support/e2e.dart';
+import '../support/fixtures.dart';
+
+void main() {
+  const fixture = 'local_response_refs/api.yaml';
+  late Map<String, String> files;
+  late List<Object?> result;
+
+  setUpAll(() async {
+    files = (await generateFixture(fixture)).files;
+    result =
+        (await runGeneratedSource(files, r"""
+import 'dart:isolate';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+
+import 'generated/generated.dart';
+
+class Adapter implements HttpClientAdapter {
+  int status = 200;
+  String body = '';
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? stream,
+    Future<void>? cancel,
+  ) async => ResponseBody.fromString(
+    body,
+    status,
+    headers: {
+      Headers.contentTypeHeader: [Headers.jsonContentType],
+    },
+  );
+
+  @override
+  void close({bool force = false}) {}
+}
+
+Future<void> main(List<String> args, SendPort port) async {
+  final adapter = Adapter();
+  final dio = Dio(BaseOptions(baseUrl: 'https://api.test'))
+    ..httpClientAdapter = adapter;
+  final api = ApiClient(dio: dio).default_;
+  final outcomes = <Object?>[];
+
+  Future<void> decode(
+    int status,
+    String body,
+    Future<ApiResponse<Object?>> Function() request,
+  ) async {
+    adapter.status = status;
+    adapter.body = body;
+    final response = await request();
+    final dynamic data = response.data;
+    outcomes.add([response.statusCode, data.runtimeType.toString(), data.toJson()]);
+  }
+
+  await decode(200, '{"item":{"url":"one"}}', api.getSeparateWithResponse);
+  await decode(201, '{"item":{"code":201}}', api.getSeparateWithResponse);
+  await decode(200, '{"item":{"url":"first"}}', api.getSharedWithResponse);
+  await decode(201, '{"item":{"url":"second"}}', api.getSharedWithResponse);
+  outcomes.add(GetSeparate.fromJson({'status201_response': 'a'}).status201Response?.toJson());
+  port.send(outcomes);
+}
+"""))
+            as List<Object?>;
+  });
+
+  test(
+    'relative refs resolve to separate models and both responses decode',
+    () {
+      expect(result[0], [
+        200,
+        'GetSeparateResponse',
+        {
+          'item': {'url': 'one'},
+        },
+      ]);
+      expect(result[1], [
+        201,
+        'GetSeparateStatus201response',
+        {
+          'item': {'code': 201},
+        },
+      ]);
+      expect(result[4], 'a');
+    },
+  );
+
+  test('reordered schemas with refs to the same target share one model', () {
+    expect(result[2], [
+      200,
+      'GetSharedResponse',
+      {
+        'item': {'url': 'first'},
+      },
+    ]);
+    expect(result[3], [
+      201,
+      'GetSharedResponse',
+      {
+        'item': {'url': 'second'},
+      },
+    ]);
+    expect(
+      files.values.join('\n'),
+      isNot(contains('GetSharedStatus201response')),
+    );
+  });
+
+  test('generation is deterministic for the split responses', () async {
+    expect((await generateFixture(fixture)).files, files);
+  });
+}

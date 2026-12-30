@@ -1,0 +1,21 @@
+openapi: 3.1.0
+info: {title: Response references, version: 1.0.0}
+paths:
+  /separate:
+    get:
+      operationId: getSeparate
+      responses:
+        '200': {$ref: a/response.yaml}
+        '201': {$ref: b/response.yaml}
+  /shared:
+    get:
+      operationId: getShared
+      responses:
+        '200': {$ref: a/response.yaml}
+        '201': {$ref: b/shared-response.yaml}
+components:
+  schemas:
+    GetSeparate:
+      type: object
+      properties:
+        status201_response: {type: string, enum: [a, b]}
