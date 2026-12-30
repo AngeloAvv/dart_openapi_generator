@@ -109,9 +109,27 @@ Future<void> main(List<String> args, SendPort port) async {
   await api.sendPetForm(PetForm(pet: cat));
   await api.sendWrappedPetForm(WrappedPetForm(pet: cat));
 
+  final pets = [...adapter.bodies];
+
+  adapter.bodies.clear();
+  const map = {'k': null, 'l': 'v'};
+  for (final form in [
+    MapsForm(typed: map),
+    MapsForm(untyped: map),
+    MapsForm(open: map),
+    MapsForm(free: map),
+  ]) {
+    await api.sendMapsForm(form);
+  }
+  await api.sendNullableExtrasForm(
+    NullableExtrasForm(name: 'Ada', additionalProperties: map),
+  );
+  await api.sendOnlyMapForm(OnlyMapForm(additionalProperties: map));
+
   port.send({
+    'maps': [...adapter.bodies],
     'map unions': mapUnions,
-    'pets': [...adapter.bodies],
+    'pets': pets,
     'path': Uri.decodeComponent(sent.uri.path),
     'header': sent.headers['X-Card'],
     'cookie': Uri.decodeComponent(sent.headers['Cookie'] as String),

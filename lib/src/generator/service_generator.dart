@@ -1847,8 +1847,15 @@ final class ServiceGenerator {
       _withSchema(p, const ArraySchema(items: AnySchema()));
 
   /// [p] as a parameter of the object branch of its union.
-  ParameterObject _asObject(ParameterObject p) =>
-      _withSchema(p, const ObjectSchema(properties: [], required: []));
+  ParameterObject _asObject(ParameterObject p) => _withSchema(
+    p,
+    // The nulls of the union value are already removed.
+    const ObjectSchema(
+      properties: [],
+      required: [],
+      additionalProperties: false,
+    ),
+  );
 
   ParameterObject _withSchema(ParameterObject p, SchemaObject schema) =>
       ParameterObject(
@@ -3100,8 +3107,12 @@ final class ServiceGenerator {
             declared.every((p) => p.specName != 'additionalProperties')) {
       // A model that is nothing but a map sends that map.
       if (properties.isEmpty) {
+        final map = _formMapExpr('additionalProperties', isMultipart, required);
         return plan(
-          data: _formMapExpr('additionalProperties', isMultipart, required),
+          data:
+              !isMultipart && _layout.jsonMayHoldNull(formSchema)
+                  ? refer('_withoutNulls').call([map])
+                  : map,
         );
       }
       warnings.add(
@@ -3158,7 +3169,14 @@ final class ServiceGenerator {
       _ => null,
     };
     if (properties.any((p) => _layout.jsonMayHoldNull(p.schema)) ||
-        extras is SchemaObject && _layout.jsonMayHoldNull(extras)) {
+        extras != null &&
+            _layout.jsonMayHoldNull(
+              ObjectSchema(
+                properties: const [],
+                required: const [],
+                additionalProperties: extras,
+              ),
+            )) {
       toJson = CodeExpression(
         Code(
           '${required ? '' : 'body == null ? null : '}'

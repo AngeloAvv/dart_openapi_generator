@@ -2404,9 +2404,13 @@ void main() {
 
   test('a required back-reference is written as null only when its target '
       'takes null', () {
-    String node({required bool isNullable}) => _source(
+    String node({required bool isNullable, String target = 'Node'}) => _source(
       _makeDoc(
         schemas: {
+          'Alias': AllOfSchema(
+            name: 'Alias',
+            schemas: [createCyclicRef('/components/schemas/Node')],
+          ),
           'Node': ObjectSchema(
             name: 'Node',
             isNullable: isNullable,
@@ -2414,7 +2418,7 @@ void main() {
             properties: [
               SchemaProperty(
                 specName: 'next',
-                schema: createCyclicRef('/components/schemas/Node'),
+                schema: createCyclicRef('/components/schemas/$target'),
                 isRequired: true,
               ),
             ],
@@ -2431,5 +2435,9 @@ void main() {
     final nullable = node(isNullable: true);
     expect(nullable, contains('Node({required this.next})'));
     expect(nullable, contains("'next': next == null ? null : next!.toJson()"));
+
+    final alias = node(isNullable: true, target: 'Alias');
+    expect(alias, contains('Node({required this.next})'));
+    expect(alias, contains("'next': next == null ? null : next!.toJson()"));
   });
 }

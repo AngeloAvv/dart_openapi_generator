@@ -91,16 +91,17 @@ final class ModelLayout {
   /// key out: the key must be there, and its schema takes `null`.
   bool writesNull(SchemaProperty property, {required bool isRequired}) {
     final schema = property.schema;
+    final target =
+        isCyclicRef(schema) ? _schemas[cyclicRefTargetName(schema)] : null;
     return isRequired &&
         !property.isReadOnly &&
         (isUntypedSchema(schema) ||
             isNullable(schema) ||
-            isCyclicRef(schema) &&
-                (_schemas[cyclicRefTargetName(schema)]?.isNullable ?? false));
+            target != null && isNullable(target));
   }
 
-  /// Whether the JSON of [schema] may hold a `null` written by a `toJson()`, at
-  /// any depth.
+  /// Whether the JSON of [schema] may hold a `null` under a key, at any depth:
+  /// one written by a `toJson()`, or a value of a map that takes it.
   bool jsonMayHoldNull(SchemaObject schema) {
     final visited = Set<SchemaObject>.identity();
     bool visit(SchemaObject? schema) {
@@ -131,9 +132,21 @@ final class ModelLayout {
                 p.constraints['default'] != null && isNullable(p.schema) ||
                 visit(p.schema)),
       );
-      bool extras(Object? additional) =>
-          additional is SchemaObject && visit(additional);
+      bool extras(Object? additional) => switch (additional) {
+        SchemaObject() =>
+          isUntypedSchema(additional) ||
+              isNullable(additional) ||
+              visit(additional),
+        _ => additional == true,
+      };
       switch (schema) {
+        // A free-form object is a map of anything.
+        case ObjectSchema(
+          name: null,
+          properties: [],
+          additionalProperties: null,
+        ):
+          return true;
         case ObjectSchema():
           return anyProperty(schema.properties, schema.required) ||
               extras(schema.additionalProperties);

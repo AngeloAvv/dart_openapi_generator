@@ -124,4 +124,19 @@ void main() {
     ];
     expect(pets, ['pet[kind]=cat', 'pet[kind]=cat']);
   });
+
+  test('a url-encoded body leaves out the null values of a map', () {
+    final maps = [
+      for (final body in results['maps'] as List)
+        Uri.decodeQueryComponent(body as String),
+    ];
+    expect(maps, [
+      'typed[l]=v',
+      'untyped[l]=v',
+      'open[l]=v',
+      'free[l]=v',
+      'l=v&name=Ada',
+      'l=v',
+    ]);
+  });
 }

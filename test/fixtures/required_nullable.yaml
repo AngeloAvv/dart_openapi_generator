@@ -75,6 +75,39 @@ paths:
             schema: {$ref: '#/components/schemas/WrappedPetForm'}
       responses:
         '204': {description: Done}
+  /maps-form:
+    post:
+      operationId: sendMapsForm
+      tags: [Contacts]
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: {$ref: '#/components/schemas/MapsForm'}
+      responses:
+        '204': {description: Done}
+  /only-map-form:
+    post:
+      operationId: sendOnlyMapForm
+      tags: [Contacts]
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: {$ref: '#/components/schemas/OnlyMapForm'}
+      responses:
+        '204': {description: Done}
+  /nullable-extras-form:
+    post:
+      operationId: sendNullableExtrasForm
+      tags: [Contacts]
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: {$ref: '#/components/schemas/NullableExtrasForm'}
+      responses:
+        '204': {description: Done}
   /reserved/{id}:
     get:
       operationId: findReserved
@@ -242,6 +275,22 @@ components:
         pet:
           description: The pet.
           allOf: [{$ref: '#/components/schemas/Animal'}]
+    MapsForm:
+      type: object
+      properties:
+        typed: {type: object, additionalProperties: {type: [string, 'null']}}
+        untyped: {type: object, additionalProperties: {}}
+        open: {type: object, additionalProperties: true}
+        free: {type: object}
+    NullableExtrasForm:
+      type: object
+      required: [name]
+      properties:
+        name: {type: string}
+      additionalProperties: {type: [string, 'null']}
+    OnlyMapForm:
+      type: object
+      additionalProperties: {type: [string, 'null']}
     ExtrasForm:
       type: object
       required: [name]
