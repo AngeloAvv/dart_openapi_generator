@@ -1,0 +1,15 @@
+openapi: 3.0.3
+info: {title: Path line breaks, version: "1"}
+paths:
+  "/a\nb":
+    get:
+      operationId: getThing
+      responses:
+        '204': {description: ok}
+  "/before\r\n/{id}/after\n'$literal\\end":
+    get:
+      operationId: getInterpolatedThing
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        '204': {description: ok}
