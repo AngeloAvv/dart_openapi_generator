@@ -1386,15 +1386,15 @@ final class SchemaParser {
   }
 
   /// Names the inline schemas of the branch [index] of the union [owner], and
-  /// the branch itself when it is a composition or a union: the class of any
-  /// other one is named by [OneOfPlan].
+  /// the branch itself when it is an object with properties, a composition or a
+  /// union: the class of any other one is named by [OneOfPlan].
   SchemaObject _nameVariant(SchemaObject schema, String owner, int index) {
     final variant = _unwrapInline(schema, _isContainer);
     if (variant.name != null) return variant;
     return switch (variant) {
-      ObjectSchema() ||
+      ObjectSchema(properties: []) ||
       ArraySchema() => _nameMembers(variant, '${owner}Variant$index'),
-      OneOfSchema() => _hoist(
+      ObjectSchema() || OneOfSchema() => _hoist(
         variant,
         owner,
         'Variant$index',
@@ -1526,18 +1526,36 @@ final class SchemaParser {
     return _hoistedByKey[key] = named;
   }
 
-  /// Whether a class made of [schema] would miss a member or a variant that is
-  /// a back-reference.
-  bool _refersBack(SchemaObject schema) => switch (schema) {
-    AllOfSchema(:final schemas) => schemas.any(isCyclicRef),
-    OneOfSchema(:final variants) => variants.any(
-      (variant) =>
-          isCyclicRef(variant) ||
-          ((variant.name == null || _hoisted.containsKey(variant.name)) &&
-              _refersBack(variant)),
-    ),
-    _ => false,
-  };
+  /// Whether [schema] holds a back-reference, itself or in the inline schemas
+  /// it contains: a class made of it would miss the members of an `allOf` or
+  /// the variant of a union, and not know what a field refers to.
+  bool _refersBack(SchemaObject schema) {
+    final seen = Set<SchemaObject>.identity();
+    bool visit(SchemaObject part) {
+      if (isCyclicRef(part)) return true;
+      final name = part.name;
+      // Another component is complete on its own. An alias of a
+      // back-reference has the name of its target.
+      if (name != null &&
+          !identical(part, schema) &&
+          !_hoisted.containsKey(name)) {
+        return isCyclicRef(aliasTarget(part));
+      }
+      if (!seen.add(part)) return false;
+      return switch (part) {
+        ObjectSchema(:final properties, :final additionalProperties) =>
+          properties.any((property) => visit(property.schema)) ||
+              (additionalProperties is SchemaObject &&
+                  visit(additionalProperties)),
+        ArraySchema(:final items) => visit(items),
+        AllOfSchema(:final schemas) => schemas.any(visit),
+        OneOfSchema(:final variants) => variants.any(visit),
+        _ => false,
+      };
+    }
+
+    return visit(schema);
+  }
 
   static bool _isContainer(SchemaObject schema) =>
       schema is OneOfSchema || schema is ObjectSchema || schema is ArraySchema;

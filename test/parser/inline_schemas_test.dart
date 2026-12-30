@@ -137,6 +137,12 @@ void main() {
           ],
         },
       }),
+      'anyOf/0': {
+        'anyOf': [
+          _object({'z': _text}),
+          _text,
+        ],
+      },
       'oneOf/0': {
         'oneOf': [
           {
@@ -163,7 +169,7 @@ void main() {
               if (property.specName == 'c') schema.name,
         };
         final expected =
-            position == 'oneOf/0'
+            position == 'oneOf/0' || position == 'anyOf/0'
                 ? (schemas['Holder']! as OneOfSchema).variants.first.name
                 : classes.single;
         expect(
@@ -172,6 +178,15 @@ void main() {
           reason: position,
         );
       }
+    }
+  });
+
+  test('a composition refers back to its component at any depth', () async {
+    final generated = await generateFixture('inline_schemas.yaml');
+    for (final file in ['node_nested', 'node_nested_all']) {
+      final source = generated.files['models/$file.dart']!;
+      expect(source, contains('final String name;'), reason: file);
+      expect(source, contains('final String? extra;'), reason: file);
     }
   });
 

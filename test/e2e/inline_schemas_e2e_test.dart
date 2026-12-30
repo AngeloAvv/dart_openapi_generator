@@ -124,6 +124,19 @@ void main() {
     expect(results['extended'], 'd');
   });
 
+  test('an inline object can refer back to a union with scalars', () {
+    expect(results['forest'], [
+      {
+        'kids': ['leaf', <Object?>[]],
+      },
+    ]);
+    expect(results['chain'], {
+      'link': {
+        'next': {'next': 'end'},
+      },
+    });
+  });
+
   test('bodies use the classes of their inline schemas', () {
     expect(results['sent'], [
       {'sku': 's'},

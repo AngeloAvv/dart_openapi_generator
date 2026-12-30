@@ -75,6 +75,18 @@ Future<void> main(List<String> args, SendPort port) async {
       ],
       _ => null,
     },
+    'forest':
+        Forest.fromJson([
+          {
+            'kids': ['leaf', <Object?>[]],
+          },
+        ]).toJson(),
+    'chain':
+        Chain.fromJson({
+          'link': {
+            'next': {'next': 'end'},
+          },
+        }).toJson(),
     'equal': decoded == decode() && decoded.hashCode == decode().hashCode,
     'copy': nested.copyWith(a: 'z').a,
     'deeper': deeper?.b,

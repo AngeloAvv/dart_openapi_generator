@@ -138,6 +138,28 @@ components:
             - {$ref: '#/components/schemas/Node'}
             - {type: object, properties: {extra: {type: string}}}
         parent: {oneOf: [{$ref: '#/components/schemas/Node'}, {type: 'null'}]}
+        nested:
+          oneOf:
+            - &deep
+              allOf:
+                - allOf: [{$ref: '#/components/schemas/Node'}]
+                - {type: object, properties: {extra: {type: string}}}
+            - {type: string}
+        nestedAll: *deep
+    # Unions with a scalar branch that an inline object refers back to: the
+    # component, and an inline one.
+    Forest:
+      oneOf:
+        - {type: string}
+        - type: array
+          items: {type: object, properties: {kids: {type: array, items: {$ref: '#/components/schemas/Forest'}}}}
+    Chain:
+      type: object
+      properties:
+        link:
+          oneOf:
+            - {type: string}
+            - {type: object, required: [next], properties: {next: {$ref: '#/components/schemas/Chain/properties/link'}}}
     # References to an inline schema, before and after its component.
     Aside: {type: object, properties: {deeper: {$ref: '#/components/schemas/Target/properties/spot'}}}
     Target:
