@@ -31,6 +31,50 @@ paths:
             schema: {$ref: '#/components/schemas/Contact'}
       responses:
         '204': {description: Done}
+  /map-union:
+    get:
+      operationId: findMapUnion
+      tags: [Contacts]
+      parameters:
+        - name: deep
+          in: query
+          style: deepObject
+          schema:
+            oneOf:
+              - {type: string}
+              - {type: object, additionalProperties: {$ref: '#/components/schemas/Address'}}
+        - name: reserved
+          in: query
+          allowReserved: true
+          style: deepObject
+          schema:
+            oneOf:
+              - {type: string}
+              - {type: object, additionalProperties: {$ref: '#/components/schemas/Address'}}
+      responses:
+        '204': {description: Done}
+  /pet-form:
+    post:
+      operationId: sendPetForm
+      tags: [Contacts]
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: {$ref: '#/components/schemas/PetForm'}
+      responses:
+        '204': {description: Done}
+  /wrapped-pet-form:
+    post:
+      operationId: sendWrappedPetForm
+      tags: [Contacts]
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: {$ref: '#/components/schemas/WrappedPetForm'}
+      responses:
+        '204': {description: Done}
   /reserved/{id}:
     get:
       operationId: findReserved
@@ -170,6 +214,34 @@ components:
         card: {$ref: '#/components/schemas/Card'}
         phone: {type: [string, 'null']}
         tags: {type: array, items: {type: string}}
+    # Only a subtype of the discriminated base has a required nullable property.
+    Animal:
+      type: object
+      required: [kind]
+      properties:
+        kind: {type: string}
+      discriminator:
+        propertyName: kind
+        mapping: {cat: '#/components/schemas/Cat'}
+    Cat:
+      allOf:
+        - {$ref: '#/components/schemas/Animal'}
+        - type: object
+          required: [nick]
+          properties:
+            nick: {type: [string, 'null']}
+    PetForm:
+      type: object
+      required: [pet]
+      properties:
+        pet: {$ref: '#/components/schemas/Animal'}
+    WrappedPetForm:
+      type: object
+      required: [pet]
+      properties:
+        pet:
+          description: The pet.
+          allOf: [{$ref: '#/components/schemas/Animal'}]
     ExtrasForm:
       type: object
       required: [name]

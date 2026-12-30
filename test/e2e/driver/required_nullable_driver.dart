@@ -97,12 +97,26 @@ Future<void> main(List<String> args, SendPort port) async {
     ComposedExtrasForm(name: 'Ada', additionalProperties: {'home': address}),
   );
 
+  final extras = [...adapter.bodies];
+
+  adapter.queries.clear();
+  await api.findMapUnion(deep: {'home': address});
+  await api.findMapUnion(reserved: {'home': address});
+  final mapUnions = [...adapter.queries];
+
+  adapter.bodies.clear();
+  final cat = Cat(kind: 'cat', nick: null);
+  await api.sendPetForm(PetForm(pet: cat));
+  await api.sendWrappedPetForm(WrappedPetForm(pet: cat));
+
   port.send({
+    'map unions': mapUnions,
+    'pets': [...adapter.bodies],
     'path': Uri.decodeComponent(sent.uri.path),
     'header': sent.headers['X-Card'],
     'cookie': Uri.decodeComponent(sent.headers['Cookie'] as String),
     'reserved': reserved,
-    'extras': [...adapter.bodies],
+    'extras': extras,
     'built': contact.toJson(),
     // A response has no writeOnly property.
     'decoded':

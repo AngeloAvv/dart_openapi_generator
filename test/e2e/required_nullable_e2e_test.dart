@@ -109,4 +109,19 @@ void main() {
     expect(extras, everyElement(contains('home[city]=Rome')));
     expect(extras, everyElement(isNot(contains('zip'))));
   });
+
+  test('a map given to a union leaves out nested null fields', () {
+    expect(results['map unions'], [
+      'deep[home][city]=Rome',
+      'reserved[home]={city: Rome}',
+    ]);
+  });
+
+  test('a url-encoded body leaves out the nulls of a subtype', () {
+    final pets = [
+      for (final body in results['pets'] as List)
+        Uri.decodeQueryComponent(body as String),
+    ];
+    expect(pets, ['pet[kind]=cat', 'pet[kind]=cat']);
+  });
 }

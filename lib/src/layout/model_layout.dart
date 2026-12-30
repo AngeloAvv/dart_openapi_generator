@@ -108,6 +108,15 @@ final class ModelLayout {
       if (isCyclicRef(schema)) {
         return visit(_schemas[cyclicRefTargetName(schema)]);
       }
+      // The value of a discriminated base is one of its subtypes.
+      final name = schema.name;
+      if (name != null &&
+          oneOfPlan
+              .branchesOf(name)
+              .whereType<ReusedRefBranch>()
+              .any((branch) => visit(_schemas[branch.specName]))) {
+        return true;
+      }
       bool anyProperty(
         Iterable<SchemaProperty> properties,
         Iterable<String> required,
@@ -128,6 +137,9 @@ final class ModelLayout {
         case ObjectSchema():
           return anyProperty(schema.properties, schema.required) ||
               extras(schema.additionalProperties);
+        // An `allOf` around one schema stands for it, subtypes included.
+        case AllOfSchema(schemas: [final only]) when schema.name == null:
+          return visit(only);
         case AllOfSchema():
           final flat = flattenAllOf(schema);
           return anyProperty(flat.properties.values, flat.required) ||
