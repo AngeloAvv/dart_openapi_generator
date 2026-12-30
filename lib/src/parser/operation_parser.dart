@@ -852,7 +852,7 @@ final class OperationParser {
   /// schema yields null.
   ///
   /// [owner] is the name an inline schema gets as a model (`<Base>Request`,
-  /// `<Base>Response`), which prefixes the enums hoisted out of its properties.
+  /// `<Base>Response`), which prefixes the inline schemas it contains.
   SchemaObject? _parseContentSchema(
     Map? mediaTypeObject,
     String mediaType,
@@ -861,12 +861,10 @@ final class OperationParser {
   ) {
     final schemaRaw = mediaTypeObject?['schema'];
     if (schemaRaw is! Map) return null;
-    return _schemaParser.unwrapInlineUnion(
-      _schemaParser.parse(
-        Map<String, dynamic>.from(schemaRaw),
-        '$pointer/content/${_encodePointerSegment(mediaType)}/schema',
-        owner: owner,
-      ),
+    return _schemaParser.parse(
+      Map<String, dynamic>.from(schemaRaw),
+      '$pointer/content/${_encodePointerSegment(mediaType)}/schema',
+      owner: owner,
     );
   }
 

@@ -45,6 +45,7 @@ void main() {
     expect(found['nullCode'], isTrue);
     expect(found['valid'], isFalse);
     expect(found['loose'], isNull);
-    expect(found['aliased'], '{"deep":null,"value":null,"wrapped":null}');
+    // The three are nullable, and a null field is left out of the JSON.
+    expect(found['aliased'], '{}');
   });
 }

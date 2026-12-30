@@ -1,0 +1,9 @@
+openapi: 3.1.0
+info: {title: Redeclared inline objects, version: '1'}
+paths: {}
+components:
+  schemas:
+    Child:
+      allOf:
+        - {type: object, properties: {meta: {type: object, properties: {a: {type: string}}}}}
+        - {type: object, properties: {meta: {type: object, properties: {b: {type: string}}}}}

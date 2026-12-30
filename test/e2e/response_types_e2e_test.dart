@@ -26,8 +26,8 @@ void main() {
 
   test('component arrays keep the item type of their typedef', () {
     expect(decoded['componentColors'], '[green]');
-    expect(decoded['componentRows'], '[{n: x}]');
-    expect(decoded['moreRows'], '[{n: y}]');
+    expect(decoded['componentRows'], '[x]');
+    expect(decoded['moreRows'], '[y]');
   });
 
   test('allOf-wrapped arrays get item models', () {
@@ -62,7 +62,7 @@ void main() {
     expect(decoded['getJob'], '1');
   });
 
-  test('binary strings, unions without a class and allOf primitives', () {
+  test('binary strings, unions in map values and allOf primitives', () {
     expect(decoded['readBlobs'], '{k: xx}');
     expect(decoded['readLoose'], '{a: 1, b: c}');
     expect(decoded['listNames'], '[n]');

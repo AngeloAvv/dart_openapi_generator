@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../model/all_of_flattening.dart';
 import '../model/openapi_parse_exception.dart';
 import '../model/schema_object.dart';
 import '../name_registry/name_converter.dart';
@@ -10,7 +11,7 @@ import 'source_map.dart';
 ///
 /// Implements the discrimination rules from OpenAPI 3.x § Schema Object:
 ///   1. `$ref` key → resolve the target and apply use-site annotations
-///   2. `anyOf` key → [OneOfSchema] without a discriminator (see [_parseAnyOf])
+///   2. `anyOf` key → [OneOfSchema] without a discriminator (see [_parseUnion])
 ///   3. `allOf` key → [AllOfSchema]
 ///   4. `oneOf` key → [OneOfSchema] (with optional discriminator validation)
 ///   5. `enum` key → [EnumSchema]
@@ -27,22 +28,31 @@ import 'source_map.dart';
 ///
 /// A schema without `type` but with `const` is typed after its value.
 ///
-/// Inline enums and unions:
-///   Inline property enums and unions are named `<Owner><Property>` and
-///   generated like components. The hoisted schemas are exposed through
-///   [hoistedSchemas]; the caller registers them next to the component schemas.
+/// Inline schemas:
+///   The inline objects, unions and enums of a named schema are named after
+///   their position (`<Owner><Property>`, see [_nameInline]) and generated like
+///   components. The hoisted schemas are exposed through [hoistedSchemas]; the
+///   caller registers them next to the component schemas.
 ///
 /// One instance per parse invocation. Holds a [RefResolver] for `$ref` delegation.
 final class SchemaParser {
   final SourceMap _sourceMap;
   final RefResolver _refResolver;
 
-  /// Hoisted schemas by their `<Owner>.<property>` key, so that a schema parsed
-  /// twice (once as a component, once through a `$ref`) hoists once.
+  /// Hoisted schemas by their owner and position in it, so that a schema
+  /// parsed twice (once as a component, once through a `$ref`) hoists once.
   final _hoistedByKey = <(String, String), SchemaObject>{};
 
   /// Every hoisted schema by its spec name.
   final _hoisted = <String, SchemaObject>{};
+
+  /// Where each inline schema was declared: composing or collapsing schemas
+  /// moves them away from their position in the spec.
+  final _declaredAt = Expando<String>();
+
+  /// Whether the fields of a parameter model are being named: they belong to
+  /// its operation, even when the parameter is shared.
+  bool _namingParameter = false;
 
   /// PascalCase forms of every name taken so far (a component schema or an
   /// earlier hoisted schema): two spec names with the same PascalCase form would
@@ -71,13 +81,10 @@ final class SchemaParser {
   /// A spec name for a schema reached through a `$ref` pointer: [base] in
   /// PascalCase, suffixed with a counter while the name is taken.
   String allocateClassName(String base) {
-    final pascal = toPascalCase(base);
-    final candidate = _availableName(pascal);
-    _takenClassNames.add(toPascalCase(candidate));
-    return candidate;
+    return _claimName(toPascalCase(base));
   }
 
-  /// Enums and unions hoisted out of inline property schemas so far, by spec name.
+  /// The inline schemas given a name so far, by spec name.
   Map<String, SchemaObject> get hoistedSchemas => Map.unmodifiable(_hoisted);
 
   /// Parses [raw] at [jsonPointer] into a [SchemaObject].
@@ -85,16 +92,18 @@ final class SchemaParser {
   /// [name] is optional component name when resolved from `$ref`;
   /// pass `null` for inline schemas.
   ///
-  /// [owner] names the schema an inline object belongs to when it has no
-  /// [name] of its own (the inline body of an operation), and is the prefix of
-  /// the inline enums hoisted out of its properties.
+  /// [owner] names the schema when it has no [name] of its own (the inline body
+  /// of an operation), and is the prefix of the inline schemas it contains.
   SchemaObject parse(
     Map<String, dynamic> raw,
     String jsonPointer, {
     String? name,
     String? owner,
   }) {
-    return parseWithName(raw, jsonPointer, name, owner: owner);
+    final schema = parseWithName(raw, jsonPointer, name);
+    return owner == null || schema.name != null
+        ? schema
+        : _nameMembers(unwrapInlineUnion(schema), owner);
   }
 
   /// The documentation of the schema [raw]: its `description`, or, for a
@@ -119,10 +128,40 @@ final class SchemaParser {
   SchemaObject parseWithName(
     Map<String, dynamic> raw,
     String jsonPointer,
+    String? name,
+  ) {
+    final schema = _parse(raw, jsonPointer, name);
+    // The name of an alias is the one of its target, which named its own.
+    return name == null || schema.name != name || raw[r'$ref'] is String
+        ? schema
+        : _nameMembers(schema, name);
+  }
+
+  /// Parses [raw], leaving the inline schemas it contains without a name.
+  SchemaObject _parse(
+    Map<String, dynamic> raw,
+    String jsonPointer,
     String? name, {
-    String? owner,
     bool inherit = false,
     bool isParameter = false,
+  }) {
+    final schema = _parseKeywords(
+      raw,
+      jsonPointer,
+      name,
+      inherit: inherit,
+      isParameter: isParameter,
+    );
+    if (schema.name == null) _declaredAt[schema] = jsonPointer;
+    return schema;
+  }
+
+  SchemaObject _parseKeywords(
+    Map<String, dynamic> raw,
+    String jsonPointer,
+    String? name, {
+    required bool inherit,
+    required bool isParameter,
   }) {
     // Resolve the target without changing the schema shared by other uses.
     final ref = raw[r'$ref'];
@@ -135,25 +174,19 @@ final class SchemaParser {
       );
     }
 
-    // 2. anyOf → OneOfSchema (see _parseAnyOf)
+    // 2. anyOf → OneOfSchema (see _parseUnion)
     if (raw.containsKey('anyOf')) {
-      return _parseAnyOf(raw, jsonPointer, name);
+      return _parseUnion(raw, jsonPointer, name, 'anyOf');
     }
 
     // 3. allOf → AllOfSchema
     if (raw.containsKey('allOf')) {
-      return _parseAllOf(
-        raw,
-        jsonPointer,
-        name,
-        owner,
-        isParameter: isParameter,
-      );
+      return _parseAllOf(raw, jsonPointer, name, isParameter: isParameter);
     }
 
     // 4. oneOf → OneOfSchema
     if (raw.containsKey('oneOf')) {
-      return _parseOneOf(raw, jsonPointer, name);
+      return _parseUnion(raw, jsonPointer, name, 'oneOf');
     }
 
     final type =
@@ -184,7 +217,7 @@ final class SchemaParser {
       if (types.length > 1 &&
           _numericTypeOf(types) == null &&
           !raw.containsKey('enum')) {
-        return _parseAnyOf(
+        return _parseUnion(
           {
             'description': _descriptionOf(raw, name),
             'anyOf': [
@@ -203,6 +236,7 @@ final class SchemaParser {
           },
           jsonPointer,
           name,
+          'anyOf',
         );
       }
       if (types.isEmpty && type.contains('null')) effectiveType = 'null';
@@ -290,7 +324,7 @@ final class SchemaParser {
             !raw.containsKey('enum') &&
             !raw.containsKey('oneOf') &&
             !raw.containsKey('allOf'))) {
-      return _parseObject(raw, jsonPointer, name, isNullable, owner);
+      return _parseObject(raw, jsonPointer, name, isNullable);
     }
 
     // 9. Primitive types (and `type: [integer, number]`, see
@@ -344,8 +378,7 @@ final class SchemaParser {
   SchemaObject _parseAllOf(
     Map<String, dynamic> raw,
     String pointer,
-    String? name,
-    String? owner, {
+    String? name, {
     bool isParameter = false,
   }) {
     final allOfList = raw['allOf'] as List?;
@@ -357,14 +390,13 @@ final class SchemaParser {
       );
     }
     // `properties` and a typed `additionalProperties` declared beside the
-    // `allOf` of a component or a parameter are one more object member. It goes
+    // `allOf` are one more object member. It goes
     // first, so that on a name conflict its property is the one kept when the members
     // are merged. A `required`-only sibling adds no fields but still makes
     // inherited ones required. A boolean `additionalProperties` adds nothing
     // by itself. When no member is an object (an alias of an enum, a primitive
     // or an array) the siblings are ignored, so the alias keeps being typed as
-    // the schema it references. An inline wrapper (a property, an array item)
-    // ignores siblings altogether.
+    // the schema it references.
     final siblingProperties = raw['properties'];
     final siblingRequired = raw['required'];
     final addsMembers =
@@ -385,20 +417,19 @@ final class SchemaParser {
         raw.containsKey('additionalProperties') ||
         raw.containsKey('properties') ||
         raw.containsKey('required');
-    // A single-reference inline wrapper keeps its component's public type.
-    // Only a merged parameter owns sibling fields and their inline enums.
+    // A single-reference inline wrapper keeps its component's public type,
+    // unless it is not a parameter and declares properties of its own.
     final wrapsReference =
         allOfList.length == 1 &&
         allOfList.single is Map &&
         (allOfList.single as Map)[r'$ref'] is String;
     final hasSiblings =
-        (name != null || (isParameter && !wrapsReference)) &&
+        (name != null ||
+            !wrapsReference ||
+            (!isParameter &&
+                siblingProperties is Map &&
+                siblingProperties.isNotEmpty)) &&
         (addsMembers || definesObject);
-    // The siblings are parsed before the members: they win a name conflict
-    // when merged, so their inline enums must claim the hoisted names first.
-    // Whether they apply depends on the members, so what they hoisted is taken
-    // back when it turns out they do not.
-    final byKeyBefore = _hoistedByKey.keys.toSet();
     final sibling =
         hasSiblings
             ? _parseObject(
@@ -413,24 +444,15 @@ final class SchemaParser {
               pointer,
               null,
               false,
-              name,
             )
             : null;
-    // Only the enums the siblings declare themselves are theirs to take back:
-    // the ones hoisted while resolving a `$ref` belong to its target, which
-    // stays cached and keeps pointing at them.
-    final siblingByKey = {
-      for (final key in _hoistedByKey.keys)
-        if (!byKeyBefore.contains(key) && key.$1 == name) key,
-    };
     final schemas = <SchemaObject>[];
     for (var i = 0; i < allOfList.length; i++) {
       schemas.add(
-        parseWithName(
+        _parse(
           Map<String, dynamic>.from(allOfList[i] as Map),
           '$pointer/allOf/$i',
           null,
-          owner: name ?? owner,
           inherit: true,
         ),
       );
@@ -449,12 +471,6 @@ final class SchemaParser {
             : !composesObject && untypedMembers.isNotEmpty)) {
       schemas.removeWhere(untypedMembers.contains);
       schemas.insert(0, sibling);
-    } else if (sibling != null) {
-      for (final key in siblingByKey) {
-        final hoisted = _hoistedByKey.remove(key)!;
-        _hoisted.remove(hoisted.name);
-        _takenClassNames.remove(toPascalCase(hoisted.name!));
-      }
     }
     // A component that only wraps an inline enum is that enum: an object class
     // would have no fields to hold the wire value.
@@ -490,24 +506,7 @@ final class SchemaParser {
     );
   }
 
-  SchemaObject _parseOneOf(
-    Map<String, dynamic> raw,
-    String pointer,
-    String? name,
-  ) {
-    final oneOfList = raw['oneOf'] as List?;
-    if (oneOfList == null || oneOfList.isEmpty) {
-      throw OpenApiParseException(
-        '"oneOf" must be a non-empty list of schemas.',
-        jsonPointer: '$pointer/oneOf',
-        sourceSpan: _sourceMap.spanAt('$pointer/oneOf'),
-      );
-    }
-    final variants = _parseBranches(oneOfList, '$pointer/oneOf');
-    return _buildUnion(raw, pointer, name, variants, keyword: 'oneOf');
-  }
-
-  /// Parses an `anyOf` schema.
+  /// Parses a `oneOf` or `anyOf` ([keyword]) schema.
   ///
   /// `anyOf` means "valid against at least one branch". A client decoding a
   /// payload only needs one matching shape, so an `anyOf` is generated
@@ -521,28 +520,29 @@ final class SchemaParser {
   /// nullable. That covers the OpenAPI 3.1 spelling of an optional reference,
   /// `anyOf: [{$ref: Foo}, {type: 'null'}]` (what Pydantic and FastAPI emit
   /// for `Foo | None`), which becomes a nullable `Foo` rather than a union.
-  SchemaObject _parseAnyOf(
+  SchemaObject _parseUnion(
     Map<String, dynamic> raw,
     String pointer,
     String? name,
+    String keyword,
   ) {
-    final anyOfList = raw['anyOf'];
-    if (anyOfList is! List || anyOfList.isEmpty) {
+    final branches = raw[keyword];
+    if (branches is! List || branches.isEmpty) {
       throw OpenApiParseException(
-        '"anyOf" must be a non-empty list of schemas.',
-        jsonPointer: '$pointer/anyOf',
-        sourceSpan: _sourceMap.spanAt('$pointer/anyOf'),
+        '"$keyword" must be a non-empty list of schemas.',
+        jsonPointer: '$pointer/$keyword',
+        sourceSpan: _sourceMap.spanAt('$pointer/$keyword'),
       );
     }
     final type = raw['type'];
     if (type is List) _normalizeTypeArray(type, raw, pointer);
-    final all = _parseBranches(anyOfList, '$pointer/anyOf');
+    final all = _parseBranches(branches, '$pointer/$keyword');
     if (type == 'null' ||
         (type is List && type.isNotEmpty && type.every((t) => t == 'null'))) {
       if (all.any(
         (v) =>
-            v is NullSchema ||
-            v.isNullable ||
+            aliasTarget(v) is NullSchema ||
+            isNullableThroughAliases(v) ||
             isUntypedSchema(v) ||
             unionAdmitsNull(v),
       )) {
@@ -552,7 +552,7 @@ final class SchemaParser {
         );
       }
       throw OpenApiParseException(
-        'The "type" beside "anyOf" only allows null, which every branch excludes: no value is valid.',
+        'The "type" beside "$keyword" only allows null, which every branch excludes: no value is valid.',
         jsonPointer: pointer,
         sourceSpan: _sourceMap.spanAt(pointer),
       );
@@ -560,7 +560,7 @@ final class SchemaParser {
     // Index of each kept branch in the spec, for diagnostics.
     final sourceIndices = [
       for (var i = 0; i < all.length; i++)
-        if (all[i] is! NullSchema) i,
+        if (aliasTarget(all[i]) is! NullSchema) i,
     ];
     final variants = [for (final i in sourceIndices) all[i]];
     final hasNullBranch = variants.length != all.length;
@@ -571,14 +571,14 @@ final class SchemaParser {
     final isNullable =
         raw['nullable'] == true ||
         (_siblingTypeAllowsNull(raw) &&
-            (hasNullBranch || variants.any((v) => v.isNullable)));
+            (hasNullBranch || variants.any(isNullableThroughAliases)));
 
     if (variants.isEmpty) {
-      // anyOf: [{type: null}] — only null is valid, unless a `type` beside the
-      // anyOf rules null out too, and then nothing is.
+      // Only null is valid, unless a `type` beside the
+      // union rules null out too, and then nothing is.
       if (!isNullable) {
         throw OpenApiParseException(
-          '"anyOf" only allows null, which the "type" beside it excludes: no '
+          '"$keyword" only allows null, which the "type" beside it excludes: no '
           'value is valid.',
           jsonPointer: pointer,
           sourceSpan: _sourceMap.spanAt(pointer),
@@ -592,7 +592,7 @@ final class SchemaParser {
       pointer,
       name,
       variants,
-      keyword: 'anyOf',
+      keyword: keyword,
       isNullable: isNullable,
       sourceIndices: sourceIndices,
     );
@@ -612,7 +612,7 @@ final class SchemaParser {
     return [
       for (var i = 0; i < branches.length; i++)
         switch (branches[i]) {
-          final Map<dynamic, dynamic> branch => parseWithName(
+          final Map<dynamic, dynamic> branch => _parse(
             Map<String, dynamic>.from(branch),
             '$pointer/$i',
             null,
@@ -636,8 +636,8 @@ final class SchemaParser {
     String? name,
     List<SchemaObject> variants, {
     required String keyword,
-    bool isNullable = false,
-    List<int>? sourceIndices,
+    required bool isNullable,
+    required List<int> sourceIndices,
   }) {
     // A single-branch union in an inline position (a parameter, a body) is
     // just that branch with extra ceremony: collapse it instead of generating
@@ -660,20 +660,13 @@ final class SchemaParser {
         variants.single,
         raw['description'] as String?,
         isNullable,
-        // An anyOf has already weighed its branch against the `type` beside
-        // it (see [_parseAnyOf]); a oneOf keeps a nullable branch nullable.
-        exact: keyword == 'anyOf',
       );
     }
 
     // `int | float`: a union of `integer` and `number` branches is a `num`,
     // whichever keyword spells it. Dart has the union built in, so it needs no
     // sealed wrapper (see [numericPrimitiveType]).
-    // A `oneOf` keeps its `{type: 'null'}` branches as variants (an anyOf has
-    // already dropped them), so they are set aside here: `int | float | None`
-    // is a `num?` with either keyword.
-    final nonNull = variants.where((v) => v is! NullSchema).toList();
-    if (raw['discriminator'] == null && _isIntegerOrNumber(nonNull)) {
+    if (raw['discriminator'] == null && _isIntegerOrNumber(variants)) {
       final type = raw['type'];
       final integerOnly =
           type == 'integer' ||
@@ -684,14 +677,7 @@ final class SchemaParser {
         name: name,
         description: raw['description'] as String?,
         primitiveType: integerOnly ? 'integer' : numericPrimitiveType,
-        // An anyOf has already weighed its branches against the `type` beside
-        // it (see [_parseAnyOf]).
-        isNullable:
-            keyword == 'anyOf'
-                ? isNullable
-                : isNullable ||
-                    nonNull.length != variants.length ||
-                    nonNull.any((v) => v.isNullable),
+        isNullable: isNullable,
       );
     }
 
@@ -829,16 +815,15 @@ final class SchemaParser {
   /// way as the OpenAPI 3.0 idiom `{allOf: [{$ref}], nullable: true}` (see
   /// [_parseAllOf]), and [description] is dropped in favor of the component's
   /// own. An inline [branch] is rebuilt with the [description] (unless it
-  /// declares one of its own) and nullability: [nullable] when [exact],
-  /// otherwise nullable when either the union or [branch] is.
+  /// declares one of its own) and nullability [nullable], which already weighs
+  /// the one of [branch] (see [_parseUnion]).
   SchemaObject _collapseBranch(
     SchemaObject branch,
     String? description,
-    bool nullable, {
-    bool exact = false,
-  }) {
+    bool nullable,
+  ) {
     if (branch.name != null) {
-      if (exact && !nullable && branch.isNullable) {
+      if (!nullable && branch.isNullable) {
         return _rebuild(
           branch,
           description: branch.description,
@@ -856,7 +841,7 @@ final class SchemaParser {
     return _rebuild(
       branch,
       description: branch.description ?? description,
-      isNullable: exact ? nullable : branch.isNullable || nullable,
+      isNullable: nullable,
     );
   }
 
@@ -937,13 +922,13 @@ final class SchemaParser {
     String discriminatorProperty,
     String pointer,
     String keyword,
-    List<int>? sourceIndices,
+    List<int> sourceIndices,
   ) {
     for (var v = 0; v < variants.length; v++) {
       final variant = variants[v];
-      // The branch's index in the spec: an anyOf has dropped its null
-      // branches from [variants].
-      final i = sourceIndices?[v] ?? v;
+      // The branch's index in the spec: the null branches were
+      // dropped from [variants].
+      final i = sourceIndices[v];
       if (!_hasDiscriminatorProperty(variant, discriminatorProperty)) {
         throw OpenApiParseException(
           '$keyword variant at index $i is missing the discriminator property '
@@ -1072,11 +1057,7 @@ final class SchemaParser {
     }
     final items =
         itemSchema is Map
-            ? parseWithName(
-              Map<String, dynamic>.from(itemSchema),
-              itemPointer,
-              null,
-            )
+            ? _parse(Map<String, dynamic>.from(itemSchema), itemPointer, null)
             : const AnySchema();
     var description = _descriptionOf(raw, name);
     if (tuple != null) {
@@ -1257,12 +1238,14 @@ final class SchemaParser {
     return 'any';
   }
 
+  static String _encode(String segment) =>
+      segment.replaceAll('~', '~0').replaceAll('/', '~1');
+
   ObjectSchema _parseObject(
     Map<String, dynamic> raw,
     String pointer,
     String? name,
     bool isNullable,
-    String? owner,
   ) {
     final rawProperties = raw['properties'] as Map?;
     final requiredList = (raw['required'] as List? ?? []).cast<String>();
@@ -1271,16 +1254,12 @@ final class SchemaParser {
     if (rawProperties != null) {
       rawProperties.forEach((key, value) {
         final propName = key.toString();
-        final propPointer = '$pointer/properties/$propName';
-        var propSchema = parseWithName(
+        final propPointer = '$pointer/properties/${_encode(propName)}';
+        final propSchema = _parse(
           Map<String, dynamic>.from(value as Map),
           propPointer,
           null,
         );
-        final ownerName = name ?? owner;
-        if (ownerName != null) {
-          propSchema = _hoistInlineSchemas(propSchema, ownerName, propName);
-        }
         properties.add(
           SchemaProperty(
             specName: propName,
@@ -1323,7 +1302,7 @@ final class SchemaParser {
     if (rawAdditional is bool) {
       additionalProperties = rawAdditional;
     } else if (rawAdditional is Map) {
-      additionalProperties = parseWithName(
+      additionalProperties = _parse(
         Map<String, dynamic>.from(rawAdditional),
         '$pointer/additionalProperties',
         null,
@@ -1340,49 +1319,268 @@ final class SchemaParser {
     );
   }
 
-  /// Replaces the inline enum or union [schema] of property [propName] of [ownerName]
-  /// with a named one, `<Owner><Property>`, and registers it in [hoistedSchemas].
-  ///
-  /// Looks through arrays (`type: array, items: {enum: [...]}`). Named schemas
-  /// are returned untouched: they are shared component instances, not inline
-  /// declarations.
-  SchemaObject _hoistInlineSchemas(
-    SchemaObject schema,
-    String ownerName,
-    String propName,
-  ) {
-    if (schema.name != null) return schema;
+  /// Names the inline schemas that [schema], generated as the class [owner],
+  /// contains (see [_nameInline]).
+  SchemaObject _nameMembers(SchemaObject schema, String owner) {
     switch (schema) {
-      case EnumSchema() || OneOfSchema():
-        final key = (ownerName, propName);
-        return _hoistedByKey[key] ??= _registerHoisted(
-          schema,
-          '${toPascalCase(ownerName)}${toPascalCase(propName)}',
-        );
-      case ArraySchema(:final items):
-        final hoisted = _hoistInlineSchemas(items, ownerName, propName);
-        if (identical(hoisted, items)) return schema;
-        return ArraySchema(
+      case ObjectSchema(:final additionalProperties):
+        return ObjectSchema(
+          name: schema.name,
           description: schema.description,
           isNullable: schema.isNullable,
-          items: hoisted,
+          required: schema.required,
+          properties: [
+            for (final property in schema.properties)
+              _nameProperty(property, owner),
+          ],
+          additionalProperties:
+              additionalProperties is SchemaObject
+                  ? _nameInline(
+                    additionalProperties,
+                    owner,
+                    position: '/additionalProperties',
+                    suffix: 'Value',
+                  )
+                  : additionalProperties,
+        );
+      case ArraySchema(:final items):
+        return ArraySchema(
+          name: schema.name,
+          description: schema.description,
+          isNullable: schema.isNullable,
+          items: _nameInline(items, owner, position: '/items', suffix: 'Item'),
+        );
+      case AllOfSchema():
+        return AllOfSchema(
+          name: schema.name,
+          isParameterModel: schema.isParameterModel,
+          description: schema.description,
+          isNullable: schema.isNullable,
+          schemas: [
+            for (final member in schema.schemas)
+              // Only objects are merged in the class, along with their fields.
+              member.name == null &&
+                      (member is ObjectSchema || member is AllOfSchema)
+                  ? _nameMembers(member, owner)
+                  : member,
+          ],
+        );
+      case OneOfSchema(:final variants):
+        return OneOfSchema(
+          name: schema.name,
+          description: schema.description,
+          isNullable: schema.isNullable,
+          isAnyOf: schema.isAnyOf,
+          sourceIndices: schema.sourceIndices,
+          variants: [
+            for (final (i, variant) in variants.indexed)
+              _nameVariant(variant, owner, i),
+          ],
+          discriminatorPropertyName: schema.discriminatorPropertyName,
+          discriminatorMapping: schema.discriminatorMapping,
+          discriminatorDefaultMapping: schema.discriminatorDefaultMapping,
         );
       default:
         return schema;
     }
   }
 
+  /// Names the inline schemas of the branch [index] of the union [owner], and
+  /// the branch itself when it is an object with properties, a composition or a
+  /// union: the class of any other one is named by [OneOfPlan].
+  SchemaObject _nameVariant(SchemaObject schema, String owner, int index) {
+    final variant = _unwrapInline(schema, _isContainer);
+    if (variant.name != null) return variant;
+    return switch (variant) {
+      ObjectSchema(properties: []) ||
+      ArraySchema() => _nameMembers(variant, '${owner}Variant$index'),
+      ObjectSchema() || OneOfSchema() => _hoist(
+        variant,
+        owner,
+        'Variant$index',
+        '/variants/$index',
+      ),
+      AllOfSchema() when _hasObjectMember(variant) => _hoist(
+        variant,
+        owner,
+        'Variant$index',
+        '/variants/$index',
+      ),
+      _ => variant,
+    };
+  }
+
+  SchemaProperty _nameProperty(SchemaProperty property, String owner) {
+    return SchemaProperty(
+      specName: property.specName,
+      schema: _nameInline(
+        property.schema,
+        owner,
+        position: '/properties/${_encode(property.specName)}',
+        suffix: toPascalCase(property.specName),
+        enumSuffix: toPascalCase(property.specName),
+      ),
+      isRequired: property.isRequired,
+      constraints: property.constraints,
+      isReadOnly: property.isReadOnly,
+      isWriteOnly: property.isWriteOnly,
+      description: property.description,
+    );
+  }
+
+  /// Gives the inline [schema] found at [position] in [owner] a class, named
+  /// `<Owner><Suffix>`, when it is a union or an object with properties of its
+  /// own, and registers it in [hoistedSchemas].
+  ///
+  /// Looks through arrays, whose items add `Item` to the name, and through
+  /// maps, whose values add `Value`. An enum is named only where a property
+  /// holds it, itself or as an array item: it is `<Owner><[enumSuffix]>`, and
+  /// its wire value elsewhere. Named schemas are returned untouched: they are
+  /// shared component instances, not inline declarations.
+  SchemaObject _nameInline(
+    SchemaObject schema,
+    String owner, {
+    required String position,
+    required String suffix,
+    String? enumSuffix,
+  }) {
+    final inline = _unwrapInline(schema, _isContainer);
+    if (inline.name != null) return inline;
+    switch (inline) {
+      case EnumSchema():
+        return enumSuffix == null
+            ? inline
+            : _hoist(inline, owner, enumSuffix, position);
+      case OneOfSchema():
+      case ObjectSchema(properties: [_, ...]):
+        return _hoist(inline, owner, suffix, position);
+      case AllOfSchema() when _hasObjectMember(inline):
+        return _hoist(inline, owner, suffix, position);
+      case ObjectSchema(additionalProperties: final SchemaObject value):
+        return ObjectSchema(
+          description: inline.description,
+          isNullable: inline.isNullable,
+          properties: const [],
+          required: inline.required,
+          additionalProperties: _nameInline(
+            value,
+            owner,
+            position: '$position/additionalProperties',
+            suffix: '${suffix}Value',
+          ),
+        );
+      case ArraySchema(:final items):
+        return ArraySchema(
+          description: inline.description,
+          isNullable: inline.isNullable,
+          items: _nameInline(
+            items,
+            owner,
+            position: '$position/items',
+            suffix: '${suffix}Item',
+            enumSuffix: enumSuffix,
+          ),
+        );
+      default:
+        return inline;
+    }
+  }
+
+  SchemaObject _hoist(
+    SchemaObject schema,
+    String owner,
+    String suffix,
+    String position,
+  ) {
+    final key = (owner, position);
+    final target = _namingParameter ? null : _declaredAt[schema];
+    final known =
+        _hoistedByKey[key] ??
+        // A `$ref` to this very position has already named it.
+        (target == null ? null : _refResolver.schemaNamedAt(target));
+    if (known != null && !isCyclicRef(known)) {
+      // Members of an `allOf` that declare one property differently: this one
+      // stays inline, and is reported when they are merged.
+      if (known.runtimeType != schema.runtimeType ||
+          declaresMore(schema, than: known)) {
+        return schema;
+      }
+      // Parsed while one of its members was still being resolved: now that
+      // the member is complete, so is the class.
+      if (!_refersBack(known) || _refersBack(schema)) return known;
+    } else if (known != null) {
+      return cyclicRefWithNullability(known, schema.isNullable);
+    }
+    final name = known?.name ?? _claimName('${toPascalCase(owner)}$suffix');
+    final named = _nameMembers(
+      _rebuild(
+        schema,
+        name: name,
+        description: schema.description,
+        isNullable: schema.isNullable,
+      ),
+      name,
+    );
+    if (target != null) _refResolver.nameSchemaAt(target, named);
+    _hoisted[name] = named;
+    return _hoistedByKey[key] = named;
+  }
+
+  /// Whether [schema] holds a back-reference, itself or in the inline schemas
+  /// it contains: a class made of it would miss the members of an `allOf` or
+  /// the variant of a union, and not know what a field refers to.
+  bool _refersBack(SchemaObject schema) {
+    final seen = Set<SchemaObject>.identity();
+    bool visit(SchemaObject part) {
+      if (isCyclicRef(part)) return true;
+      final name = part.name;
+      // Another component is complete on its own. An alias of a
+      // back-reference has the name of its target.
+      if (name != null &&
+          !identical(part, schema) &&
+          !_hoisted.containsKey(name)) {
+        return isCyclicRef(aliasTarget(part));
+      }
+      if (!seen.add(part)) return false;
+      return switch (part) {
+        ObjectSchema(:final properties, :final additionalProperties) =>
+          properties.any((property) => visit(property.schema)) ||
+              (additionalProperties is SchemaObject &&
+                  visit(additionalProperties)),
+        ArraySchema(:final items) => visit(items),
+        AllOfSchema(:final schemas) => schemas.any(visit),
+        OneOfSchema(:final variants) => variants.any(visit),
+        _ => false,
+      };
+    }
+
+    return visit(schema);
+  }
+
+  static bool _isContainer(SchemaObject schema) =>
+      schema is OneOfSchema || schema is ObjectSchema || schema is ArraySchema;
+
   /// The inline union an inline `allOf` only wraps, which has a class where the
   /// `allOf` would have one with no fields; any other [schema] as it is.
-  SchemaObject unwrapInlineUnion(SchemaObject schema) {
+  SchemaObject unwrapInlineUnion(SchemaObject schema) =>
+      _unwrapInline(schema, (target) => target is OneOfSchema);
+
+  /// The inline schema an inline `allOf` only wraps, when it passes [test]; any
+  /// other [schema] as it is.
+  SchemaObject _unwrapInline(
+    SchemaObject schema,
+    bool Function(SchemaObject target) test,
+  ) {
     if (schema is! AllOfSchema || schema.name != null) return schema;
     final target = aliasTarget(schema);
-    if (target is! OneOfSchema || target.name != null) return schema;
-    return _rebuild(
+    if (target.name != null || !test(target)) return schema;
+    final unwrapped = _rebuild(
       target,
       description: schema.description ?? target.description,
       isNullable: isNullableThroughAliases(schema),
     );
+    _declaredAt[unwrapped] = _declaredAt[schema];
+    return unwrapped;
   }
 
   /// Parses the schema of the parameter [name] of [owner], an operation or a
@@ -1397,7 +1595,7 @@ final class SchemaParser {
     String owner,
     String name,
   ) {
-    final schema = parseWithName(raw, pointer, null, isParameter: true);
+    final schema = _parse(raw, pointer, null, isParameter: true);
     if (schema is! AllOfSchema ||
         schema.name != null ||
         schema.schemas.length < 2 ||
@@ -1407,7 +1605,8 @@ final class SchemaParser {
     // Inline fields are hoisted only now: a reference resolved while parsing
     // the members can have taken the preferred name.
     final model = allocateClassName('$owner${toPascalCase(name)}Parameter');
-    return _hoisted[model] = AllOfSchema(
+    _namingParameter = true;
+    final named = AllOfSchema(
       name: model,
       isParameterModel: true,
       description: schema.description,
@@ -1415,7 +1614,7 @@ final class SchemaParser {
       schemas: [
         for (final member in schema.schemas)
           if (member is ObjectSchema && member.name == null)
-            _nameParameterFields(member, model)
+            _nameMembers(member, model)
           else
             member,
         if (_acceptsExtras(raw) && _implicitlyOpen(schema.schemas))
@@ -1426,27 +1625,9 @@ final class SchemaParser {
           ),
       ],
     );
+    _namingParameter = false;
+    return _hoisted[model] = named;
   }
-
-  ObjectSchema _nameParameterFields(ObjectSchema member, String model) =>
-      ObjectSchema(
-        description: member.description,
-        isNullable: member.isNullable,
-        required: member.required,
-        additionalProperties: member.additionalProperties,
-        properties: [
-          for (final field in member.properties)
-            SchemaProperty(
-              specName: field.specName,
-              schema: _hoistInlineSchemas(field.schema, model, field.specName),
-              description: field.description,
-              isRequired: field.isRequired,
-              isReadOnly: field.isReadOnly,
-              isWriteOnly: field.isWriteOnly,
-              constraints: field.constraints,
-            ),
-        ],
-      );
 
   /// Whether the parameter `allOf` [raw] takes undeclared keys: it says so, or
   /// it says nothing and starts with an inline object, which on its own would
@@ -1524,10 +1705,10 @@ final class SchemaParser {
         );
   }
 
-  String _availableName(String base) {
+  String _claimName(String base) {
     var candidate = base;
     var counter = 2;
-    while (_takenClassNames.contains(toPascalCase(candidate))) {
+    while (!_takenClassNames.add(toPascalCase(candidate))) {
       candidate = '$base$counter';
       counter++;
     }
@@ -1537,13 +1718,15 @@ final class SchemaParser {
   /// Names [schema] after [base], suffixed with a counter while the name is
   /// taken, and records it in [_hoisted].
   SchemaObject _registerHoisted(SchemaObject schema, String base) {
-    final candidate = _availableName(base);
-    _takenClassNames.add(toPascalCase(candidate));
-    final named = _rebuild(
-      schema,
-      name: candidate,
-      description: schema.description,
-      isNullable: schema.isNullable,
+    final candidate = _claimName(base);
+    final named = _nameMembers(
+      _rebuild(
+        schema,
+        name: candidate,
+        description: schema.description,
+        isNullable: schema.isNullable,
+      ),
+      candidate,
     );
     _hoisted[candidate] = named;
     return named;

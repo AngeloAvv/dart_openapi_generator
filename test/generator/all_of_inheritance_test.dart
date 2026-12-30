@@ -155,10 +155,12 @@ void main() {
       expect(holder, contains("Pet.fromJson(json['pet']"));
     });
 
-    test('sibling properties keep the referenced type', () {
+    test('sibling properties get a class with those of the reference', () {
       final holder = source('holder');
-      expect(holder, contains('final Pet? extended;'));
-      expect(holder, contains("Pet.fromJson(json['extended']"));
+      expect(holder, contains('final HolderExtended? extended;'));
+      final extended = source('holder_extended');
+      expect(extended, contains('final String? extra;'));
+      expect(extended, contains('final String id;'));
     });
   });
 

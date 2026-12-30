@@ -205,4 +205,13 @@ bool _conflicts(SchemaObject a, SchemaObject b) =>
     a.runtimeType != b.runtimeType ||
     (a is PrimitiveSchema &&
         b is PrimitiveSchema &&
-        a.primitiveType != b.primitiveType);
+        a.primitiveType != b.primitiveType) ||
+    declaresMore(b, than: a);
+
+/// Whether the object [schema] has properties that the object [than] lacks: a
+/// class made of [than] would drop them.
+bool declaresMore(SchemaObject schema, {required SchemaObject than}) {
+  if (schema is! ObjectSchema || than is! ObjectSchema) return false;
+  final names = {for (final p in than.properties) p.specName};
+  return schema.properties.any((p) => !names.contains(p.specName));
+}

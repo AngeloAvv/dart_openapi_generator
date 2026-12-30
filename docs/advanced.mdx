@@ -445,6 +445,7 @@ Every generated multipart method states this in its dartdoc.
 | `requestBody` on GET/HEAD/OPTIONS | Not sent (HTTP semantics); a warning is logged |
 | Inline request body schemas | Supported — named `<OperationId>Request` |
 | Inline response schemas | Supported — named `<OperationId>Response` |
+| Inline objects and unions in properties, items and map values | Supported — named `<Parent><Property>`, `<Parent><Property>Item`, `<Parent><Property>Value` (see [Inline objects and unions](/generated-code#inline-objects-and-unions)) |
 | Primary response selection | `200` → `201` → lowest 2xx code (`2XX` included) → `default` (not on `HEAD`) |
 | Operations with no 2xx or `default` response | Return type is `Future<void>`; a warning is logged |
 | OpenAPI 3.2 `query` and `additionalOperations` | Supported — full methods with parameters, request body and typed response; a mixed-case method is sent in upper case (Dio and `dart:io` upper-case it) |
@@ -500,6 +501,7 @@ name is always kept for (de)serialization.
 - Component schema names → `toPascalCase` + Dart keyword escape
 - Inline request body schemas → `<OperationId>Request` (or `<Method><PathSegments>Request`)
 - Inline response schemas → `<OperationId>Response` (or `<Method><PathSegments>Response`)
+- Inline objects, unions and enums of a schema → `<Parent><Property>`, with `Item` or `Value` for objects and unions in arrays and maps
 
 Any character that cannot be part of a Dart identifier (`.`, `@`, `$`, `/`, `:`, non-ASCII
 characters, ...) separates words: `com.example.Thing` becomes `ComExampleThing`. A name that starts

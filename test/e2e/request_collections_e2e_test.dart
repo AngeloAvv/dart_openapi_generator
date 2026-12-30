@@ -61,8 +61,9 @@ void main() {
     final generated = await generateFixture('request_collections.yaml');
     final ledgers = generated.files['services/ledgers_api.dart']!;
     expect(ledgers, contains('package:decimal/decimal.dart'));
-    expect(ledgers, contains('package:uuid/uuid_value.dart'));
-    // The map body is a model: its service never handles a Decimal itself.
+    // The items with a Uuid are models: their service never handles one itself,
+    // nor does the one of a map body handle a Decimal.
+    expect(ledgers, isNot(contains('package:uuid/uuid_value.dart')));
     final rates = generated.files['services/rates_api.dart']!;
     expect(rates, contains('SetRatesRequest body'));
     expect(rates, isNot(contains('package:decimal/decimal.dart')));

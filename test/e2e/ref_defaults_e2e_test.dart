@@ -20,6 +20,9 @@ void main() {
     'money': '1.5',
     'instant': instant,
     'slot': ['Slot', instant],
+    'rows': [
+      ['RowsItem', instant],
+    ],
     'tagged': ['Tagged', 'k', null],
     'inner': ['InnerWhen', instant],
     // A nested union takes the values the variants of its own do not.
@@ -86,10 +89,6 @@ void main() {
     expect(results, {
       ...applied,
       for (final name in rejected) name: null,
-      // Items that are inline objects stay as received.
-      'rows': [
-        {'at': '2020-01-01T00:00:00Z'},
-      ],
       'countsOrWhens': [
         ['CountOrWhenWhen', instant],
       ],
@@ -107,9 +106,6 @@ void main() {
     expect(results, {
       ...applied,
       for (final name in rejected) name: null,
-      'rows': [
-        {'at': DateTime.utc(2020).millisecondsSinceEpoch},
-      ],
       // The integer variant would take the timestamp.
       'countsOrWhens': null,
     });

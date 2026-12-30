@@ -194,7 +194,7 @@ final class OneOfPlan {
         final specName = claim(
           variant is ObjectSchema
               ? '${wrapper}Variant$i'
-              : '$wrapper${_typeSuffix(variant, i)}',
+              : '$wrapper${_typeSuffix(variant, i, wrapper)}',
         );
         synthesizedSources[specName] =
             '#/components/schemas/$wrapper/${schema.keyword}/$sourceIndex';
@@ -350,11 +350,15 @@ bool _isClassShaped(SchemaObject schema) =>
 
 /// Name fragment appended to the wrapper name for a value-held branch:
 /// `String`, `Int`, `Double`, `Bool`, `DateTime`, `Date`, `Uri`, `<Item>List`, or the
-/// component's own name when the branch is a named `$ref`.
-String _typeSuffix(SchemaObject schema, int index) {
-  if (schema.name != null) return schema.name!;
+/// component's own name when the branch is a named `$ref`. A class named after
+/// this branch of [wrapper] does not repeat the name of the wrapper.
+String _typeSuffix(SchemaObject schema, int index, String wrapper) {
+  if (schema.name case final name?) {
+    final own = '${toPascalCase(wrapper)}Variant$index';
+    return toPascalCase(name).startsWith(own) ? 'Variant$index' : name;
+  }
   return switch (schema) {
-    ArraySchema() => '${_typeSuffix(schema.items, index)}List',
+    ArraySchema() => '${_typeSuffix(schema.items, index, wrapper)}List',
     PrimitiveSchema() => switch (schema.primitiveType) {
       'string' => switch (schema.format) {
         'date-time' => 'DateTime',

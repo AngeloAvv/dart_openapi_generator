@@ -1986,7 +1986,7 @@ final class ModelGenerator {
     required bool nullable,
   }) {
     if (p.isCyclic) {
-      return '${p.dartType}.fromJson($jsonAccess as Map<String, dynamic>)';
+      return _cyclicFromJson(p.schema!, jsonAccess);
     }
     if (p.isFile) {
       return p.isListType
@@ -2130,10 +2130,7 @@ final class ModelGenerator {
           : '${_registry.dartClassName(name)}.fromJson($decode)';
     }
     if (_isCyclicArrayRef(schema)) return '$varName as List<dynamic>';
-    if (isCyclicRef(schema)) {
-      final targetClass = _registry.dartClassName(cyclicRefTargetName(schema));
-      return '$targetClass.fromJson($varName as Map<String, dynamic>)';
-    }
+    if (isCyclicRef(schema)) return _cyclicFromJson(schema, varName);
     return switch (schema) {
       PrimitiveSchema() => _primitiveFromJsonVar(schema, varName),
       ObjectSchema() when schema.name != null =>
@@ -2237,11 +2234,17 @@ final class ModelGenerator {
     return '$cls.fromJson($varName as Map<String, dynamic>)';
   }
 
-  String _oneOfFromJsonVar(OneOfSchema schema, String varName) {
-    final cls = _registry.dartClassName(schema.name!);
+  String _cyclicFromJson(SchemaObject schema, String varName) =>
+      _unionFromJson(cyclicRefTargetName(schema), varName);
+
+  String _oneOfFromJsonVar(OneOfSchema schema, String varName) =>
+      _unionFromJson(schema.name!, varName);
+
+  String _unionFromJson(String specName, String varName) {
+    final cls = _registry.dartClassName(specName);
     // A union with a non-object branch takes Object?: the item may be a list
     // or a primitive, so it must not be cast to a Map.
-    if (_layout.oneOfPlan.isPolymorphic(schema.name!)) {
+    if (_layout.oneOfPlan.isPolymorphic(specName)) {
       return '$cls.fromJson($varName)';
     }
     return '$cls.fromJson($varName as Map<String, dynamic>)';

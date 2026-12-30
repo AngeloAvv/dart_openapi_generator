@@ -73,7 +73,9 @@ void main() {
       _Case(
         'stamps',
         body: ('application/json', items),
-        value: '[$_at, {"a": $_at}]',
+        value:
+            '[StampsRequestItemDateTime($_at), '
+            "StampsRequestItemVariant2(additionalProperties: {'a': $_at})]",
       ),
     ], dateTimeConverter: DateTimeConverter.timestamp);
     expect(
@@ -381,6 +383,10 @@ List<_Case> _matrix() {
               "${_class(id)}Request.fromJson({'f': $encoded})",
             _ when _componentShapes.contains(shape) =>
               'Union$name.fromJson($encoded)',
+            // So is the class of an inline union in an array body.
+            'items' when isJson =>
+              '$encoded.map(${_class(id)}RequestItem.fromJson)'
+                  '.toList().cast<${_class(id)}RequestItem>()',
             _ when hasClass => '${_class(id)}Request.fromJson($encoded)',
             _ => isList ? '[$dart]' : dart,
           }, wire),

@@ -53,15 +53,21 @@ Future<Object?> runDriver(String driver, List<DriverFixture> fixtures) async {
 /// runs it in its own isolate and returns what it sent back.
 ///
 /// The driver imports `generated/generated.dart`: if the generated code does
-/// not compile, the isolate does not start and this throws.
+/// not compile, the isolate does not start and this throws. [args] are those of
+/// its `main`.
 Future<Object?> runGeneratedDriver(
   Map<String, String> files,
   String driver, {
   String folder = 'generated',
-}) => _runInIsolate({
-  for (final MapEntry(:key, :value) in files.entries)
-    p.join(folder, key): value,
-}, driver);
+  List<String> args = const [],
+}) => _runInIsolate(
+  {
+    for (final MapEntry(:key, :value) in files.entries)
+      p.join(folder, key): value,
+  },
+  driver,
+  args,
+);
 
 /// [runGeneratedDriver] for a driver given as its [source], such as one whose
 /// calls are generated along with the specification.
@@ -79,6 +85,7 @@ Future<Object?> runGeneratedSource(Map<String, String> files, String source) =>
 Future<Object?> _runInIsolate(
   Map<String, String> files, [
   String? driver,
+  List<String> args = const [],
 ]) async {
   final dir = await Directory.systemTemp.createTemp(
     driver == null ? 'driver' : p.basenameWithoutExtension(driver),
@@ -100,7 +107,7 @@ Future<Object?> _runInIsolate(
     try {
       await Isolate.spawnUri(
         main.uri,
-        const [],
+        args,
         port.sendPort,
         // Resolves `package:dio` with this package's configuration.
         packageConfig: await Isolate.packageConfig,
