@@ -70,15 +70,21 @@ Future<void> main(List<String> args, SendPort port) async {
   };
   final owner = UuidValue.fromString('6ba7b810-9dad-11d1-80b4-00c04fd430c8');
   final fee = Decimal.parse('0.25');
-  // The same composition: a model as a parameter, a map as a list item.
+  // The same composition, as a parameter and as a list item.
   final merged = ListLedgersMergedParameter(
     owner: owner,
     additionalProperties: {'fee': fee},
   );
   await client.ledgers.listLedgers(totals: totals, merged: merged);
-  await client.ledgers.addLedgers([totals]);
+  await client.ledgers.addLedgers([
+    AddLedgersRequestItem(
+      amount: Decimal.parse('1.25'),
+      day: dates['from'],
+      additionalProperties: {'other': Decimal.parse('2.5')},
+    ),
+  ]);
   await client.ledgers.mergeLedgers([
-    {'owner': owner, 'fee': fee},
+    MergeLedgersRequestItem(owner: owner, additionalProperties: {'fee': fee}),
   ]);
   await client.days.addDays([dates]);
   port.send(recorder.requests);

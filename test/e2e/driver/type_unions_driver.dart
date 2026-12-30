@@ -41,7 +41,10 @@ Future<void> main(List<String> args, SendPort port) async {
   await api.getFile('a/b', wrapped: 3);
   await api.getTag({'a': 'x', 'b': 2});
   await api.getTag('x');
-  await api.postBatch(['a', 1]);
+  await api.postBatch([
+    const PostBatchRequestItemString('a'),
+    const PostBatchRequestItemInt(1),
+  ]);
   final day = DateTime.utc(2026, 1, 2);
   await api.getSince([day], ids: ['a', 'b'], raw: ['c', 'd'], days: [day]);
   await api.getSince('x', ids: 'a', raw: 'c');
@@ -74,7 +77,10 @@ Future<void> main(List<String> args, SendPort port) async {
 
   await api.getItems([day, 1], ids: [day, 1], raw: [day], json: [day, 1]);
 
-  await api.postDates([day, 1]);
+  await api.postDates([
+    PostDatesRequestItemDateTime(day),
+    const PostDatesRequestItemInt(1),
+  ]);
 
   bool rejects(Map<String, dynamic> json) {
     try {

@@ -297,6 +297,41 @@ the later value in spec order gets a numeric suffix (`inProgress2`); each keeps 
 value. A value named like a member every enum has (`values`, `index`, `toJson`, `fromJson`) gets
 a trailing underscore.
 
+### Inline objects and unions
+
+An object with `properties`, a `oneOf`/`anyOf` or an `allOf` of objects declared inline gets a class
+of its own, as if it were a component referenced with `$ref`: `fromJson`, `toJson`, `copyWith` and
+equality included. It is named after its position:
+
+| Position | Name |
+|----------|------|
+| A property | `<Parent><Property>` |
+| The items of an array property | `<Parent><Property>Item` |
+| The values of a map property | `<Parent><Property>Value` |
+| The items or the values of a component or body | `<Parent>Item`, `<Parent>Value` |
+
+```yaml
+Order:
+  type: object
+  properties:
+    nested: {type: object, properties: {a: {type: string}}}
+    lines: {type: array, items: {type: object, properties: {sku: {type: string}}}}
+    base: {oneOf: [{$ref: '#/components/schemas/Base'}, {type: 'null'}]}
+```
+
+```dart
+final OrderNested? nested;
+final List<OrderLinesItem>? lines;
+final Base? base;
+```
+
+The parent of a body is its model (`<Operation>Request`, `<Operation>Response`), and the one of a
+branch of a union is its variant (`PaymentVariant0`). Nested arrays and maps repeat the suffix
+(`OrderGridItemItem`). A name that a component, or an earlier inline schema, already has gets a
+counter (`OrderNested2`), and a `$ref` to the inline schema itself uses the same class. An object
+with no `properties` stays a map. A parameter has no class for an inline object, which is a
+`Map<String, dynamic>`, nor for a union (see below).
+
 ### Inline enums
 
 An `enum` declared inline on a property gets its own enum class, named after the owner and
@@ -307,11 +342,10 @@ items of an array (`List<TicketLabels>`). If a component already has that name, 
 appended (`TicketKind2`). An inline enum that no property can name (a parameter, an
 `additionalProperties` value) is typed with its wire type: `String`, `int` or `double`
 (`num` in an [inline map](#inline-maps)).
-The same positions have no class for an inline union: unless every branch is an object, the
-value is typed `Object?` and passed through unchanged. A non-null parameter value, parameter
-list item or body list item is an `Object`: give it a value of the Dart type of any branch
-(`DateTime`, an enum, a model, a list or a map of them), and it is sent as a parameter of that
-type would be. In a model such a list item or map value stays raw JSON, both ways.
+A parameter has no class for an inline union either: unless every branch is an object, the value,
+or list item, is an `Object` (`Object?` when nullable). Give it a value of the Dart type of any
+branch (`DateTime`, an enum, a model, a list or a map of them), and it is sent as a parameter of
+that type would be.
 
 ### Inline maps
 
@@ -625,8 +659,9 @@ final class GetPointsResponsePointList extends GetPointsResponse {
 
 ### Single-branch oneOf
 
-A `oneOf` with one branch, written inline (on a parameter or a body), is collapsed
-to that branch — no wrapper is generated.
+A `oneOf` with one branch, written inline, is collapsed to that branch — no wrapper is
+generated. A `{type: 'null'}` branch does not count: it makes the result nullable (see
+[anyOf](#anyof)).
 
 ### anyOf
 
@@ -637,7 +672,7 @@ breaks ties. The first successful decode wins, so an earlier untyped branch can 
 an object with no required or declared properties. Overlapping scalar branches, such as a
 plain `string` and a `date-time` string, also follow spec order.
 
-`{type: 'null'}` branches are not variants: they make the result nullable. The
+`{type: 'null'}` branches are not variants, in a `oneOf` too: they make the result nullable. The
 OpenAPI 3.1 spelling of an optional value, which Pydantic and FastAPI emit for
 `Foo | None`, therefore needs no wrapper:
 
@@ -685,9 +720,8 @@ reference to `Foo` is a `Bar?`.
 ### Type arrays and `const`
 
 A `type` array with several non-null types (`type: [string, integer]`) is an `anyOf` of the
-schema once per type, so a named schema, a model property or a JSON body gets a sealed class
-with one variant per type (`[integer, number]` is `num` instead, and the positions with no
-class for an inline union are described above). `'null'` in the array makes it nullable. With an `enum` it stays an enum, typed by its values.
+schema once per type, so it gets a sealed class with one variant per type, except on a parameter
+(`[integer, number]` is `num` instead). `'null'` in the array makes it nullable. With an `enum` it stays an enum, typed by its values.
 
 A `const` without `type` is typed after its value (`const: thing` is a `String`), and the
 value is documented on the field: `/// Constraints: const `thing`.`. It is not enforced.

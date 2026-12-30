@@ -62,10 +62,16 @@ Future<void> main(List<String> args, SendPort port) async {
   await call('nestedEnums', '[{"k":["a"]}]', api.nestedEnums);
   await call('colorMap', '{"k":"red"}', api.colorMap);
   await call('componentColors', '["green"]', api.componentColors);
-  await call('componentRows', '[{"n":"x"}]', api.componentRows);
-  await call('moreRows', '[{"n":"y"}]', api.moreRows);
+  await call('componentRows', '[{"n":"x"}]', () async {
+    return (await api.componentRows()).map((row) => row.n).toList();
+  });
+  await call('moreRows', '[{"n":"y"}]', () async {
+    return (await api.moreRows()).map((row) => row.n).toList();
+  });
   await call('readBlobs', '{"k":"xx"}', api.readBlobs);
-  await call('readLoose', '{"a":1,"b":"c"}', api.readLoose);
+  await call('readLoose', '{"a":1,"b":"c"}', () async {
+    return (await api.readLoose()).map((k, v) => MapEntry(k, v.toJson()));
+  });
   await call('listNames', '["n"]', api.listNames);
 
   await call('readWrapped', '"a"', api.readWrapped);

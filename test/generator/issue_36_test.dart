@@ -18,11 +18,8 @@ void main() {
 
   test('a component array gives every operation the same type', () {
     expect(service, contains('Future<List<String>> componentColors('));
-    expect(
-      service,
-      contains('Future<List<Map<String, dynamic>>> componentRows('),
-    );
-    expect(service, contains('Future<List<Map<String, dynamic>>> moreRows('));
+    expect(service, contains('Future<List<RowsItem>> componentRows('));
+    expect(service, contains('Future<List<RowsItem>> moreRows('));
   });
 
   test('does not import the model of a map response it does not use', () {

@@ -152,6 +152,22 @@ final class RefResolver {
     }
   }
 
+  /// The schema a `$ref` to [pointer], which is not a component schema, gave a
+  /// name to; a back-reference while it is being resolved, null when there is
+  /// none.
+  SchemaObject? schemaNamedAt(String pointer) =>
+      _resolved[pointer] ??
+      (_inProgress.contains(pointer)
+          ? createCyclicRef(pointer, targetName: _pointerNames[pointer])
+          : null);
+
+  /// Makes a `$ref` to [pointer] return [schema], the inline schema declared
+  /// there, now that it has a name.
+  void nameSchemaAt(String pointer, SchemaObject schema) {
+    _pointerNames[pointer] = schema.name!;
+    _resolved[pointer] = schema;
+  }
+
   static String _encode(String segment) =>
       segment.replaceAll('~', '~0').replaceAll('/', '~1');
 

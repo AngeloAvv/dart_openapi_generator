@@ -12,6 +12,7 @@ Object? describe(Object? value) => switch (value) {
   List() => value.map(describe).toList(),
   Map() => value.map((k, v) => MapEntry(k, describe(v))),
   Slot() => ['Slot', describe(value.at)],
+  RowsItem() => ['RowsItem', describe(value.at)],
   Tagged() => ['Tagged', value.kind, describe(value.at)],
   InnerWhen() => ['InnerWhen', describe(value.value)],
   CountOrWhenWhen() => ['CountOrWhenWhen', describe(value.value)],

@@ -1,0 +1,129 @@
+openapi: 3.1.0
+info: {title: Inline schemas, version: '1'}
+paths:
+  /orders:
+    post:
+      operationId: createOrders
+      tags: [orders]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items: {type: object, required: [sku], properties: {sku: {type: string}}}
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  summary: {type: object, properties: {total: {type: integer}}}
+                  failures:
+                    type: array
+                    items: {type: object, properties: {reason: {type: string}}}
+  /stock:
+    get:
+      operationId: getStock
+      tags: [orders]
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties:
+                  type: object
+                  properties:
+                    place: {type: object, properties: {shelf: {type: integer}}}
+components:
+  schemas:
+    Base:
+      type: object
+      required: [id]
+      properties: {id: {type: string}}
+    Order:
+      type: object
+      required: [nested]
+      properties:
+        nested:
+          description: What the order nests.
+          type: object
+          properties:
+            a: {type: string}
+            deeper: {type: object, properties: {b: {type: integer}}}
+            state: {type: string, enum: [open, closed]}
+        maybe: {type: [object, 'null'], properties: {a: {type: string}}}
+        lines:
+          type: array
+          items: {type: object, properties: {sku: {type: string}}}
+        grid:
+          type: array
+          items:
+            type: array
+            items: {type: object, properties: {x: {type: integer}}}
+        stock:
+          type: object
+          additionalProperties: {type: object, properties: {count: {type: integer}}}
+        payment:
+          oneOf:
+            - {type: object, required: [iban], properties: {iban: {type: string}, bank: {type: object, properties: {name: {type: string}}}}}
+            - {type: object, required: [card], properties: {card: {type: string}}}
+        tags:
+          type: array
+          items: {anyOf: [{type: string}, {$ref: '#/components/schemas/Base'}]}
+        limits:
+          type: object
+          additionalProperties: {oneOf: [{type: integer}, {type: string}]}
+        nullBase: {oneOf: [{$ref: '#/components/schemas/Base'}, {type: 'null'}]}
+        nullInline: {oneOf: [{type: 'null'}, {type: object, properties: {c: {type: string}}}]}
+        nullPayment: {oneOf: [{type: string}, {$ref: '#/components/schemas/Base'}, {type: 'null'}]}
+        nullBases:
+          type: array
+          items: {oneOf: [{$ref: '#/components/schemas/Base'}, {type: 'null'}]}
+        composed:
+          allOf:
+            - {$ref: '#/components/schemas/Base'}
+            - {type: object, properties: {extra: {type: string}}}
+        free: {type: object}
+        plainMap: {type: object, additionalProperties: {type: string}}
+        clash: {type: object, properties: {own: {type: string}}}
+    # The name the clash property would take, and one it would then fall on.
+    OrderClash: {type: object, properties: {component: {type: string}}}
+    order_clash2: {type: object, properties: {component: {type: string}}}
+    Rows:
+      type: array
+      items: {type: object, properties: {n: {type: string}}}
+    Prices:
+      type: object
+      additionalProperties: {type: object, properties: {amount: {type: integer}}}
+    Shape:
+      oneOf:
+        - {type: object, required: [center], properties: {center: {type: object, properties: {x: {type: integer}}}}}
+        - {type: array, items: {type: object, properties: {y: {type: integer}}}}
+    # Each inline schema refers back to the component that declares it.
+    Node:
+      type: object
+      required: [name]
+      properties:
+        name: {type: string}
+        link: {type: object, properties: {to: {$ref: '#/components/schemas/Node'}}}
+        either: {oneOf: [{$ref: '#/components/schemas/Node'}, {type: string}]}
+        extended:
+          allOf:
+            - {$ref: '#/components/schemas/Node'}
+            - {type: object, properties: {extra: {type: string}}}
+        parent: {oneOf: [{$ref: '#/components/schemas/Node'}, {type: 'null'}]}
+    # References to an inline schema, before and after its component.
+    Aside: {type: object, properties: {deeper: {$ref: '#/components/schemas/Target/properties/spot'}}}
+    Target:
+      type: object
+      properties:
+        spot: {type: object, properties: {x: {type: integer}}}
+        items:
+          type: array
+          items: {type: object, properties: {back: {$ref: '#/components/schemas/Target'}}}
+    Zed: {type: object, properties: {item: {$ref: '#/components/schemas/Target/properties/items/items'}}}
