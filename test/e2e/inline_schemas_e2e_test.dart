@@ -52,6 +52,22 @@ void main() {
     'name': 'a',
   };
 
+  const mixed = {
+    'nested': {
+      'extra': 'e',
+      'values': ['v'],
+    },
+    'values': [
+      {
+        'a': 'x',
+        'b': {'c': 1},
+      },
+      {'d': 'y'},
+      2,
+      's',
+    ],
+  };
+
   late Map<Object?, Object?> results;
 
   setUpAll(() async {
@@ -61,7 +77,7 @@ void main() {
               generated.files,
               'inline_schemas_driver.dart',
               args: [
-                jsonEncode([order, node]),
+                jsonEncode([order, node, mixed]),
               ],
             )
             as Map;
@@ -85,6 +101,17 @@ void main() {
     expect(results['stock'], 4);
     expect(results['payment'], isTrue);
     expect(results['tags'], ['blue', 'base t']);
+  });
+
+  test('branches that are compositions or unions are typed', () {
+    expect(jsonDecode(results['mixed'] as String), mixed);
+    expect(results['branches'], [
+      ['x', 1],
+      'y',
+      2,
+      's',
+    ]);
+    expect(results['nested'], ['e', 1]);
   });
 
   test('a oneOf of a reference and null is a nullable reference', () {

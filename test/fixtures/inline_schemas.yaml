@@ -104,6 +104,27 @@ components:
       oneOf:
         - {type: object, required: [center], properties: {center: {type: object, properties: {x: {type: integer}}}}}
         - {type: array, items: {type: object, properties: {y: {type: integer}}}}
+    # Branches that are compositions or unions themselves.
+    Mixed:
+      type: object
+      properties:
+        values:
+          type: array
+          items:
+            oneOf:
+              - allOf:
+                  - {type: object, required: [a], properties: {a: {type: string}}}
+                  - {type: object, properties: {b: {type: object, properties: {c: {type: integer}}}}}
+              - oneOf:
+                  - {type: object, required: [d], properties: {d: {type: string}}}
+                  - {type: integer}
+              - {type: string}
+        nested:
+          oneOf:
+            - allOf:
+                - {$ref: '#/components/schemas/Mixed'}
+                - {type: object, required: [extra], properties: {extra: {type: string}}}
+            - {type: string}
     # Each inline schema refers back to the component that declares it.
     Node:
       type: object

@@ -28,7 +28,8 @@ final class _Adapter implements HttpClientAdapter {
 }
 
 Future<void> main(List<String> args, SendPort port) async {
-  final [order as Map, node as Map] = jsonDecode(args.single) as List;
+  final [order as Map, node as Map, mixed as Map] =
+      jsonDecode(args.single) as List;
   Order decode() => Order.fromJson(Map<String, dynamic>.from(order));
   final decoded = decode();
   final OrderNested nested = decoded.nested;
@@ -39,6 +40,7 @@ Future<void> main(List<String> args, SendPort port) async {
   final List<Base?>? nullBases = decoded.nullBases;
 
   final tree = Node.fromJson(Map<String, dynamic>.from(node));
+  final branches = Mixed.fromJson(Map<String, dynamic>.from(mixed));
   final adapter = _Adapter();
   final api =
       ApiClient(
@@ -56,6 +58,23 @@ Future<void> main(List<String> args, SendPort port) async {
   port.send({
     'order': jsonEncode(decoded.toJson()),
     'node': jsonEncode(tree.toJson()),
+    'mixed': jsonEncode(branches.toJson()),
+    'branches': [
+      for (final value in branches.values!)
+        switch (value) {
+          MixedValuesItemVariant0(:final a, :final b) => [a, b?.c],
+          MixedValuesItemVariant1variant0(:final d) => d,
+          MixedValuesItemVariant1int(:final value) => value,
+          MixedValuesItemString(:final value) => value,
+        },
+    ],
+    'nested': switch (branches.nested) {
+      MixedNestedVariant0(:final extra, :final values) => [
+        extra,
+        values?.length,
+      ],
+      _ => null,
+    },
     'equal': decoded == decode() && decoded.hashCode == decode().hashCode,
     'copy': nested.copyWith(a: 'z').a,
     'deeper': deeper?.b,

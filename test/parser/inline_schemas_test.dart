@@ -105,6 +105,116 @@ void main() {
     }
   });
 
+  test('a reference shares the class of a composed or collapsed schema', () {
+    final item = _object({
+      'a/b': _object({'c': _text}),
+    });
+    final holders = <String, Json>{
+      'properties/a~1b': {
+        ...item,
+        'allOf': [
+          {'type': 'object'},
+        ],
+      },
+      'allOf/1/properties/a~1b': {
+        'allOf': [
+          _object({'z': _text}),
+          item,
+        ],
+      },
+      'oneOf/1/properties/a~1b': {
+        'oneOf': [
+          {'type': 'null'},
+          item,
+          _text,
+        ],
+      },
+      'properties/n/oneOf/1/properties/a~1b': _object({
+        'n': {
+          'oneOf': [
+            {'type': 'null'},
+            item,
+          ],
+        },
+      }),
+      'oneOf/0': {
+        'oneOf': [
+          {
+            'allOf': [
+              _object({'z': _text}),
+              _object({'y': _text}),
+            ],
+          },
+          _text,
+        ],
+      },
+    };
+    for (final MapEntry(key: position, value: holder) in holders.entries) {
+      final other = _object({
+        'same': {r'$ref': '#/components/schemas/Holder/$position'},
+      });
+      for (final schemas in [
+        _parse({'Holder': holder, 'Other': other}),
+        _parse({'Other': other, 'Holder': holder}),
+      ]) {
+        final classes = {
+          for (final schema in schemas.values)
+            if (schema case ObjectSchema(properties: [final property]))
+              if (property.specName == 'c') schema.name,
+        };
+        final expected =
+            position == 'oneOf/0'
+                ? (schemas['Holder']! as OneOfSchema).variants.first.name
+                : classes.single;
+        expect(
+          _property(schemas['Other']!, 'same').name,
+          expected,
+          reason: position,
+        );
+      }
+    }
+  });
+
+  test('a parameter two operations share has a model for each', () {
+    Json operation(String id) => {
+      'get': {
+        'operationId': id,
+        'parameters': [
+          {r'$ref': '#/components/parameters/Filter'},
+        ],
+        'responses': {
+          '204': {'description': 'ok'},
+        },
+      },
+    };
+    final schemas =
+        const OpenApiParser().parse({
+          'openapi': '3.1.0',
+          'info': {'title': 't', 'version': '1'},
+          'paths': {'/a': operation('getA'), '/b': operation('getB')},
+          'components': {
+            'parameters': {
+              'Filter': {
+                'name': 'filter',
+                'in': 'query',
+                'schema': {
+                  'allOf': [
+                    _object({
+                      'state': {
+                        'type': 'string',
+                        'enum': ['a', 'b'],
+                      },
+                    }),
+                    _object({'k': _text}),
+                  ],
+                },
+              },
+            },
+          },
+        }, const SourceMap.empty()).schemas;
+    expect(schemas.values.whereType<EnumSchema>(), hasLength(2));
+  });
+
   test(
     'allOf members that redeclare an object with more are reported',
     () async {
