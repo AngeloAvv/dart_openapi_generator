@@ -28,6 +28,58 @@ shared:
           propertyName: kind
           mapping: {pet: ../pets.yaml#/Cat}
           defaultMapping: ../pets.yaml#/Dog
+tuple:
+  description: ok
+  content:
+    application/json:
+      schema:
+        type: object
+        properties:
+          pets:
+            type: array
+            items: false
+            prefixItems:
+              - &tuplePet
+                oneOf: *pets
+                discriminator:
+                  propertyName: kind
+                  mapping: {pet: ../pets.yaml#/Cat}
+                  defaultMapping: ../pets.yaml#/Dog
+              - oneOf:
+                  - $ref: ./../pets.yaml#/Cat
+                  - $ref: ./../pets.yaml#/Dog
+                discriminator:
+                  propertyName: kind
+                  mapping: {pet: ./../pets.yaml#/Cat}
+                  defaultMapping: ./../pets.yaml#/Dog
+sharedTuple:
+  description: ok
+  content:
+    application/json:
+      schema:
+        type: object
+        properties:
+          pets:
+            type: array
+            items: false
+            prefixItems: [*tuplePet, *tuplePet]
+mixedTuple:
+  description: ok
+  content:
+    application/json:
+      schema:
+        type: object
+        properties:
+          pets:
+            type: array
+            items: false
+            prefixItems:
+              - *tuplePet
+              - oneOf: *pets
+                discriminator:
+                  propertyName: kind
+                  mapping: {pet: ../pets.yaml#/Dog}
+                  defaultMapping: ../pets.yaml#/Dog
 components:
   schemas:
     LocalPet: {$ref: ../pets.yaml#/Cat}

@@ -824,10 +824,13 @@ final class OperationParser {
     return {
       for (final MapEntry(:key, :value) in schema.entries)
         key: switch ((key, value)) {
-          (r'$ref', final String ref) => _schemaReference(ref, pointer),
+          (r'$ref', final String ref) => _refResolver.referenceForComparison(
+            ref,
+            pointer,
+          ),
           ('discriminator', final Map discriminator)
               when schema['oneOf'] is List || schema['anyOf'] is List =>
-            _discriminatorWithCanonicalRefs(
+            _refResolver.discriminatorForComparison(
               discriminator,
               '$pointer/discriminator',
             ),
@@ -854,49 +857,6 @@ final class OperationParser {
           _ => value,
         },
     };
-  }
-
-  Map<Object?, Object?> _discriminatorWithCanonicalRefs(
-    Map<Object?, Object?> discriminator,
-    String pointer,
-  ) => {
-    ...discriminator,
-    if (discriminator['mapping'] case final Map mapping)
-      'mapping': {
-        for (final MapEntry(:key, :value) in mapping.entries)
-          key: _mappingTarget(
-            value,
-            '$pointer/mapping/${_encodePointerSegment('$key')}',
-          ),
-      },
-    if (discriminator['defaultMapping'] case final String target)
-      // A fragment-only default always resolves, including entry components.
-      'defaultMapping':
-          target.startsWith('#')
-              ? _schemaReference(target, '$pointer/defaultMapping')
-              : _mappingTarget(target, '$pointer/defaultMapping'),
-  };
-
-  /// Keeps names and malformed values as written until schema parsing.
-  Object? _mappingTarget(Object? value, String pointer) {
-    try {
-      final location = _refResolver.pointerTargetLocation(
-        value.toString(),
-        pointer,
-      );
-      return location == null ? value : (location, null);
-    } on OpenApiParseException {
-      return value;
-    }
-  }
-
-  /// Keeps malformed references comparable before schema parsing reports them.
-  (String?, String?) _schemaReference(String ref, String pointer) {
-    try {
-      return (_refResolver.location(ref, pointer), null);
-    } on OpenApiParseException {
-      return (null, ref);
-    }
   }
 
   /// Whether two schema values agree, with map keys in any order and list

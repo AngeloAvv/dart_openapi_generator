@@ -31,6 +31,13 @@ paths:
       responses:
         '200': {$ref: a/pets-response.yaml#/shared}
         '201': {$ref: b/pets-response.yaml#/shared}
+  /tuple:
+    get:
+      operationId: getTuple
+      responses:
+        '200': {$ref: a/pets-response.yaml#/tuple}
+        '201': {$ref: a/pets-response.yaml#/sharedTuple}
+        '202': {$ref: a/pets-response.yaml#/mixedTuple}
 components:
   schemas:
     GetSeparate:

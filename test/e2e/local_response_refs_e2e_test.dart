@@ -12,6 +12,7 @@ void main() {
     files = (await generateFixture(fixture)).files;
     result =
         (await runGeneratedSource(files, r"""
+import 'dart:convert';
 import 'dart:isolate';
 import 'dart:typed_data';
 
@@ -50,13 +51,24 @@ Future<void> main(List<String> args, SendPort port) async {
   Future<void> decode(
     int status,
     String body,
-    Future<ApiResponse<Object?>> Function() request,
-  ) async {
+    Future<ApiResponse<Object?>> Function() request, {
+    bool tuple = false,
+  }) async {
     adapter.status = status;
     adapter.body = body;
     final response = await request();
     final dynamic data = response.data;
-    outcomes.add([response.statusCode, data.runtimeType.toString(), data.toJson()]);
+    final json = data.toJson();
+    outcomes.add([
+      response.statusCode,
+      data.runtimeType.toString(),
+      // The tuple JSON may contain list views that cannot cross isolates.
+      tuple ? jsonDecode(jsonEncode(json)) : json,
+      if (tuple)
+        (data.pets as List)
+            .map((pet) => pet is Map ? 'Map' : pet.runtimeType.toString())
+            .toList(),
+    ]);
   }
 
   await decode(200, '{"item":{"url":"one"}}', api.getSeparateWithResponse);
@@ -70,6 +82,10 @@ Future<void> main(List<String> args, SendPort port) async {
   await decode(201, '{"kind":"other","barks":true}', api.getDefaultedWithResponse);
   await decode(200, '{"kind":"pet","meows":true}', api.getSharedDiscriminatorWithResponse);
   await decode(201, '{"barks":true}', api.getSharedDiscriminatorWithResponse);
+  const tupleBody = '{"pets":[{"kind":"pet","meows":true},{"barks":true}]}';
+  await decode(200, tupleBody, api.getTupleWithResponse, tuple: true);
+  await decode(201, tupleBody, api.getTupleWithResponse, tuple: true);
+  await decode(202, tupleBody, api.getTupleWithResponse, tuple: true);
   port.send(outcomes);
 }
 """))
@@ -161,6 +177,33 @@ Future<void> main(List<String> args, SendPort port) async {
       ),
       isFalse,
     );
+  });
+
+  test('equivalent tuple references decode typed pets in both responses', () {
+    const json = {
+      'pets': [
+        {'kind': 'pet', 'meows': true},
+        {'barks': true},
+      ],
+    };
+    expect(result.sublist(11, 13), [
+      [
+        200,
+        'GetTupleResponse',
+        json,
+        ['Cat', 'Dog'],
+      ],
+      [
+        201,
+        'GetTupleResponse',
+        json,
+        ['Cat', 'Dog'],
+      ],
+    ]);
+  });
+
+  test('different tuple discriminator targets keep the elements untyped', () {
+    expect((result[13] as List).last, ['Map', 'Map']);
   });
 
   test('generation is deterministic for the split responses', () async {
