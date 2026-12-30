@@ -101,11 +101,13 @@ final class ModelLayout {
   }
 
   /// Whether the JSON of [schema] may hold a `null` under a key, at any depth:
-  /// one written by a `toJson()`, or a value of a map that takes it.
+  /// one written by a `toJson()`, a value of a map that takes it, or anything
+  /// in an untyped value.
   bool jsonMayHoldNull(SchemaObject schema) {
     final visited = Set<SchemaObject>.identity();
     bool visit(SchemaObject? schema) {
       if (schema == null || !visited.add(schema)) return false;
+      if (isUntypedSchema(schema)) return true;
       if (isCyclicRef(schema)) {
         return visit(_schemas[cyclicRefTargetName(schema)]);
       }
@@ -133,10 +135,7 @@ final class ModelLayout {
                 visit(p.schema)),
       );
       bool extras(Object? additional) => switch (additional) {
-        SchemaObject() =>
-          isUntypedSchema(additional) ||
-              isNullable(additional) ||
-              visit(additional),
+        SchemaObject() => isNullable(additional) || visit(additional),
         _ => additional == true,
       };
       switch (schema) {

@@ -53,6 +53,16 @@ paths:
               - {type: object, additionalProperties: {$ref: '#/components/schemas/Address'}}
       responses:
         '204': {description: Done}
+  /untyped:
+    get:
+      operationId: findUntyped
+      tags: [Contacts]
+      parameters:
+        - {name: any, in: query, schema: {}}
+        - {name: items, in: query, schema: {type: array, items: {}}}
+        - {name: reserved, in: query, allowReserved: true, schema: {}}
+      responses:
+        '204': {description: Done}
   /pet-form:
     post:
       operationId: sendPetForm
@@ -84,6 +94,17 @@ paths:
         content:
           application/x-www-form-urlencoded:
             schema: {$ref: '#/components/schemas/MapsForm'}
+      responses:
+        '204': {description: Done}
+  /payload-form:
+    post:
+      operationId: sendPayloadForm
+      tags: [Contacts]
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: {$ref: '#/components/schemas/PayloadForm'}
       responses:
         '204': {description: Done}
   /only-map-form:
@@ -282,6 +303,10 @@ components:
         untyped: {type: object, additionalProperties: {}}
         open: {type: object, additionalProperties: true}
         free: {type: object}
+    PayloadForm:
+      type: object
+      properties:
+        payload: {}
     NullableExtrasForm:
       type: object
       required: [name]

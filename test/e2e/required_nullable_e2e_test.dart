@@ -125,18 +125,31 @@ void main() {
     expect(pets, ['pet[kind]=cat', 'pet[kind]=cat']);
   });
 
-  test('a url-encoded body leaves out the null values of a map', () {
-    final maps = [
-      for (final body in results['maps'] as List)
-        Uri.decodeQueryComponent(body as String),
-    ];
-    expect(maps, [
-      'typed[l]=v',
-      'untyped[l]=v',
-      'open[l]=v',
-      'free[l]=v',
-      'l=v&name=Ada',
-      'l=v',
+  test(
+    'a url-encoded body leaves out the nulls of maps and untyped values',
+    () {
+      final maps = [
+        for (final body in results['maps'] as List)
+          Uri.decodeQueryComponent(body as String),
+      ];
+      expect(maps, [
+        'typed[l]=v',
+        'untyped[l]=v',
+        'open[l]=v',
+        'free[l]=v',
+        'l=v&name=Ada',
+        'payload[city]=Rome',
+        'l=v',
+      ]);
+    },
+  );
+
+  test('an untyped parameter leaves out nested null fields', () {
+    expect(results['untyped'], [
+      'any[city]=Rome',
+      'items[0][city]=Rome',
+      'reserved={city: Rome}',
+      'reserved=1&any=a',
     ]);
   });
 }

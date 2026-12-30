@@ -1061,7 +1061,15 @@ final class ServiceGenerator {
       case ParameterValueKind.primitive:
         final value = _qpValueExpr(p, names);
         final union = _structuredUnion(p.schema);
-        if (union == null) return (value: value, spread: null);
+        if (union == null) {
+          return (
+            value:
+                isUntypedSchema(_effectiveSchema(p.schema))
+                    ? refer('_withoutNulls').call([value])
+                    : value,
+            spread: null,
+          );
+        }
         // A list or a map given to the union is sent as its branch would be.
         final shapes = unionShapes(union);
         final list = _asArray(p);
@@ -1162,6 +1170,9 @@ final class ServiceGenerator {
     if (_strongText(schema, dart) case final text?) return text;
     if (_pathParamIsString(schema)) return dart;
     if (_paramIsDateTime(schema)) return _dateTimeToWire(dart);
+    if (isUntypedSchema(_effectiveSchema(schema))) {
+      return '_withoutNulls($dart).toString()';
+    }
     return '$dart.toString()';
   }
 
@@ -1843,8 +1854,11 @@ final class ServiceGenerator {
       '$dart.map((k, e) => MapEntry(k.toString(), e))';
 
   /// [p] as a parameter of the array branch of its union.
-  ParameterObject _asArray(ParameterObject p) =>
-      _withSchema(p, const ArraySchema(items: AnySchema()));
+  ParameterObject _asArray(ParameterObject p) => _withSchema(
+    p,
+    // The items are wire values already, without nulls.
+    const ArraySchema(items: PrimitiveSchema(primitiveType: 'string')),
+  );
 
   /// [p] as a parameter of the object branch of its union.
   ParameterObject _asObject(ParameterObject p) => _withSchema(

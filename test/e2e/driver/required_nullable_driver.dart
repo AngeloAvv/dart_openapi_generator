@@ -104,6 +104,13 @@ Future<void> main(List<String> args, SendPort port) async {
   await api.findMapUnion(reserved: {'home': address});
   final mapUnions = [...adapter.queries];
 
+  adapter.queries.clear();
+  await api.findUntyped(any: address.toJson());
+  await api.findUntyped(items: [address.toJson()]);
+  await api.findUntyped(reserved: address.toJson());
+  await api.findUntyped(any: 'a', reserved: 1);
+  final untyped = [...adapter.queries];
+
   adapter.bodies.clear();
   final cat = Cat(kind: 'cat', nick: null);
   await api.sendPetForm(PetForm(pet: cat));
@@ -124,9 +131,11 @@ Future<void> main(List<String> args, SendPort port) async {
   await api.sendNullableExtrasForm(
     NullableExtrasForm(name: 'Ada', additionalProperties: map),
   );
+  await api.sendPayloadForm(PayloadForm(payload: address.toJson()));
   await api.sendOnlyMapForm(OnlyMapForm(additionalProperties: map));
 
   port.send({
+    'untyped': untyped,
     'maps': [...adapter.bodies],
     'map unions': mapUnions,
     'pets': pets,
