@@ -79,16 +79,6 @@ final class OperationParser {
     final pendingCreated = <(String, String)>[];
     final created = <String, String>{};
 
-    // Whether the media type of [content] that would be typed carries an
-    // inline schema (anything but a `$ref`).
-    bool isInline(Object? content, [String? mediaType]) {
-      if (content is! Map) return false;
-      mediaType ??= selectMediaType(content.keys.map((k) => k.toString()));
-      final media = mediaType == null ? null : content[mediaType];
-      final schema = media is Map ? media['schema'] : null;
-      return schema is Map && schema.isNotEmpty && schema[r'$ref'] == null;
-    }
-
     try {
       final baseNames = _allocateBaseNames(paths, specVersion);
       paths.forEach((pathKey, pathItemRaw) {
@@ -110,7 +100,7 @@ final class OperationParser {
               '$pointer/requestBody',
               'request body',
             );
-            if (isInline(resolved['content'])) names.add('${base}Request');
+            if (_isInline(resolved['content'])) names.add('${base}Request');
             if (!_kBodylessMethods.contains(method) &&
                 resolved['content'] is Map) {
               pending.add((base, resolved['content'] as Map));
@@ -130,7 +120,7 @@ final class OperationParser {
             };
             for (final MapEntry(key: code, value: (response, source))
                 in resolved.entries) {
-              if (isInline(response['content'])) {
+              if (_isInline(response['content'])) {
                 final suffix = _ownModelSuffix(
                   code,
                   response,
@@ -174,7 +164,7 @@ final class OperationParser {
         for (final MapEntry(:key, :value) in suffixes.entries) {
           // A multipart body gets a model of its own even when it is a `$ref`.
           if (_isTypedMediaType(key) &&
-              (isInline(content, key) ||
+              (_isInline(content, key) ||
                   classifyMediaType(key) == MediaTypeKind.multipart)) {
             variantNames.add('$base${value}Request');
           }
@@ -184,6 +174,16 @@ final class OperationParser {
       // Reported by parseOperations.
     }
     return (primary: names, variants: variantNames, created: created);
+  }
+
+  /// Whether the media type of [content] that would be typed carries an
+  /// inline schema (anything but a `$ref`).
+  static bool _isInline(Object? content, [String? mediaType]) {
+    if (content is! Map) return false;
+    mediaType ??= selectMediaType(content.keys.map((k) => k.toString()));
+    final media = mediaType == null ? null : content[mediaType];
+    final schema = media is Map ? media['schema'] : null;
+    return schema is Map && schema.isNotEmpty && schema[r'$ref'] == null;
   }
 
   /// Whether the generator types the schema of [mediaType].
@@ -268,12 +268,188 @@ final class OperationParser {
             baseNames[(pathKey.toString(), opPointer)]!,
             modelNames,
             scanned.created[baseNames[(pathKey.toString(), opPointer)]!],
+            withAlternatives: !_kBodylessMethods.contains(method),
           ),
         );
       }
     });
 
     return [for (final build in operations) build()];
+  }
+
+  /// Parses the operations of [webhooks] and of the `callbacks` of every
+  /// operation, those of [paths] and nested ones included.
+  ///
+  /// The API sends these requests, so they have no method: only the request
+  /// bodies and responses are read, for their models. These are named after
+  /// the webhook or callback, followed by the method when its Path Item has
+  /// several. A callback shared by several operations is parsed once.
+  ///
+  /// Call it after [parseOperations]: a name that a schema or one of
+  /// [baseNames] (those of [paths]) already has is numbered, so a webhook
+  /// never renames another model. [unionBranchNames] gives the names the
+  /// branches of the unions parsed so far will get; it is only called when
+  /// there is a model to name.
+  List<OperationItem> parseReceivedOperations(
+    Map<String, dynamic> paths,
+    Object? webhooks,
+    String specVersion,
+    Set<String> baseNames,
+    Iterable<String> Function() unionBranchNames,
+  ) {
+    // Path Items with their pointer and the name of what declares them.
+    final items = <(String, Map, String)>[];
+
+    void addCallbacks(Map operation, String pointer) {
+      if (operation['callbacks'] case final Map callbacks) {
+        for (final MapEntry(:key, :value) in callbacks.entries) {
+          if (value is! Map) continue;
+          final (callback, source) = _followRefs(
+            Map<String, dynamic>.from(value),
+            '$pointer/callbacks/${_encodePointerSegment(key.toString())}',
+            'callback',
+          );
+          final name = toPascalCase(key.toString());
+          for (final MapEntry(key: expression, value: item)
+              in callback.entries) {
+            if (item is! Map || expression.startsWith('x-')) continue;
+            items.add((
+              name.isEmpty ? 'Callback' : name,
+              item,
+              '$source/${_encodePointerSegment(expression)}',
+            ));
+          }
+        }
+      }
+    }
+
+    List<(String, Map, String)> operationsOf(Map item, String pointer) {
+      final (resolved, sources) = _resolvePathItem(
+        Map<String, dynamic>.from(item),
+        pointer,
+      );
+      return _pathOperations(resolved, sources, specVersion).toList();
+    }
+
+    if (webhooks is Map) {
+      for (final MapEntry(:key, :value) in webhooks.entries) {
+        if (value is! Map) continue;
+        final name = toPascalCase(key.toString());
+        items.add((
+          name.isEmpty ? 'Webhook' : name,
+          value,
+          '#/webhooks/${_encodePointerSegment(key.toString())}',
+        ));
+      }
+    }
+    for (final MapEntry(:key, :value) in paths.entries) {
+      if (value is! Map) continue;
+      final pointer = '#/paths/${_encodePointerSegment(key)}';
+      for (final (_, op, source) in operationsOf(value, pointer)) {
+        addCallbacks(op, source);
+      }
+    }
+
+    // The callbacks of these operations are appended while iterating. Seen
+    // ones are skipped, which also ends a callback that refers to itself.
+    final found = <(String, String, Map, String)>[];
+    final seen = <(String, String)>{};
+    for (var i = 0; i < items.length; i++) {
+      final (name, item, pointer) = items[i];
+      final operations = operationsOf(item, pointer);
+      for (final (method, op, source) in operations) {
+        if (!seen.add((name, source))) continue;
+        found.add((
+          operations.length > 1 ? '$name${toPascalCase(method)}' : name,
+          method,
+          op,
+          source,
+        ));
+        addCallbacks(op, source);
+      }
+    }
+
+    if (found.any((f) => _inlineModelSuffixes(f.$3, f.$4).isNotEmpty)) {
+      _schemaParser.reserveClassNames(unionBranchNames());
+    }
+    final takenBases = {for (final name in baseNames) toPascalCase(name)};
+    final result = <OperationItem>[];
+    for (final (natural, method, op, pointer) in found) {
+      final suffixes = _inlineModelSuffixes(op, pointer);
+      var base = natural;
+      // Without an inline schema the name is not used.
+      if (suffixes.isNotEmpty) {
+        var n = 1;
+        while (takenBases.contains(toPascalCase(base)) ||
+            suffixes.any((s) => _schemaParser.isClassNameTaken('$base$s'))) {
+          n++;
+          base = '${natural}_${n}_';
+        }
+        takenBases.add(toPascalCase(base));
+        _schemaParser.reserveClassNames([for (final s in suffixes) '$base$s']);
+      }
+      result.add(
+        _parseOperation(
+          {
+            for (final key in const ['operationId', 'requestBody', 'responses'])
+              if (op.containsKey(key)) key: op[key],
+          },
+          method,
+          natural,
+          pointer,
+          const {},
+          const [],
+          const [],
+          base,
+          {'${base}Request'},
+          'Status201Response',
+          // Nothing is sent: a GET has the models of all its media types too.
+          withAlternatives: true,
+        )(),
+      );
+    }
+    return result;
+  }
+
+  /// What follows the base name of [op] in the names its inline request and
+  /// response schemas may get.
+  Set<String> _inlineModelSuffixes(Map op, String pointer) {
+    final suffixes = <String>{};
+    if (op['requestBody'] case final Map raw) {
+      final (body, _) = _followRefs(
+        Map<String, dynamic>.from(raw),
+        '$pointer/requestBody',
+        'request body',
+      );
+      final content = body['content'];
+      if (_isInline(content)) suffixes.add('Request');
+      if (content is Map) {
+        final mediaTypes = content.keys.map((k) => k.toString()).toList();
+        requestMediaTypeSuffixes(
+          mediaTypes,
+          selectMediaType(mediaTypes),
+        ).forEach((mediaType, suffix) {
+          if (_isTypedMediaType(mediaType) && _isInline(content, mediaType)) {
+            suffixes.add('${suffix}Request');
+          }
+        });
+      }
+    }
+    if (op['responses'] case final Map responses) {
+      for (final MapEntry(:key, :value) in responses.entries) {
+        if (value is! Map) continue;
+        final (response, _) = _followRefs(
+          Map<String, dynamic>.from(value),
+          '$pointer/responses/$key',
+          'response',
+        );
+        if (!_isInline(response['content'])) continue;
+        suffixes.add(responseSuffix(key.toString()));
+        // A `201` that differs from the `200` (see [_ownModelSuffix]).
+        if (key.toString() == '201') suffixes.add('Status201Response');
+      }
+    }
+    return suffixes;
   }
 
   Iterable<(String, Map, String)> _pathOperations(
@@ -373,8 +549,9 @@ final class OperationParser {
     List<SecurityRequirement> documentSecurity,
     String baseName,
     Set<String> modelNames,
-    String? createdSuffix,
-  ) {
+    String? createdSuffix, {
+    required bool withAlternatives,
+  }) {
     final operationId = op['operationId'] as String?;
     final summary = op['summary'] as String?;
     final description = op['description'] as String?;
@@ -406,7 +583,7 @@ final class OperationParser {
         body,
         bodyPointer,
         '${baseName}Request',
-        withAlternatives: !_kBodylessMethods.contains(method),
+        withAlternatives: withAlternatives,
         modelNames: modelNames,
       );
     }
@@ -457,6 +634,11 @@ final class OperationParser {
       security: security,
       servers: opServers.isNotEmpty ? opServers : pathServers,
       deprecated: deprecated,
+      locations: {
+        pointer,
+        '#/paths/${_encodePointerSegment(path)}/'
+            '${_kStandardMethods.contains(method) || method == 'query' ? method : 'additionalOperations/${pointer.split('/').last}'}',
+      },
       baseName: baseName,
     );
   }
@@ -907,8 +1089,46 @@ final class OperationParser {
               ? null
               : _schemaParser.nameResponseItems(schema, owner),
       headers: headers,
+      links: _parseLinks(raw['links'], '$pointer/links'),
       modelSuffix: modelSuffix,
     );
+  }
+
+  List<LinkObject> _parseLinks(Object? links, String pointer) {
+    if (links is! Map) return const [];
+    final parsed = <LinkObject>[];
+    for (final MapEntry(:key, :value) in links.entries) {
+      if (value is! Map) continue;
+      final name = key.toString();
+      final (link, source) = _followRefs(
+        Map<String, dynamic>.from(value),
+        '$pointer/${_encodePointerSegment(name)}',
+        'link',
+      );
+      final operationRef = link['operationRef'] as String?;
+      parsed.add(
+        LinkObject(
+          name: name,
+          description: link['description'] as String?,
+          operationId: link['operationId'] as String?,
+          operationRef: operationRef,
+          target:
+              operationRef == null
+                  ? null
+                  : _refResolver
+                      .referenceForComparison(operationRef, source)
+                      .$1,
+          parameters: {
+            if (link['parameters'] case final Map parameters)
+              for (final MapEntry(:key, :value) in parameters.entries)
+                key.toString(): value,
+          },
+          requestBody: link['requestBody'],
+          hasRequestBody: link.containsKey('requestBody'),
+        ),
+      );
+    }
+    return parsed;
   }
 
   /// Parses the `schema` of the Media Type Object [mediaTypeObject], found

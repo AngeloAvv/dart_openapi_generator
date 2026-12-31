@@ -16,6 +16,8 @@ import 'schema_object.dart';
 /// [servers] is every top-level `servers` entry.
 /// [schemas] maps component name → resolved [SchemaObject] (from `components/schemas`).
 /// [operations] is all parsed path+method combinations.
+/// [receivedOperations] are those of `webhooks` and `callbacks`, which the API
+///   calls on the client: only their models are generated.
 /// [securitySchemes] maps scheme name → [SecurityScheme] (from `components/securitySchemes`).
 @immutable
 final class SpecDocument {
@@ -25,6 +27,7 @@ final class SpecDocument {
   final List<ServerObject> servers;
   final Map<String, SchemaObject> schemas;
   final List<OperationItem> operations;
+  final List<OperationItem> receivedOperations;
   final Map<String, SecurityScheme> securitySchemes;
 
   /// The component schemas declared `deprecated`, by name, with their
@@ -38,6 +41,7 @@ final class SpecDocument {
     this.servers = const [],
     required this.schemas,
     required this.operations,
+    this.receivedOperations = const [],
     required this.securitySchemes,
     this.deprecatedSchemas = const {},
   });
@@ -113,6 +117,10 @@ final class OperationItem {
   final List<ServerObject> servers;
   final bool deprecated;
 
+  /// The pointers a link can name the operation by: where it is declared, and
+  /// its place under `paths`, which differs when the Path Item is a `$ref`.
+  final Set<String> locations;
+
   /// The unique base name of the operation's methods and inline schemas
   /// (`<base>Request`, `<base>Response`); null until the parser allocates it.
   final String? _baseName;
@@ -138,6 +146,7 @@ final class OperationItem {
     required this.security,
     this.servers = const [],
     this.deprecated = false,
+    this.locations = const {},
     String? baseName,
   }) : _baseName = baseName;
 
@@ -156,6 +165,7 @@ final class OperationItem {
         security: security,
         servers: servers,
         deprecated: deprecated,
+        locations: locations,
         baseName: _baseName,
       );
 
@@ -309,6 +319,38 @@ final class HeaderObject {
   });
 }
 
+/// An OpenAPI Link Object of a response: an operation that can be called with
+/// values of the exchange.
+///
+/// The target is [operationId], or [operationRef], whose location in the
+/// document that declares the link is [target] (see
+/// [OperationItem.locations]); null when it is remote.
+/// [parameters] maps the parameters of the target to a constant or a runtime
+/// expression (`$response.body#/id`), and [requestBody] is the same for its
+/// body; [hasRequestBody] tells an explicit `null` from no body.
+@immutable
+final class LinkObject {
+  final String name;
+  final String? description;
+  final String? operationId;
+  final String? operationRef;
+  final String? target;
+  final Map<String, Object?> parameters;
+  final Object? requestBody;
+  final bool hasRequestBody;
+
+  const LinkObject({
+    required this.name,
+    this.description,
+    this.operationId,
+    this.operationRef,
+    this.target,
+    this.parameters = const {},
+    this.requestBody,
+    this.hasRequestBody = false,
+  });
+}
+
 /// An OpenAPI Response Object for a single HTTP status code.
 ///
 /// [statusCode] is the string key from the responses map (e.g., `"200"`,
@@ -330,6 +372,8 @@ final class ResponseObject {
   /// it).
   final List<HeaderObject> headers;
 
+  final List<LinkObject> links;
+
   /// What follows the operation name in the name of an inline model of this
   /// response; null for the one [statusCode] gives.
   final String? modelSuffix;
@@ -340,6 +384,7 @@ final class ResponseObject {
     this.mediaType,
     this.schema,
     this.headers = const [],
+    this.links = const [],
     this.modelSuffix,
   });
 

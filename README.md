@@ -335,7 +335,7 @@ final client = MyApiClient(
 | OpenAPI version | 3.x only (3.0, 3.1, 3.2). Version 2 (Swagger) is rejected. |
 | Spec formats | YAML and JSON |
 | Spec sources | Local file only — no remote/HTTPS spec URLs |
-| `$ref` | Local YAML and JSON files, including chains and JSON Pointers, for schemas, parameters, request bodies, responses, headers and path items. See [Splitting a spec across files](#splitting-a-spec-across-files) |
+| `$ref` | Local YAML and JSON files, including chains and JSON Pointers, for schemas, parameters, request bodies, responses, headers, callbacks, links and path items. See [Splitting a spec across files](#splitting-a-spec-across-files) |
 | Names | Any spec name becomes a valid, unique Dart identifier: non-identifier characters (`.`, `@`, `$`, ...) separate words, a leading digit is prefixed, collisions (with each other, with generated members, with Dart core types or with generated classes and files) get a numeric suffix or a trailing `_`; `package:dio` is imported with the prefix `dio_`, so its exports (`Response`, `Options`, ...) never collide with a schema; wire names are kept |
 | Primitive types | `string`, `integer`, `number`, `boolean` |
 | Formats | `date-time` → `DateTime` (via `date_time_converter`); `uuid` → `UuidValue` (via `uuid_type`); `decimal` → `Decimal` (via `decimal_type`); `date` → `DateTime` at UTC midnight (via `date_type`); `uri` and `uri-reference` → `Uri`; in a `multipart/form-data` body, `binary` (3.0) and `contentMediaType` (3.1) → `MultipartFile`; all other formats ignored |
@@ -382,6 +382,9 @@ final client = MyApiClient(
 | Error responses | Sealed `ApiException`: an exception with a typed `body` for each declared `4xx`, `5xx`, range and `default` response; `ApiTransportException` when no response arrives or Dio cannot read it |
 | Tags | One service class per tag; untagged ops → `DefaultApi` |
 | OpenAPI 3.2 `query` and `additionalOperations` | Supported — full methods with parameters, request body and typed response; a mixed-case method is sent in upper case (Dio and `dart:io` upper-case it) |
+| `webhooks` (3.1+) | Models of the request bodies and responses, named after the webhook; no handlers, services or parameters |
+| `callbacks` | Models of the request bodies and responses, named after the callback; no handlers, services or parameters |
+| Response `links` | Documented on the generated method: the method to call and the values to pass |
 
 ### Keywords that are not enforced
 
