@@ -1,3 +1,4 @@
+import 'package:dart_openapi_generator/src/layout/one_of_plan.dart';
 import 'package:dart_openapi_generator/src/model/openapi_parse_exception.dart';
 import 'package:dart_openapi_generator/src/model/spec_document.dart';
 import 'package:dart_openapi_generator/src/parser/openapi_parser.dart';
@@ -109,42 +110,71 @@ void main() {
     );
   });
 
-  test('each response and media type has a model', () {
+  test('a webhook never renames a branch of a union', () {
     final document = _parse({
       'webhooks': {
-        'pet': {
-          'post': {
-            'requestBody': {
-              'content': {
-                ..._content({'a': _text})['content'] as Map,
-                'application/x-www-form-urlencoded': {
-                  'schema': {
-                    'type': 'object',
-                    'properties': {'b': _text},
-                  },
-                },
-              },
-            },
-            'responses': {
-              '200': _content({'c': _text}),
-              '201': _content({'d': _text}),
-              '400': _content({'e': _text}),
-            },
+        'foo': _post({'name': _text}),
+      },
+      'components': {
+        'schemas': {
+          'Request': {
+            'type': 'string',
+            'enum': ['a', 'b'],
+          },
+          'Foo': {
+            'oneOf': [
+              {r'$ref': '#/components/schemas/Request'},
+              {'type': 'integer'},
+            ],
           },
         },
       },
     });
     expect(
-      document.schemas.keys,
-      unorderedEquals([
-        'PetRequest',
-        'PetFormRequest',
-        'PetResponse',
-        'PetStatus201Response',
-        'PetStatus400Response',
-      ]),
+      OneOfPlan.build(document).synthesizedSpecNames.keys,
+      contains('FooRequest'),
     );
+    expect(document.schemas.keys, contains('Foo_2_Request'));
   });
+
+  for (final method in ['post', 'get']) {
+    test('each response and media type of a $method has a model', () {
+      final document = _parse({
+        'webhooks': {
+          'pet': {
+            method: {
+              'requestBody': {
+                'content': {
+                  ..._content({'a': _text})['content'] as Map,
+                  'application/x-www-form-urlencoded': {
+                    'schema': {
+                      'type': 'object',
+                      'properties': {'b': _text},
+                    },
+                  },
+                },
+              },
+              'responses': {
+                '200': _content({'c': _text}),
+                '201': _content({'d': _text}),
+                '400': _content({'e': _text}),
+              },
+            },
+          },
+        },
+      });
+      expect(
+        document.schemas.keys,
+        unorderedEquals([
+          'PetRequest',
+          'PetFormRequest',
+          'PetResponse',
+          'PetStatus201Response',
+          'PetStatus400Response',
+        ]),
+      );
+    });
+  }
 
   test('a broken reference in a webhook is an error', () {
     expect(

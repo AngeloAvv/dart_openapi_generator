@@ -268,6 +268,7 @@ final class OperationParser {
             baseNames[(pathKey.toString(), opPointer)]!,
             modelNames,
             scanned.created[baseNames[(pathKey.toString(), opPointer)]!],
+            withAlternatives: !_kBodylessMethods.contains(method),
           ),
         );
       }
@@ -286,12 +287,15 @@ final class OperationParser {
   ///
   /// Call it after [parseOperations]: a name that a schema or one of
   /// [baseNames] (those of [paths]) already has is numbered, so a webhook
-  /// never renames another model.
+  /// never renames another model. [unionBranchNames] gives the names the
+  /// branches of the unions parsed so far will get; it is only called when
+  /// there is a model to name.
   List<OperationItem> parseReceivedOperations(
     Map<String, dynamic> paths,
     Object? webhooks,
     String specVersion,
     Set<String> baseNames,
+    Iterable<String> Function() unionBranchNames,
   ) {
     // Path Items with their pointer and the name of what declares them.
     final items = <(String, Map, String)>[];
@@ -365,10 +369,13 @@ final class OperationParser {
       }
     }
 
+    if (found.any((f) => _inlineModelSuffixes(f.$3, f.$4).isNotEmpty)) {
+      _schemaParser.reserveClassNames(unionBranchNames());
+    }
     final takenBases = {for (final name in baseNames) toPascalCase(name)};
     final result = <OperationItem>[];
     for (final (natural, method, op, pointer) in found) {
-      final suffixes = _inlineModelSuffixes(op, method, pointer);
+      final suffixes = _inlineModelSuffixes(op, pointer);
       var base = natural;
       // Without an inline schema the name is not used.
       if (suffixes.isNotEmpty) {
@@ -396,6 +403,8 @@ final class OperationParser {
           base,
           {'${base}Request'},
           'Status201Response',
+          // Nothing is sent: a GET has the models of all its media types too.
+          withAlternatives: true,
         )(),
       );
     }
@@ -404,7 +413,7 @@ final class OperationParser {
 
   /// What follows the base name of [op] in the names its inline request and
   /// response schemas may get.
-  Set<String> _inlineModelSuffixes(Map op, String method, String pointer) {
+  Set<String> _inlineModelSuffixes(Map op, String pointer) {
     final suffixes = <String>{};
     if (op['requestBody'] case final Map raw) {
       final (body, _) = _followRefs(
@@ -414,7 +423,7 @@ final class OperationParser {
       );
       final content = body['content'];
       if (_isInline(content)) suffixes.add('Request');
-      if (content is Map && !_kBodylessMethods.contains(method)) {
+      if (content is Map) {
         final mediaTypes = content.keys.map((k) => k.toString()).toList();
         requestMediaTypeSuffixes(
           mediaTypes,
@@ -540,8 +549,9 @@ final class OperationParser {
     List<SecurityRequirement> documentSecurity,
     String baseName,
     Set<String> modelNames,
-    String? createdSuffix,
-  ) {
+    String? createdSuffix, {
+    required bool withAlternatives,
+  }) {
     final operationId = op['operationId'] as String?;
     final summary = op['summary'] as String?;
     final description = op['description'] as String?;
@@ -573,7 +583,7 @@ final class OperationParser {
         body,
         bodyPointer,
         '${baseName}Request',
-        withAlternatives: !_kBodylessMethods.contains(method),
+        withAlternatives: withAlternatives,
         modelNames: modelNames,
       );
     }
@@ -624,6 +634,11 @@ final class OperationParser {
       security: security,
       servers: opServers.isNotEmpty ? opServers : pathServers,
       deprecated: deprecated,
+      locations: {
+        pointer,
+        '#/paths/${_encodePointerSegment(path)}/'
+            '${_kStandardMethods.contains(method) || method == 'query' ? method : 'additionalOperations/${pointer.split('/').last}'}',
+      },
       baseName: baseName,
     );
   }
@@ -1085,7 +1100,7 @@ final class OperationParser {
     for (final MapEntry(:key, :value) in links.entries) {
       if (value is! Map) continue;
       final name = key.toString();
-      final (link, _) = _followRefs(
+      final (link, source) = _followRefs(
         Map<String, dynamic>.from(value),
         '$pointer/${_encodePointerSegment(name)}',
         'link',
@@ -1097,29 +1112,24 @@ final class OperationParser {
           description: link['description'] as String?,
           operationId: link['operationId'] as String?,
           operationRef: operationRef,
-          target: operationRef == null ? null : _linkTarget(operationRef),
+          target:
+              operationRef == null
+                  ? null
+                  : _refResolver
+                      .referenceForComparison(operationRef, source)
+                      .$1,
           parameters: {
             if (link['parameters'] case final Map parameters)
               for (final MapEntry(:key, :value) in parameters.entries)
                 key.toString(): value,
           },
           requestBody: link['requestBody'],
+          hasRequestBody: link.containsKey('requestBody'),
         ),
       );
     }
     return parsed;
   }
-
-  /// The path and method of the same-document [operationRef]
-  /// (`#/paths/~1users~1{id}/get`); null for any other reference.
-  static (String, String)? _linkTarget(String operationRef) =>
-      switch (RefResolver.canonical(operationRef).split('/')) {
-        ['#', 'paths', final path, final method] => (
-          path.replaceAll('~1', '/').replaceAll('~0', '~'),
-          method.toLowerCase(),
-        ),
-        _ => null,
-      };
 
   /// Parses the `schema` of the Media Type Object [mediaTypeObject], found
   /// under `content[mediaType]` of the object at [pointer]. An absent or empty

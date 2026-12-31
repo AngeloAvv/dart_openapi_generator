@@ -117,6 +117,10 @@ final class OperationItem {
   final List<ServerObject> servers;
   final bool deprecated;
 
+  /// The pointers a link can name the operation by: where it is declared, and
+  /// its place under `paths`, which differs when the Path Item is a `$ref`.
+  final Set<String> locations;
+
   /// The unique base name of the operation's methods and inline schemas
   /// (`<base>Request`, `<base>Response`); null until the parser allocates it.
   final String? _baseName;
@@ -142,6 +146,7 @@ final class OperationItem {
     required this.security,
     this.servers = const [],
     this.deprecated = false,
+    this.locations = const {},
     String? baseName,
   }) : _baseName = baseName;
 
@@ -160,6 +165,7 @@ final class OperationItem {
         security: security,
         servers: servers,
         deprecated: deprecated,
+        locations: locations,
         baseName: _baseName,
       );
 
@@ -316,20 +322,22 @@ final class HeaderObject {
 /// An OpenAPI Link Object of a response: an operation that can be called with
 /// values of the exchange.
 ///
-/// The target is [operationId], or [operationRef]. When the latter points to
-/// an operation of the document, [target] is its path and lowercase method.
+/// The target is [operationId], or [operationRef], whose location in the
+/// document that declares the link is [target] (see
+/// [OperationItem.locations]); null when it is remote.
 /// [parameters] maps the parameters of the target to a constant or a runtime
 /// expression (`$response.body#/id`), and [requestBody] is the same for its
-/// body.
+/// body; [hasRequestBody] tells an explicit `null` from no body.
 @immutable
 final class LinkObject {
   final String name;
   final String? description;
   final String? operationId;
   final String? operationRef;
-  final (String, String)? target;
+  final String? target;
   final Map<String, Object?> parameters;
   final Object? requestBody;
+  final bool hasRequestBody;
 
   const LinkObject({
     required this.name,
@@ -339,6 +347,7 @@ final class LinkObject {
     this.target,
     this.parameters = const {},
     this.requestBody,
+    this.hasRequestBody = false,
   });
 }
 

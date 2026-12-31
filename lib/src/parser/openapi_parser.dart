@@ -1,3 +1,4 @@
+import '../layout/one_of_plan.dart';
 import '../model/schema_object.dart';
 import '../model/spec_document.dart';
 import 'discriminated_base.dart';
@@ -129,19 +130,6 @@ final class OpenApiParser {
       specVersion,
       documentSecurity: parseSecurity(rawMap['security']) ?? const [],
     );
-    // Last, so that their models never take the name of another one.
-    final receivedOperations = operationParser.parseReceivedOperations(
-      paths,
-      // The keyword exists from OpenAPI 3.1.
-      specVersion.startsWith('3.0') ? null : rawMap['webhooks'],
-      specVersion,
-      {for (final op in pathOperations) op.baseName},
-    );
-    final operations = withOwnMultipartModels(
-      pathOperations,
-      received: receivedOperations,
-    );
-
     // Register inline (non-$ref) request/response body schemas so
     // ModelGenerator actually emits a file for them. Only "nameable" kinds
     // (Object/Enum/OneOf/AllOf) need a wrapper class — see [NameRegistry],
@@ -151,39 +139,72 @@ final class OpenApiParser {
       resolvedSchemas.putIfAbsent(computedName, () => schema);
     }
 
-    for (final op in [...operations, ...receivedOperations]) {
-      final base = op.baseName;
-      for (final variant in op.requestVariants) {
-        final requestSchema = variant.requestBody?.schema;
-        if (requestSchema != null && _isNameableInlineSchema(requestSchema)) {
-          registerInlineBodySchema(
-            '$base${variant.requestBody!.suffix}Request',
-            requestSchema,
-          );
+    void registerModels(List<OperationItem> operations) {
+      for (final op in operations) {
+        final base = op.baseName;
+        for (final variant in op.requestVariants) {
+          final requestSchema = variant.requestBody?.schema;
+          if (requestSchema != null && _isNameableInlineSchema(requestSchema)) {
+            registerInlineBodySchema(
+              '$base${variant.requestBody!.suffix}Request',
+              requestSchema,
+            );
+          }
+        }
+        for (final response in op.responses.values) {
+          final responseSchema = response.schema;
+          if (responseSchema != null &&
+              _isNameableInlineSchema(responseSchema)) {
+            registerInlineBodySchema(
+              '$base${responseModelSuffix(response)}',
+              responseSchema,
+            );
+          }
         }
       }
-      for (final response in op.responses.values) {
-        final responseSchema = response.schema;
-        if (responseSchema != null && _isNameableInlineSchema(responseSchema)) {
-          registerInlineBodySchema(
-            '$base${responseModelSuffix(response)}',
-            responseSchema,
-          );
-        }
+
+      // Register inline enums and unions hoisted from properties while
+      // parsing. Inline bodies can contribute schemas too, so do this after
+      // operations.
+      for (final entry in schemaParser.hoistedSchemas.entries) {
+        resolvedSchemas.putIfAbsent(entry.key, () => entry.value);
+      }
+
+      // Schemas reached through a `$ref` that is not a component schema
+      // (`$defs`, a nested property) are generated like component schemas.
+      for (final entry in refResolver.pointerSchemas.entries) {
+        resolvedSchemas.putIfAbsent(entry.key, () => entry.value);
       }
     }
 
-    // Register inline enums and unions hoisted from properties while parsing.
-    // Inline bodies can contribute schemas too, so do this after operations.
-    for (final entry in schemaParser.hoistedSchemas.entries) {
-      resolvedSchemas.putIfAbsent(entry.key, () => entry.value);
-    }
+    registerModels(withOwnMultipartModels(pathOperations));
 
-    // Schemas reached through a `$ref` that is not a component schema
-    // (`$defs`, a nested property) are generated like component schemas.
-    for (final entry in refResolver.pointerSchemas.entries) {
-      resolvedSchemas.putIfAbsent(entry.key, () => entry.value);
-    }
+    // Webhooks and callbacks come once every other model is registered, so
+    // that theirs never take the name of one.
+    final receivedOperations = operationParser.parseReceivedOperations(
+      paths,
+      // The keyword exists from OpenAPI 3.1.
+      specVersion.startsWith('3.0') ? null : rawMap['webhooks'],
+      specVersion,
+      {for (final op in pathOperations) op.baseName},
+      () =>
+          OneOfPlan.build(
+            SpecDocument(
+              specVersion: specVersion,
+              title: title,
+              baseUrl: baseUrl,
+              schemas: resolvedSchemas,
+              operations: pathOperations,
+              securitySchemes: const {},
+            ),
+          ).synthesizedSpecNames.keys,
+    );
+    final operations = withOwnMultipartModels(
+      pathOperations,
+      received: receivedOperations,
+    );
+    registerModels([...operations, ...receivedOperations]);
+
     // A component importing a file is judged by its own chain, above.
     for (final entry in refResolver.pointerDeprecations.entries) {
       if (schemas.containsKey(entry.key)) continue;
