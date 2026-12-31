@@ -1,0 +1,10 @@
+Cat:
+  type: object
+  properties:
+    kind: {type: string}
+    meows: {type: boolean}
+Dog:
+  type: object
+  properties:
+    kind: {type: string}
+    barks: {type: boolean}

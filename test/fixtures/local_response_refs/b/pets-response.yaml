@@ -1,0 +1,33 @@
+mapped:
+  description: ok
+  content:
+    application/json:
+      schema:
+        oneOf: &pets
+          - $ref: .././pets.yaml#/Cat
+          - $ref: .././pets.yaml#/Dog
+        discriminator:
+          propertyName: kind
+          mapping: {pet: pet.yaml}
+defaulted:
+  description: ok
+  content:
+    application/json:
+      schema:
+        oneOf: *pets
+        discriminator:
+          propertyName: kind
+          defaultMapping: LocalPet
+shared:
+  description: ok
+  content:
+    application/json:
+      schema:
+        oneOf: *pets
+        discriminator:
+          propertyName: kind
+          mapping: {pet: .././pets.yaml#/Cat}
+          defaultMapping: .././pets.yaml#/Dog
+components:
+  schemas:
+    LocalPet: {$ref: .././pets.yaml#/Dog}

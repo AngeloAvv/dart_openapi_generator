@@ -117,20 +117,26 @@ final class OperationParser {
             }
           }
           if (op['responses'] case final Map responses) {
+            // Each response with the pointer it was read from: a `$ref` in its
+            // schema resolves against the document that owns it.
             final resolved = {
               for (final MapEntry(:key, :value) in responses.entries)
                 if (value is Map)
-                  key.toString():
-                      _followRefs(
-                        Map<String, dynamic>.from(value),
-                        '$pointer/responses/$key',
-                        'response',
-                      ).$1,
+                  key.toString(): _followRefs(
+                    Map<String, dynamic>.from(value),
+                    '$pointer/responses/$key',
+                    'response',
+                  ),
             };
-            for (final MapEntry(key: code, value: response)
+            for (final MapEntry(key: code, value: (response, source))
                 in resolved.entries) {
               if (isInline(response['content'])) {
-                final suffix = _ownModelSuffix(code, response, resolved['200']);
+                final suffix = _ownModelSuffix(
+                  code,
+                  response,
+                  source,
+                  resolved['200'],
+                );
                 if (suffix != null) {
                   pendingCreated.add((base, suffix));
                 } else {
@@ -415,7 +421,7 @@ final class OperationParser {
         for (final entry in responsesRaw.entries)
           if ((entry.key.toString() == '200') == first) entry,
     ];
-    Map<String, dynamic>? response200;
+    (Map<String, dynamic>, String)? response200;
     for (final MapEntry(key: statusCode, value: responseRaw) in ordered) {
       if (responseRaw is! Map) continue;
       final code = statusCode.toString();
@@ -424,9 +430,9 @@ final class OperationParser {
         '$pointer/responses/$statusCode',
         'response',
       );
-      if (code == '200') response200 = response;
+      if (code == '200') response200 = (response, responsePointer);
       final modelSuffix =
-          _ownModelSuffix(code, response, response200) == null
+          _ownModelSuffix(code, response, responsePointer, response200) == null
               ? null
               : createdSuffix;
       responses[code] = _parseResponse(
@@ -733,33 +739,48 @@ final class OperationParser {
   /// a `201` whose inline schema differs from the one of the `200` needs a model
   /// of its own. Read from the raw responses, so that the name is reserved
   /// before anything is parsed exactly when it is used.
-  static String? _ownModelSuffix(
+  ///
+  /// [pointer] is where [response] was read from and [response200] carries
+  /// its own. Schema and discriminator references are compared by their
+  /// targets in the documents that own them.
+  String? _ownModelSuffix(
     String code,
     Map<String, dynamic> response,
-    Map<String, dynamic>? response200,
+    String pointer,
+    (Map<String, dynamic>, String)? response200,
   ) {
     if (code != '201' || response200 == null) return null;
-    final schema = _rawSchema(response);
-    final schema200 = _rawSchema(response200);
+    final (schema, schemaPointer) = _rawSchema(response, pointer);
+    final (schema200, schema200Pointer) = _rawSchema(
+      response200.$1,
+      response200.$2,
+    );
     return _mayNameModel(schema) &&
             _mayNameModel(schema200) &&
-            !_sameSchema(schema, schema200)
+            !_sameSchema(
+              _schemaWithCanonicalRefs(schema, schemaPointer),
+              _schemaWithCanonicalRefs(schema200, schema200Pointer),
+            )
         ? 'Status201Response'
         : null;
   }
 
   /// The raw schema of the content a generated method decodes into a model: the
-  /// selected one, if it is JSON.
-  static Object? _rawSchema(Map<String, dynamic> response) {
+  /// selected one, if it is JSON, with its pointer below [pointer], the
+  /// response it belongs to.
+  (Object?, String) _rawSchema(Map<String, dynamic> response, String pointer) {
     final content = response['content'];
-    if (content is! Map) return null;
+    if (content is! Map) return (null, pointer);
     final mediaType = selectMediaType(content.keys.map((k) => k.toString()));
     if (mediaType == null ||
         classifyMediaType(mediaType) != MediaTypeKind.json) {
-      return null;
+      return (null, pointer);
     }
     final media = content[mediaType];
-    return media is Map ? media['schema'] : null;
+    return (
+      media is Map ? media['schema'] : null,
+      '$pointer/content/${_encodePointerSegment(mediaType)}/schema',
+    );
   }
 
   /// Whether the raw [schema] of a response may give the response's name to a
@@ -796,8 +817,50 @@ final class OperationParser {
     };
   }
 
-  /// Whether two raw schemas say the same: the keys of a map come in any order,
-  /// the items of a list in theirs.
+  /// Normalizes references at schema nodes. Literal data such as examples and
+  /// default values keeps its original map structure.
+  Object? _schemaWithCanonicalRefs(Object? schema, String pointer) {
+    if (schema is! Map) return schema;
+    return {
+      for (final MapEntry(:key, :value) in schema.entries)
+        key: switch ((key, value)) {
+          (r'$ref', final String ref) => _refResolver.referenceForComparison(
+            ref,
+            pointer,
+          ),
+          ('discriminator', final Map discriminator)
+              when schema['oneOf'] is List || schema['anyOf'] is List =>
+            _refResolver.discriminatorForComparison(
+              discriminator,
+              '$pointer/discriminator',
+            ),
+          ('properties', final Map properties) => {
+            for (final MapEntry(key: name, value: property)
+                in properties.entries)
+              name: _schemaWithCanonicalRefs(
+                property,
+                '$pointer/properties/${_encodePointerSegment('$name')}',
+              ),
+          },
+          ('items' || 'additionalProperties', _) => _schemaWithCanonicalRefs(
+            value,
+            '$pointer/$key',
+          ),
+          (
+            'allOf' || 'anyOf' || 'oneOf' || 'prefixItems',
+            final List members,
+          ) =>
+            [
+              for (final (index, member) in members.indexed)
+                _schemaWithCanonicalRefs(member, '$pointer/$key/$index'),
+            ],
+          _ => value,
+        },
+    };
+  }
+
+  /// Whether two schema values agree, with map keys in any order and list
+  /// elements in their original order.
   static bool _sameSchema(Object? a, Object? b) => switch ((a, b)) {
     (final Map a, final Map b) =>
       a.length == b.length &&

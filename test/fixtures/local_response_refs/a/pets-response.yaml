@@ -1,0 +1,91 @@
+mapped:
+  description: ok
+  content:
+    application/json:
+      schema:
+        oneOf: &pets
+          - $ref: ../pets.yaml#/Cat
+          - $ref: ../pets.yaml#/Dog
+        discriminator:
+          propertyName: kind
+          mapping: {pet: pet.yaml}
+defaulted:
+  description: ok
+  content:
+    application/json:
+      schema:
+        oneOf: *pets
+        discriminator:
+          propertyName: kind
+          defaultMapping: LocalPet
+shared:
+  description: ok
+  content:
+    application/json:
+      schema:
+        oneOf: *pets
+        discriminator:
+          propertyName: kind
+          mapping: {pet: ../pets.yaml#/Cat}
+          defaultMapping: ../pets.yaml#/Dog
+tuple:
+  description: ok
+  content:
+    application/json:
+      schema:
+        type: object
+        properties:
+          pets:
+            type: array
+            items: false
+            prefixItems:
+              - &tuplePet
+                oneOf: *pets
+                discriminator:
+                  propertyName: kind
+                  mapping: {pet: ../pets.yaml#/Cat, kitten: ../pets.yaml#/Cat}
+                  defaultMapping: ../pets.yaml#/Dog
+              - oneOf:
+                  - $ref: ./../pets.yaml#/Cat
+                  - $ref: ./../pets.yaml#/Dog
+                discriminator:
+                  mapping: {pet: ./../pets.yaml#/Cat, kitten: ./../pets.yaml#/Cat}
+                  propertyName: kind
+                  defaultMapping: ./../pets.yaml#/Dog
+              - oneOf: *pets
+                discriminator:
+                  propertyName: kind
+                  mapping: {kitten: ../pets.yaml#/Cat, pet: ../pets.yaml#/Cat}
+                  defaultMapping: ../pets.yaml#/Dog
+sharedTuple:
+  description: ok
+  content:
+    application/json:
+      schema:
+        type: object
+        properties:
+          pets:
+            type: array
+            items: false
+            prefixItems: [*tuplePet, *tuplePet, *tuplePet]
+mixedTuple:
+  description: ok
+  content:
+    application/json:
+      schema:
+        type: object
+        properties:
+          pets:
+            type: array
+            items: false
+            prefixItems:
+              - *tuplePet
+              - oneOf: *pets
+                discriminator:
+                  propertyName: kind
+                  mapping: {kitten: ../pets.yaml#/Cat, pet: ../pets.yaml#/Dog}
+                  defaultMapping: ../pets.yaml#/Dog
+              - *tuplePet
+components:
+  schemas:
+    LocalPet: {$ref: ../pets.yaml#/Cat}

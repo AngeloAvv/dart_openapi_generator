@@ -1,0 +1,9 @@
+description: ok
+content:
+  application/json:
+    schema:
+      type: object
+      properties:
+        item: {$ref: item.yaml}
+        label: {type: string}
+      example: {$ref: './literal-example.yaml'}

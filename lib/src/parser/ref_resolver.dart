@@ -185,9 +185,14 @@ final class RefResolver {
     String ref,
     String callerPointer, {
     bool inherit = false,
-  }) {
-    final pointer = location(ref, callerPointer);
+  }) =>
+      _resolveAt(location(ref, callerPointer), callerPointer, inherit: inherit);
 
+  SchemaObject _resolveAt(
+    String pointer,
+    String callerPointer, {
+    bool inherit = false,
+  }) {
     if (!inherit && _replaced.containsKey(pointer)) {
       return _replaced[pointer]!;
     }
@@ -273,14 +278,64 @@ final class RefResolver {
         : null;
   }
 
-  String? pointerTargetName(String value, String callerPointer) {
+  /// The location used to resolve a discriminator mapping to a schema name,
+  /// or null when the caller uses the mapping text directly.
+  String? pointerTargetLocation(String value, String callerPointer) {
     final ref = _mappingReference(value, callerPointer);
     if (ref == null) return null;
     final pointer = location(ref, callerPointer);
     if (pointer.startsWith('#/') && _isComponentSchema(pointer.split('/'))) {
       return null;
     }
-    final target = resolve(ref, callerPointer);
+    return pointer;
+  }
+
+  /// The reference's identity for schema comparisons. Keep unresolved text
+  /// separate so schema parsing can report malformed references.
+  (String?, String?) referenceForComparison(String ref, String pointer) {
+    try {
+      return (location(ref, pointer), null);
+    } on OpenApiParseException {
+      return (null, ref);
+    }
+  }
+
+  /// The discriminator with references represented by their target identities.
+  Map<Object?, Object?> discriminatorForComparison(
+    Map<Object?, Object?> discriminator,
+    String pointer,
+  ) => {
+    ...discriminator,
+    if (discriminator['mapping'] case final Map mapping)
+      'mapping': {
+        for (final MapEntry(:key, :value) in mapping.entries)
+          key: _mappingTargetForComparison(
+            value,
+            '$pointer/mapping/${_encode('$key')}',
+          ),
+      },
+    if (discriminator['defaultMapping'] case final String target)
+      // A fragment-only default always resolves, including entry components.
+      'defaultMapping':
+          target.startsWith('#')
+              ? referenceForComparison(target, '$pointer/defaultMapping')
+              : _mappingTargetForComparison(target, '$pointer/defaultMapping'),
+  };
+
+  /// Keeps names and malformed values as written until schema parsing.
+  Object? _mappingTargetForComparison(Object? value, String pointer) {
+    try {
+      final target = pointerTargetLocation(value.toString(), pointer);
+      return target == null ? value : (target, null);
+    } on OpenApiParseException {
+      return value;
+    }
+  }
+
+  String? pointerTargetName(String value, String callerPointer) {
+    final pointer = pointerTargetLocation(value, callerPointer);
+    if (pointer == null) return null;
+    final target = _resolveAt(pointer, callerPointer);
     return isCyclicRef(target) ? cyclicRefTargetName(target) : target.name;
   }
 

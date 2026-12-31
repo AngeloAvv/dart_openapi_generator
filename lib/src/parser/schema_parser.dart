@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:convert';
 
 import '../model/all_of_flattening.dart';
@@ -1049,12 +1050,10 @@ final class SchemaParser {
     // `prefixItems` (3.1+) describes a tuple. Dart has no type for it, so it
     // is a list of the type every element shares, or of `Object?`.
     final tuple = _tupleOf(raw);
-    var itemPointer = '$pointer/items';
-    Object? itemSchema = itemsRaw;
-    if (tuple != null) {
-      itemSchema = _commonElement(raw, tuple);
-      itemPointer = '$pointer/prefixItems/0';
-    }
+    final (itemSchema, itemPointer) =
+        tuple == null
+            ? (itemsRaw, '$pointer/items')
+            : _commonElement(raw, tuple, pointer) ?? (null, '$pointer/items');
     final items =
         itemSchema is Map
             ? _parse(Map<String, dynamic>.from(itemSchema), itemPointer, null)
@@ -1081,15 +1080,19 @@ final class SchemaParser {
     return tuple is List && !specVersion.startsWith('3.0') ? tuple : null;
   }
 
-  /// The schema every element of the [tuple] array [raw] has, or `null` when
-  /// they differ.
+  /// The common element schema of the [tuple] array [raw] and its pointer,
+  /// or `null` when the element shapes differ.
   ///
   /// `items` describes the elements after the positions. There are none with
   /// `items: false`, or when `maxItems` allows no more than the positions;
   /// without `items` they can be anything. The result is `items` itself where
   /// it has the shared shape, so a schema typed by `items` alone does not
   /// change with what the comparison ignores.
-  Object? _commonElement(Map<dynamic, dynamic> raw, List<dynamic> tuple) {
+  (Object?, String)? _commonElement(
+    Map<dynamic, dynamic> raw,
+    List<dynamic> tuple,
+    String pointer,
+  ) {
     final maxItems = raw['maxItems'];
     final closed =
         raw['items'] == false || (maxItems is num && maxItems <= tuple.length);
@@ -1100,14 +1103,14 @@ final class SchemaParser {
       ),
       if (!closed) raw['items'],
     ];
-    final shapes = {for (final element in elements) _shapeOf(element)};
+    final shapes = {for (final element in elements) _shapeOf(element, pointer)};
     // `prefixItems` alone also allows non-arrays, yet on its own such a schema
     // is read as an object, which would fail to decode an array element.
     if (shapes.length != 1 || elements.any(_isUntypedTuple)) return null;
     final items = raw['items'];
-    return items is Map && shapes.contains(_shapeOf(items))
-        ? items
-        : elements.first;
+    return items is Map && shapes.contains(_shapeOf(items, pointer))
+        ? (items, '$pointer/items')
+        : (elements.first, '$pointer/prefixItems/0');
   }
 
   static bool _isUntypedTuple(Object? schema) =>
@@ -1163,13 +1166,30 @@ final class SchemaParser {
   ///
   /// `const` only types a schema with no `type`, and counts there as the type
   /// of its value. A tuple counts as the list of its common element.
-  String _shapeOf(Object? schema) {
+  /// [pointer] identifies the document that owns the schema and its inline
+  /// subschemas.
+  String _shapeOf(Object? schema, String pointer) {
     if (schema is! Map) return jsonEncode(schema);
     final entries = {
       for (final MapEntry(:key, :value) in schema.entries)
         if (!_annotationKeywords.contains(key) && !'$key'.startsWith('x-'))
           '$key': value,
     };
+    if (entries[r'$ref'] case final String ref) {
+      entries[r'$ref'] = _refResolver.referenceForComparison(ref, pointer);
+    }
+    if (entries['discriminator'] case final Map discriminator
+        when entries['oneOf'] is List || entries['anyOf'] is List) {
+      final normalized = _refResolver.discriminatorForComparison(
+        discriminator,
+        '$pointer/discriminator',
+      );
+      // JSON encoding preserves map insertion order.
+      if (normalized['mapping'] case final Map mapping) {
+        normalized['mapping'] = SplayTreeMap<String, Object?>.from(mapping);
+      }
+      entries['discriminator'] = SplayTreeMap<String, Object?>.from(normalized);
+    }
     // Only what is parsed as an array is compared as a tuple.
     final isArray = switch (entries['type']) {
       null => entries.containsKey('items'),
@@ -1180,23 +1200,26 @@ final class SchemaParser {
     if (tuple != null) {
       entries
         ..remove('prefixItems')
-        ..['items'] = _commonElement(schema, tuple) ?? const <String, Object>{};
+        ..['items'] =
+            _commonElement(schema, tuple, pointer)?.$1 ??
+            const <String, Object>{};
     }
     entries.remove('maxItems');
     if (!_typedFormats.contains(entries['format'])) entries.remove('format');
     for (final key in ['items', 'additionalProperties']) {
-      if (entries[key] is Map) entries[key] = _shapeOf(entries[key]);
+      if (entries[key] is Map) entries[key] = _shapeOf(entries[key], pointer);
     }
     for (final key in ['oneOf', 'anyOf', 'allOf']) {
       if (entries[key] case final List<dynamic> schemas) {
-        entries[key] = schemas.map(_shapeOf).toList();
+        entries[key] =
+            schemas.map((schema) => _shapeOf(schema, pointer)).toList();
       }
     }
     for (final key in ['properties', 'patternProperties']) {
       if (entries[key] case final Map<dynamic, dynamic> schemas) {
         final names = schemas.keys.map((name) => '$name').toList()..sort();
         entries[key] = [
-          for (final name in names) [name, _shapeOf(schemas[name])],
+          for (final name in names) [name, _shapeOf(schemas[name], pointer)],
         ];
       }
     }
@@ -1215,9 +1238,15 @@ final class SchemaParser {
         ..['type'] = constType;
     }
     final keys = entries.keys.toList()..sort();
-    return jsonEncode([
-      for (final key in keys) [key, entries[key]],
-    ]);
+    return jsonEncode(
+      [
+        for (final key in keys) [key, entries[key]],
+      ],
+      toEncodable: (reference) {
+        final (target, raw) = reference as (String?, String?);
+        return [target, raw];
+      },
+    );
   }
 
   /// The types of the tuple positions, for documentation.
