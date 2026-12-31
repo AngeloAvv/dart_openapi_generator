@@ -103,6 +103,16 @@ components:
           patternProperties:
             '^d-': {type: number, format: double}
             '^n-': {type: number}
+        doubleLists:
+          type: object
+          patternProperties:
+            '^d-': {type: array, items: {type: number, format: double}}
+            '^n-': {type: array, items: {type: number}}
+        numberLists:
+          type: object
+          patternProperties:
+            '^n-': {type: array, items: {type: number}}
+            '^d-': {type: array, items: {type: number, format: double}}
         amounts:
           type: object
           patternProperties:

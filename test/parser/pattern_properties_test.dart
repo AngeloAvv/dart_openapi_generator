@@ -117,6 +117,35 @@ void main() {
     );
   });
 
+  test('a plain number keeps its precision in arrays and maps too', () {
+    const plain = {'type': 'number'};
+    const formatted = {'type': 'number', 'format': 'double'};
+    Map<String, Object?> nested(Map<String, Object?> number) => {
+      'type': 'array',
+      'items': {
+        'type': ['object', 'null'],
+        'additionalProperties': {'type': 'array', 'items': number},
+      },
+    };
+    String? formatOf(Object? extras) {
+      final map = (extras as ArraySchema).items as ObjectSchema;
+      expect(map.isNullable, isTrue);
+      final numbers = map.additionalProperties as ArraySchema;
+      return (numbers.items as PrimitiveSchema).format;
+    }
+
+    for (final (first, second) in [(plain, formatted), (formatted, plain)]) {
+      expect(
+        formatOf(_extras({'^a-': nested(first), '^b-': nested(second)})),
+        isNull,
+      );
+    }
+    expect(
+      formatOf(_extras({'^a-': nested(formatted), '^b-': nested(formatted)})),
+      'double',
+    );
+  });
+
   test('an integer and a decimal stay apart', () {
     expect(
       _extras({
@@ -253,6 +282,14 @@ void main() {
     });
 
     test('are untyped when one allows any other key', () {
+      // Nothing to combine: the member keeps its plain `true`.
+      expect(
+        merged([
+          {...strings, 'additionalProperties': true},
+          {'type': 'object'},
+        ]),
+        isTrue,
+      );
       expect(
         merged([
           strings,

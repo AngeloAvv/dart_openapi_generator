@@ -1483,18 +1483,59 @@ final class SchemaParser {
 
   /// The schema for the values of both [known] and [other], which have the same
   /// [_valueTypeOf].
-  static SchemaObject _sharedValue(SchemaObject known, SchemaObject other) {
-    bool isDouble(SchemaObject schema) =>
-        schema is PrimitiveSchema &&
-        (schema.format == 'double' || schema.format == 'float');
-    return switch (known) {
-      // An inline enum is its wire value in a map, whatever its constants.
-      EnumSchema(name: null) => PrimitiveSchema(primitiveType: known.enumType),
-      // A `double` would round the large integers a plain `number` keeps.
-      PrimitiveSchema(name: null) when isDouble(known) && !isDouble(other) =>
-        PrimitiveSchema(primitiveType: known.primitiveType),
-      _ => known,
-    };
+  static SchemaObject _sharedValue(
+    SchemaObject known,
+    SchemaObject other,
+  ) => switch (known) {
+    // An inline enum is its wire value in a map, whatever its constants.
+    EnumSchema(name: null) => PrimitiveSchema(primitiveType: known.enumType),
+    _ => _widenDoubles(known, other),
+  };
+
+  /// [known], with a plain `number` where [other], of the same [_typeKey], has
+  /// one: a `double` would round the large integers it keeps.
+  ///
+  /// Only the items of arrays and the values of maps are looked at: anywhere
+  /// else a plain `number` is a `double` too.
+  static SchemaObject _widenDoubles(SchemaObject known, SchemaObject other) {
+    bool isDouble(PrimitiveSchema schema) =>
+        schema.format == 'double' || schema.format == 'float';
+    switch ((known, other)) {
+      case (PrimitiveSchema(name: null), final PrimitiveSchema plain)
+          when isDouble(known as PrimitiveSchema) && !isDouble(plain):
+        return PrimitiveSchema(
+          primitiveType: known.primitiveType,
+          isNullable: known.isNullable,
+        );
+      case (ArraySchema(name: null, :final items), final ArraySchema array):
+        final widened = _widenDoubles(items, array.items);
+        if (identical(widened, items)) return known;
+        return ArraySchema(
+          description: known.description,
+          isNullable: known.isNullable,
+          items: widened,
+        );
+      case (
+        ObjectSchema(
+          name: null,
+          properties: [],
+          additionalProperties: final SchemaObject value,
+        ),
+        ObjectSchema(additionalProperties: final SchemaObject otherValue),
+      ):
+        final widened = _widenDoubles(value, otherValue);
+        if (identical(widened, value)) return known;
+        return ObjectSchema(
+          description: known.description,
+          isNullable: known.isNullable,
+          properties: const [],
+          required: (known as ObjectSchema).required,
+          additionalProperties: widened,
+          hasOpenPatterns: known.hasOpenPatterns,
+        );
+      default:
+        return known;
+    }
   }
 
   /// A key equal for the map values of one Dart type, nullable or not.

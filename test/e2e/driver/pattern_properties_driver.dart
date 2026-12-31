@@ -51,10 +51,20 @@ void main(List<String> args, SendPort port) {
   final wrapper = Wrapper.fromJson({
     'item': {'id': 1, 'x-a': 'one'},
     'precise': {'d-a': 1.5, 'n-b': 9007199254740993},
+    'doubleLists': {
+      'd-a': [1.5],
+      'n-b': [9007199254740993],
+    },
+    'numberLists': {
+      'd-a': [1.5],
+      'n-b': [9007199254740993],
+    },
     'amounts': {'i-a': 1, 'd-b': 2.5},
   });
   final Map<String, String> _ = wrapper.item!.additionalProperties;
   final Map<String, num> _ = wrapper.precise!;
+  final Map<String, List<num>> _ = wrapper.doubleLists!;
+  final Map<String, List<num>> _ = wrapper.numberLists!;
   final Map<String, WrapperAmountsValue> _ = wrapper.amounts!;
   final pet = Pet.fromJson({'kind': 'Dog', 's-a': 'one', 'n-b': 1});
   port.send([
