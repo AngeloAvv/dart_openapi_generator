@@ -1393,7 +1393,13 @@ final class SchemaParser {
     } else {
       common = _commonValue([for (final t in typed) t.value], '$pointer/allOf');
     }
-    if (typed.isNotEmpty && identical(common, typed.first.value)) return;
+    // The first type is already the right one, and is known to cover every key
+    // or not: a composition this one is a member of depends on it.
+    if (typed.isNotEmpty &&
+        identical(common, typed.first.value) &&
+        typed.first.isOpen == (covering == null)) {
+      return;
+    }
     for (final (i, schema) in schemas.indexed) {
       // Its own type is not used: no class must be made of it.
       if (schema is ObjectSchema && schema.name == null) {
@@ -1512,8 +1518,13 @@ final class SchemaParser {
       ArraySchema(:final items) => 'array ${jsonEncode(member(items))}',
       AllOfSchema(:final schemas) =>
         'allOf ${jsonEncode(schemas.map(member).toList())}',
-      OneOfSchema(:final variants, :final discriminatorPropertyName) =>
-        'oneOf ${jsonEncode([discriminatorPropertyName, ...variants.map(member)])}',
+      OneOfSchema(:final variants, :final discriminatorMapping) =>
+        'oneOf ${jsonEncode([
+          schema.discriminatorPropertyName,
+          schema.discriminatorDefaultMapping,
+          for (final value in (discriminatorMapping?.keys.toList() ?? [])..sort()) [value, discriminatorMapping![value]],
+          variants.map(member).toList(),
+        ])}',
       ObjectSchema(
         :final properties,
         :final required,

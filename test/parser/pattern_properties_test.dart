@@ -127,6 +127,59 @@ void main() {
     );
   });
 
+  test('unions with different discriminator mappings stay apart', () {
+    const sourceMap = SourceMap.empty();
+    Object? extras(List<Map<String, String>> mappings) {
+      final pet = {
+        'type': 'object',
+        'required': ['kind'],
+        'properties': {'kind': text},
+      };
+      final schema = SchemaParser(
+        sourceMap,
+        RefResolver({
+          'components': {
+            'schemas': {'Cat': pet, 'Dog': pet},
+          },
+        }, sourceMap),
+        specVersion: '3.1.0',
+      ).parse({
+        'type': 'object',
+        'patternProperties': {
+          for (final (i, mapping) in mappings.indexed)
+            '^$i-': {
+              'oneOf': [
+                {r'$ref': '#/components/schemas/Cat'},
+                {r'$ref': '#/components/schemas/Dog'},
+              ],
+              'discriminator': {'propertyName': 'kind', 'mapping': mapping},
+            },
+        },
+      }, '#');
+      return (schema as ObjectSchema).additionalProperties;
+    }
+
+    const cat = '#/components/schemas/Cat';
+    const dog = '#/components/schemas/Dog';
+    Matcher variants(Matcher first) =>
+        isA<OneOfSchema>().having((s) => s.variants.first, 'first', first);
+    expect(
+      extras([
+        {'cat-v1': cat, 'dog': dog},
+        {'cat-v2': cat, 'dog': dog},
+      ]),
+      variants(isA<OneOfSchema>()),
+    );
+    // The order of the entries does not matter.
+    expect(
+      extras([
+        {'cat': cat, 'dog': dog},
+        {'dog': dog, 'cat': cat},
+      ]),
+      variants(isA<ObjectSchema>()),
+    );
+  });
+
   group('allOf members', () {
     Object? merged(List<Map<String, Object?>> members) =>
         flattenAllOf(
@@ -166,6 +219,37 @@ void main() {
       final typed = {'type': 'object', 'additionalProperties': integer};
       expect(merged([strings, typed]), _primitive('integer'));
       expect(merged([typed, strings]), _primitive('integer'));
+    });
+
+    test('keep a covering type the patterns share, in a nested allOf', () {
+      const sourceMap = SourceMap.empty();
+      const ref = {r'$ref': '#/components/schemas/Text'};
+      final schema = SchemaParser(
+        sourceMap,
+        RefResolver({
+          'components': {
+            'schemas': {'Text': text},
+          },
+        }, sourceMap),
+        specVersion: '3.1.0',
+      ).parse({
+        'allOf': [
+          {
+            'allOf': [
+              {
+                'type': 'object',
+                'patternProperties': {'^s-': ref},
+              },
+              {'type': 'object', 'additionalProperties': ref},
+            ],
+          },
+          integers,
+        ],
+      }, '#');
+      expect(
+        flattenAllOf(schema as AllOfSchema).additionalProperties,
+        _primitive('string'),
+      );
     });
 
     test('are untyped when one allows any other key', () {
