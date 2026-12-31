@@ -102,9 +102,15 @@ void main() {
   test('a plain number keeps its precision beside a double', () {
     const plain = {'type': 'number'};
     const formatted = {'type': 'number', 'format': 'double'};
+    const constants = {
+      'type': 'number',
+      'enum': [9007199254740993],
+    };
     for (final patterns in [
       {'^a-': plain, '^b-': formatted},
       {'^a-': formatted, '^b-': plain},
+      {'^a-': constants, '^b-': formatted},
+      {'^a-': formatted, '^b-': constants},
     ]) {
       expect(
         _extras(patterns),

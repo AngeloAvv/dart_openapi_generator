@@ -1498,13 +1498,15 @@ final class SchemaParser {
   /// Only the items of arrays and the values of maps are looked at: anywhere
   /// else a plain `number` is a `double` too.
   static SchemaObject _widenDoubles(SchemaObject known, SchemaObject other) {
-    bool isDouble(PrimitiveSchema schema) =>
-        schema.format == 'double' || schema.format == 'float';
+    bool isDouble(SchemaObject schema) =>
+        schema is PrimitiveSchema &&
+        (schema.format == 'double' || schema.format == 'float');
     switch ((known, other)) {
-      case (PrimitiveSchema(name: null), final PrimitiveSchema plain)
-          when isDouble(known as PrimitiveSchema) && !isDouble(plain):
+      // [other] can be an inline enum of numbers, which keeps them as they are.
+      case (PrimitiveSchema(name: null, :final primitiveType), _)
+          when isDouble(known) && !isDouble(other):
         return PrimitiveSchema(
-          primitiveType: known.primitiveType,
+          primitiveType: primitiveType,
           isNullable: known.isNullable,
         );
       case (ArraySchema(name: null, :final items), final ArraySchema array):

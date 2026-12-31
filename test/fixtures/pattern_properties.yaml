@@ -103,6 +103,16 @@ components:
           patternProperties:
             '^d-': {type: number, format: double}
             '^n-': {type: number}
+        doubleOrEnum:
+          type: object
+          patternProperties:
+            '^d-': {type: number, format: double}
+            '^e-': {type: number, enum: [9007199254740993]}
+        enumOrDouble:
+          type: object
+          patternProperties:
+            '^e-': {type: number, enum: [9007199254740993]}
+            '^d-': {type: number, format: double}
         doubleLists:
           type: object
           patternProperties:

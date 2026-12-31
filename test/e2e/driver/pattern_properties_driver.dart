@@ -51,6 +51,8 @@ void main(List<String> args, SendPort port) {
   final wrapper = Wrapper.fromJson({
     'item': {'id': 1, 'x-a': 'one'},
     'precise': {'d-a': 1.5, 'n-b': 9007199254740993},
+    'doubleOrEnum': {'d-a': 1.5, 'e-b': 9007199254740993},
+    'enumOrDouble': {'d-a': 1.5, 'e-b': 9007199254740993},
     'doubleLists': {
       'd-a': [1.5],
       'n-b': [9007199254740993],
@@ -63,6 +65,8 @@ void main(List<String> args, SendPort port) {
   });
   final Map<String, String> _ = wrapper.item!.additionalProperties;
   final Map<String, num> _ = wrapper.precise!;
+  final Map<String, num> _ = wrapper.doubleOrEnum!;
+  final Map<String, num> _ = wrapper.enumOrDouble!;
   final Map<String, List<num>> _ = wrapper.doubleLists!;
   final Map<String, List<num>> _ = wrapper.numberLists!;
   final Map<String, WrapperAmountsValue> _ = wrapper.amounts!;

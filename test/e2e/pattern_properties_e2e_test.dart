@@ -40,6 +40,8 @@ void main() {
         {
           'item': {'id': 1, 'x-a': 'one'},
           'precise': {'d-a': 1.5, 'n-b': 9007199254740993},
+          'doubleOrEnum': {'d-a': 1.5, 'e-b': 9007199254740993},
+          'enumOrDouble': {'d-a': 1.5, 'e-b': 9007199254740993},
           'doubleLists': {
             'd-a': [1.5],
             'n-b': [9007199254740993],
