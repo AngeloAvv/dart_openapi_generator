@@ -429,8 +429,8 @@ final class SchemaParser {
         (name != null ||
             !wrapsReference ||
             (!isParameter &&
-                siblingProperties is Map &&
-                siblingProperties.isNotEmpty)) &&
+                ((siblingProperties is Map && siblingProperties.isNotEmpty) ||
+                    _patternsOf(raw) != null))) &&
         (addsMembers || definesObject);
     final sibling =
         hasSiblings
@@ -475,6 +475,7 @@ final class SchemaParser {
       schemas.removeWhere(untypedMembers.contains);
       schemas.insert(0, sibling);
     }
+    _combinePatterns(schemas, pointer);
     // A component that only wraps an inline enum is that enum: an object class
     // would have no fields to hold the wire value.
     if (name != null && schemas.length == 1) {
@@ -869,6 +870,7 @@ final class SchemaParser {
         properties: schema.properties,
         required: schema.required,
         additionalProperties: schema.additionalProperties,
+        hasOpenPatterns: schema.hasOpenPatterns,
       ),
       EnumSchema() => EnumSchema(
         name: name,
@@ -1305,6 +1307,8 @@ final class SchemaParser {
       properties: properties,
       required: requiredList,
       additionalProperties: _parseExtras(raw, pointer),
+      hasOpenPatterns:
+          _patternsOf(raw) != null && raw['additionalProperties'] is! Map,
       isNullable: isNullable,
     );
   }
@@ -1335,7 +1339,7 @@ final class SchemaParser {
           (value, '$pointer/patternProperties/${_encode('$key')}'),
       if (additional is Map) (additional, '$pointer/additionalProperties'),
     ];
-    final values = <(Map<String, dynamic>, SchemaObject)>[];
+    final values = <SchemaObject>[];
     var untyped = false;
     for (final (value, valuePointer) in sources) {
       switch (value) {
@@ -1345,8 +1349,9 @@ final class SchemaParser {
         case true:
           untyped = true;
         case Map():
-          final valueRaw = Map<String, dynamic>.from(value);
-          values.add((valueRaw, _parse(valueRaw, valuePointer, null)));
+          values.add(
+            _parse(Map<String, dynamic>.from(value), valuePointer, null),
+          );
         default:
           throw OpenApiParseException(
             'A "patternProperties" value must be a schema.',
@@ -1358,71 +1363,168 @@ final class SchemaParser {
     if (additional == true) return true;
     if (untyped) return const AnySchema();
     if (values.isEmpty) return additional is bool ? additional : null;
-    if (values.length == 1) return values.single.$2;
+    if (values.length == 1) return values.single;
     return _commonValue(values, '$pointer/patternProperties');
   }
 
-  /// The schema of a map whose values are each described by one of [values],
-  /// pairs of a raw schema and its parsed form: the one they share, or else
-  /// their union.
-  SchemaObject _commonValue(
-    List<(Map<String, dynamic>, SchemaObject)> values,
-    String pointer,
-  ) {
-    if (values.any((value) => isUntypedSchema(value.$2))) {
-      return const AnySchema();
+  /// Gives the `allOf` members [schemas] one type for their undeclared keys
+  /// when `patternProperties` type them: each member describes keys of its own,
+  /// while a merged object only keeps the first type.
+  ///
+  /// A typed `additionalProperties` describes every undeclared key, so it wins
+  /// over the patterns of the other members.
+  void _combinePatterns(List<SchemaObject> schemas, String pointer) {
+    final sources = [
+      for (final schema in schemas)
+        if (_extrasSource(schema) case final source?) source,
+    ];
+    if (sources.length < 2 || !sources.any((s) => s.hasOpenPatterns)) return;
+    final typed = [
+      for (final source in sources)
+        if (source.additionalProperties case final SchemaObject value)
+          (value: value, isOpen: source.hasOpenPatterns),
+    ];
+    final covering = typed.where((t) => !t.isOpen).firstOrNull;
+    final SchemaObject common;
+    if (covering != null) {
+      common = covering.value;
+    } else if (sources.any((s) => s.additionalProperties == true)) {
+      common = const AnySchema();
+    } else {
+      common = _commonValue([for (final t in typed) t.value], '$pointer/allOf');
     }
-    final variants = <String, SchemaObject>{};
+    if (typed.isNotEmpty && identical(common, typed.first.value)) return;
+    for (final (i, schema) in schemas.indexed) {
+      // Its own type is not used: no class must be made of it.
+      if (schema is ObjectSchema && schema.name == null) {
+        schemas[i] = ObjectSchema(
+          description: schema.description,
+          isNullable: schema.isNullable,
+          properties: schema.properties,
+          required: schema.required,
+        );
+      }
+    }
+    // The first type is the one the merged object keeps.
+    schemas.insert(
+      0,
+      ObjectSchema(
+        properties: const [],
+        required: const [],
+        additionalProperties: common,
+        hasOpenPatterns: covering == null,
+      ),
+    );
+  }
+
+  /// The object that gives the `allOf` member [schema] the type of its
+  /// undeclared keys: itself, or the one a nested `allOf` keeps.
+  static ObjectSchema? _extrasSource(SchemaObject schema) {
+    final seen = Set<AllOfSchema>.identity();
+    Iterable<ObjectSchema> objects(SchemaObject member) => switch (member) {
+      ObjectSchema() => [member],
+      AllOfSchema() when seen.add(member) => member.schemas.expand(objects),
+      _ => const [],
+    };
+    final all = objects(schema).toList();
+    return all
+            .where((o) => o.additionalProperties is SchemaObject)
+            .firstOrNull ??
+        all.where((o) => o.additionalProperties == true).firstOrNull;
+  }
+
+  /// The schema of a map whose values are each described by one of [values]:
+  /// the one they share, or else their union.
+  SchemaObject _commonValue(List<SchemaObject> values, String pointer) {
+    if (values.any(isUntypedSchema)) return const AnySchema();
+    final byType = <String, SchemaObject>{};
     var isNullable = false;
-    for (final (raw, schema) in values) {
+    for (final schema in values) {
       if (aliasTarget(schema) is NullSchema) {
         isNullable = true;
         continue;
       }
       isNullable = isNullable || isNullableThroughAliases(schema);
-      variants.update(
-        _valueTypeOf(raw, schema),
-        // An inline enum is its wire value in a map, whatever its constants.
-        (known) =>
-            known is EnumSchema && known.name == null
-                ? PrimitiveSchema(primitiveType: known.enumType)
-                : known,
+      byType.update(
+        _valueTypeOf(schema),
+        (known) => _sharedValue(known, schema),
         ifAbsent: () => schema,
       );
     }
+    final variants = byType.values.toList();
     if (variants.isEmpty) return const NullSchema();
-    final common = _buildUnion(
-      const {},
-      pointer,
-      null,
-      variants.values.toList(),
-      keyword: 'anyOf',
+    if (variants.length == 1) {
+      return _collapseBranch(variants.single, null, isNullable);
+    }
+    // A `decimal` is no `num`.
+    if (_isIntegerOrNumber(variants) &&
+        !variants.any(
+          (v) => v is PrimitiveSchema && _typedFormats.contains(v.format),
+        )) {
+      return PrimitiveSchema(
+        primitiveType: numericPrimitiveType,
+        isNullable: isNullable,
+      );
+    }
+    final union = OneOfSchema(
+      isAnyOf: true,
       isNullable: isNullable,
-      sourceIndices: [for (var i = 0; i < variants.length; i++) i],
+      variants: variants,
     );
-    if (common is OneOfSchema) _declaredAt[common] = pointer;
-    return common;
+    _declaredAt[union] = pointer;
+    return union;
+  }
+
+  /// The schema for the values of both [known] and [other], which have the same
+  /// [_valueTypeOf].
+  static SchemaObject _sharedValue(SchemaObject known, SchemaObject other) {
+    bool isDouble(SchemaObject schema) =>
+        schema is PrimitiveSchema &&
+        (schema.format == 'double' || schema.format == 'float');
+    return switch (known) {
+      // An inline enum is its wire value in a map, whatever its constants.
+      EnumSchema(name: null) => PrimitiveSchema(primitiveType: known.enumType),
+      // A `double` would round the large integers a plain `number` keeps.
+      PrimitiveSchema(name: null) when isDouble(known) && !isDouble(other) =>
+        PrimitiveSchema(primitiveType: known.primitiveType),
+      _ => known,
+    };
   }
 
   /// A key equal for the map values of one Dart type, nullable or not.
-  String _valueTypeOf(Map<String, dynamic> raw, SchemaObject schema) {
+  static String _valueTypeOf(SchemaObject schema) => switch (schema) {
+    EnumSchema(name: null, :final enumType) => enumType,
+    _ => _typeKey(schema),
+  };
+
+  static String _typeKey(SchemaObject schema) {
     if (isCyclicRef(schema)) return 'model ${cyclicRefTargetName(schema)}';
     if (schema.name case final name?) return 'model $name';
+    String member(SchemaObject part) =>
+        '${_typeKey(part)}${isNullableThroughAliases(part) ? '?' : ''}';
     return switch (schema) {
-      EnumSchema(:final enumType) => enumType,
+      EnumSchema(:final enumType, :final values) =>
+        '$enumType ${jsonEncode(values)}',
       PrimitiveSchema(:final primitiveType, :final format) =>
         _typedFormats.contains(format)
             ? '$primitiveType $format'
             : primitiveType,
-      _ => _shapeOf({
-        for (final MapEntry(:key, :value) in raw.entries)
-          if (key != 'nullable')
-            key: switch (value) {
-              [final type, 'null'] ||
-              ['null', final type] when key == 'type' => type,
-              _ => value,
-            },
-      }),
+      ArraySchema(:final items) => 'array ${jsonEncode(member(items))}',
+      AllOfSchema(:final schemas) =>
+        'allOf ${jsonEncode(schemas.map(member).toList())}',
+      OneOfSchema(:final variants, :final discriminatorPropertyName) =>
+        'oneOf ${jsonEncode([discriminatorPropertyName, ...variants.map(member)])}',
+      ObjectSchema(
+        :final properties,
+        :final required,
+        additionalProperties: final extras,
+      ) =>
+        'object ${jsonEncode([
+          for (final p in properties) [p.specName, member(p.schema), p.isReadOnly, p.isWriteOnly, '${p.constraints['default']}'],
+          [...required]..sort(),
+          extras is SchemaObject ? member(extras) : extras,
+        ])}',
+      _ => '${schema.runtimeType}',
     };
   }
 
@@ -1449,6 +1551,7 @@ final class SchemaParser {
                     suffix: 'Value',
                   )
                   : additionalProperties,
+          hasOpenPatterns: schema.hasOpenPatterns,
         );
       case ArraySchema(:final items):
         return ArraySchema(
@@ -1569,6 +1672,7 @@ final class SchemaParser {
           isNullable: inline.isNullable,
           properties: const [],
           required: inline.required,
+          hasOpenPatterns: inline.hasOpenPatterns,
           additionalProperties: _nameInline(
             value,
             owner,

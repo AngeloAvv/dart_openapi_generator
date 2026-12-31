@@ -35,6 +35,15 @@ void main() {
         },
         {'id': 1, 'x-a': 'one'},
         {'id': 1, 'x-a': true},
+        {'s-a': 'one', 'n-b': 1},
+        {'id': 1, 'x-a': 'one', 'n-b': 1},
+        {
+          'item': {'id': 1, 'x-a': 'one'},
+          'precise': {'d-a': 1.5, 'n-b': 9007199254740993},
+          'amounts': {'i-a': 1, 'd-b': 2.5},
+        },
+        true,
+        {'kind': 'Dog', 's-a': 'one', 'n-b': 1},
       ],
     );
   });

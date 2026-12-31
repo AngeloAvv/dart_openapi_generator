@@ -34,11 +34,15 @@ sealed class SchemaObject {
 ///   - `true`  → free-form map allowed (`Map<String, dynamic>`)
 ///   - `false` → no additional properties beyond declared ones
 ///   - [SchemaObject] → typed additional properties (`Map<String, T>`)
+/// [hasOpenPatterns] is whether `patternProperties` describe some of the
+/// undeclared keys and no typed `additionalProperties` describes the others:
+/// another member of an `allOf` can then give them a type of its own.
 @immutable
 final class ObjectSchema extends SchemaObject {
   final List<SchemaProperty> properties;
   final List<String> required;
   final Object? additionalProperties; // bool | SchemaObject | null
+  final bool hasOpenPatterns;
 
   const ObjectSchema({
     super.name,
@@ -47,6 +51,7 @@ final class ObjectSchema extends SchemaObject {
     required this.properties,
     required this.required,
     this.additionalProperties,
+    this.hasOpenPatterns = false,
   });
 }
 

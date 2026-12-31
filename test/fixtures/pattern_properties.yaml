@@ -74,6 +74,54 @@ components:
         id: {type: integer}
       patternProperties:
         '^x-': {type: string}
+    IntPatterns:
+      type: object
+      patternProperties:
+        '^n-': {type: integer}
+    InlineMembers:
+      allOf:
+        - type: object
+          patternProperties:
+            '^s-': {type: string}
+        - type: object
+          patternProperties:
+            '^n-': {type: integer}
+    ReferencedMembers:
+      allOf:
+        - $ref: '#/components/schemas/Extended'
+        - $ref: '#/components/schemas/IntPatterns'
+    Wrapper:
+      type: object
+      properties:
+        item:
+          allOf:
+            - $ref: '#/components/schemas/Item'
+          patternProperties:
+            '^x-': {type: string}
+        precise:
+          type: object
+          patternProperties:
+            '^d-': {type: number, format: double}
+            '^n-': {type: number}
+        amounts:
+          type: object
+          patternProperties:
+            '^i-': {type: integer}
+            '^d-': {type: number, format: decimal}
+    Pet:
+      type: object
+      required: [kind]
+      properties:
+        kind: {type: string}
+      patternProperties:
+        '^s-': {type: string}
+      discriminator: {propertyName: kind}
+    Dog:
+      allOf:
+        - $ref: '#/components/schemas/Pet'
+        - type: object
+          patternProperties:
+            '^n-': {type: integer}
     Composed:
       allOf:
         - $ref: '#/components/schemas/Item'

@@ -42,5 +42,29 @@ void main(List<String> args, SendPort port) {
   final Map<String, String> _ = extended.additionalProperties;
   final composed = Composed.fromJson({'id': 1, 'x-a': true});
   final Map<String, bool> _ = composed.additionalProperties;
-  port.send([config.toJson(), extended.toJson(), composed.toJson()]);
+  final inline = InlineMembers.fromJson({'s-a': 'one', 'n-b': 1});
+  final referenced = ReferencedMembers.fromJson({
+    'id': 1,
+    'x-a': 'one',
+    'n-b': 1,
+  });
+  final wrapper = Wrapper.fromJson({
+    'item': {'id': 1, 'x-a': 'one'},
+    'precise': {'d-a': 1.5, 'n-b': 9007199254740993},
+    'amounts': {'i-a': 1, 'd-b': 2.5},
+  });
+  final Map<String, String> _ = wrapper.item!.additionalProperties;
+  final Map<String, num> _ = wrapper.precise!;
+  final Map<String, WrapperAmountsValue> _ = wrapper.amounts!;
+  final pet = Pet.fromJson({'kind': 'Dog', 's-a': 'one', 'n-b': 1});
+  port.send([
+    config.toJson(),
+    extended.toJson(),
+    composed.toJson(),
+    inline.toJson(),
+    referenced.toJson(),
+    wrapper.toJson(),
+    pet is Dog,
+    pet.toJson(),
+  ]);
 }

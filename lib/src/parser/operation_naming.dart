@@ -202,6 +202,7 @@ List<OperationItem> withOwnMultipartModels(List<OperationItem> operations) {
       properties: schema.properties,
       required: schema.required,
       additionalProperties: schema.additionalProperties,
+      hasOpenPatterns: schema.hasOpenPatterns,
     ),
     AllOfSchema() => AllOfSchema(
       description: schema.description,

@@ -1,3 +1,4 @@
+import 'package:dart_openapi_generator/src/model/all_of_flattening.dart';
 import 'package:dart_openapi_generator/src/model/openapi_parse_exception.dart';
 import 'package:dart_openapi_generator/src/model/schema_object.dart';
 import 'package:dart_openapi_generator/src/parser/ref_resolver.dart';
@@ -96,6 +97,86 @@ void main() {
       }),
       _primitive(numericPrimitiveType),
     );
+  });
+
+  test('a plain number keeps its precision beside a double', () {
+    const plain = {'type': 'number'};
+    const formatted = {'type': 'number', 'format': 'double'};
+    for (final patterns in [
+      {'^a-': plain, '^b-': formatted},
+      {'^a-': formatted, '^b-': plain},
+    ]) {
+      expect(
+        _extras(patterns),
+        isA<PrimitiveSchema>().having((s) => s.format, 'format', isNull),
+      );
+    }
+    expect(
+      _extras({'^a-': formatted, '^b-': formatted}),
+      isA<PrimitiveSchema>().having((s) => s.format, 'format', 'double'),
+    );
+  });
+
+  test('an integer and a decimal stay apart', () {
+    expect(
+      _extras({
+        '^i-': integer,
+        '^d-': {'type': 'number', 'format': 'decimal'},
+      }),
+      isA<OneOfSchema>(),
+    );
+  });
+
+  group('allOf members', () {
+    Object? merged(List<Map<String, Object?>> members) =>
+        flattenAllOf(
+          _parse({'allOf': members}) as AllOfSchema,
+        ).additionalProperties;
+    const strings = {
+      'type': 'object',
+      'patternProperties': {'^s-': text},
+    };
+    const integers = {
+      'type': 'object',
+      'patternProperties': {'^n-': integer},
+    };
+
+    test('combine their patterns, nested ones too', () {
+      final union = isA<OneOfSchema>().having((s) => s.variants, 'variants', [
+        _primitive('string'),
+        _primitive('integer'),
+      ]);
+      expect(merged([strings, integers]), union);
+      expect(
+        merged([
+          strings,
+          {
+            'allOf': [
+              {'type': 'object'},
+              integers,
+            ],
+          },
+        ]),
+        union,
+      );
+      expect(merged([strings, strings]), _primitive('string'));
+    });
+
+    test('keep a typed additionalProperties, which covers every key', () {
+      final typed = {'type': 'object', 'additionalProperties': integer};
+      expect(merged([strings, typed]), _primitive('integer'));
+      expect(merged([typed, strings]), _primitive('integer'));
+    });
+
+    test('are untyped when one allows any other key', () {
+      expect(
+        merged([
+          strings,
+          {'type': 'object', 'additionalProperties': true},
+        ]),
+        isA<AnySchema>(),
+      );
+    });
   });
 
   test('boolean and untyped schemas', () {

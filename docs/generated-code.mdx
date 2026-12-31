@@ -408,7 +408,8 @@ unioned. The resulting class has the same structure as a plain object class.
 A member that is itself an `allOf` (a `$ref` to a parent that extends another schema) is
 flattened recursively, so in a chain `Dog` → `Pet` → `Entity` the class `Dog` has the
 properties and `required` names of all three. A member's `additionalProperties` is kept
-(the first typed one wins). A member that cannot be merged into an object, such as a `oneOf`,
+(the first typed one wins); without a typed one, the undeclared keys have the common type, or the
+union, of the `patternProperties` of every member. A member that cannot be merged into an object, such as a `oneOf`,
 `anyOf`, array or primitive, is skipped with a build warning naming the schema. An `anyOf` of
 a single `$ref` and `{type: 'null'}` is that `$ref`, so it is merged like one.
 
