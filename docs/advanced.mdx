@@ -395,6 +395,7 @@ Every generated multipart method states this in its dartdoc.
 | Feature | Support |
 |---------|---------|
 | `object` (with `properties`, `required`, `additionalProperties`) | Supported |
+| `patternProperties` (3.1+) | `Map<String, T>`, with the type the pattern schemas and a typed `additionalProperties` share, or a union of them; the patterns are not enforced |
 | `array` (with `items`) | Supported |
 | `array` without `items` (3.1+) | `List<Object?>`; OpenAPI 3.0 requires `items` |
 | `prefixItems` tuple (3.1+) | `List<T>` when every element it allows (positions, plus `items` or a `maxItems` that rules out trailing ones) has the same type, otherwise `List<Object?>`; position types are documented, not validated |

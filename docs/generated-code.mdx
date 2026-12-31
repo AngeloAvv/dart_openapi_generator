@@ -363,6 +363,14 @@ The values keep what the JSON carries:
 
 The first two rules also apply to the values of a map that is a response body.
 
+From OpenAPI 3.1, `patternProperties` types a map too: `{'^x-': {type: string}}` gives
+`Map<String, String>`. When there are several patterns, or a typed `additionalProperties` beside
+them, the values have the type they all share, or else a union of them (`<Owner><Property>Value`).
+`additionalProperties: true` beside them leaves the values untyped. The patterns are not enforced:
+every undeclared key is read as that type, including one that matches no pattern, so a value of
+another type under such a key fails to decode. In an object with `properties`, this is the type of
+its `additionalProperties` field.
+
 This is about map values and undeclared keys. The declared properties of those models, and the
 branches of a union, have the types they have everywhere else.
 
@@ -384,11 +392,11 @@ JSON-encoded (`"on"` is sent, not `on`), so it arrives as a JSON string; a `Uint
 `Stream<List<int>>` is sent as it is, and an omitted optional body is not sent. A form or multipart
 body typed by an untyped schema is sent as it is as well. A component that is itself untyped, or an
 `allOf` of only untyped schemas, becomes `typedef Name = Object?;`; beside `type: object`,
-`properties`, `required` or `additionalProperties` it stays an object. A union with an untyped
+`properties`, `required`, `additionalProperties` or `patternProperties` it stays an object. A union with an untyped
 branch accepts `null`: a required property of that type only needs its key to be present.
 Equality of such a field compares the values with `==`, so two equal lists held as `Object?`
 are not equal unless they are the same instance. A schema with `properties`,
-`additionalProperties` or `required` and no `type` is still an object.
+`additionalProperties`, `patternProperties` or `required` and no `type` is still an object.
 
 ## Model: allOf
 
@@ -400,7 +408,10 @@ unioned. The resulting class has the same structure as a plain object class.
 A member that is itself an `allOf` (a `$ref` to a parent that extends another schema) is
 flattened recursively, so in a chain `Dog` → `Pet` → `Entity` the class `Dog` has the
 properties and `required` names of all three. A member's `additionalProperties` is kept
-(the first typed one wins). A member that cannot be merged into an object, such as a `oneOf`,
+(the first typed one wins). Without a typed one, the undeclared keys have the common type, or the
+union, of the `patternProperties` of every member. When a member sets `additionalProperties: true`
+they are untyped: `Map<String, Object?>` when another member has `patternProperties`,
+`Map<String, dynamic>` otherwise. A member that cannot be merged into an object, such as a `oneOf`,
 `anyOf`, array or primitive, is skipped with a build warning naming the schema. An `anyOf` of
 a single `$ref` and `{type: 'null'}` is that `$ref`, so it is merged like one.
 

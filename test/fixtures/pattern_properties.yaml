@@ -1,0 +1,169 @@
+openapi: 3.1.0
+info: {title: Pattern properties, version: '1'}
+paths:
+  /labels:
+    get:
+      tags: [Labels]
+      operationId: getLabels
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                patternProperties:
+                  '^x-': {type: integer}
+components:
+  schemas:
+    Config:
+      type: object
+      properties:
+        labels:
+          type: object
+          patternProperties:
+            '^x-': {type: string}
+        closed:
+          type: object
+          patternProperties:
+            '^x-': {type: string, maxLength: 3}
+            '^y-': {type: string, enum: [a, b]}
+          additionalProperties: false
+        optional:
+          patternProperties:
+            '^x-': {type: string}
+            '^y-': {type: [string, 'null']}
+        numbers:
+          type: object
+          patternProperties:
+            '^i-': {type: integer}
+          additionalProperties: {type: number}
+        items:
+          type: object
+          patternProperties:
+            '^a/': {$ref: '#/components/schemas/Item'}
+            '^b~': {$ref: '#/components/schemas/Item'}
+        mixed:
+          type: object
+          patternProperties:
+            '^d-': {type: string, format: date-time}
+            '^i-': {$ref: '#/components/schemas/Item'}
+          additionalProperties: {type: integer}
+        inline:
+          type: object
+          patternProperties:
+            '^x-':
+              type: object
+              required: [size]
+              properties:
+                size: {type: integer}
+        anything:
+          type: object
+          patternProperties:
+            '^x-': {type: string}
+            '^y-': true
+    Item:
+      type: object
+      required: [id]
+      properties:
+        id: {type: integer}
+    Extended:
+      type: object
+      required: [id]
+      properties:
+        id: {type: integer}
+      patternProperties:
+        '^x-': {type: string}
+    IntPatterns:
+      type: object
+      patternProperties:
+        '^n-': {type: integer}
+    InlineMembers:
+      allOf:
+        - type: object
+          patternProperties:
+            '^s-': {type: string}
+        - type: object
+          patternProperties:
+            '^n-': {type: integer}
+    ReferencedMembers:
+      allOf:
+        - $ref: '#/components/schemas/Extended'
+        - $ref: '#/components/schemas/IntPatterns'
+    Wrapper:
+      type: object
+      properties:
+        item:
+          allOf:
+            - $ref: '#/components/schemas/Item'
+          patternProperties:
+            '^x-': {type: string}
+        precise:
+          type: object
+          patternProperties:
+            '^d-': {type: number, format: double}
+            '^n-': {type: number}
+        doubleOrEnum:
+          type: object
+          patternProperties:
+            '^d-': {type: number, format: double}
+            '^e-': {type: number, enum: [9007199254740993]}
+        enumOrDouble:
+          type: object
+          patternProperties:
+            '^e-': {type: number, enum: [9007199254740993]}
+            '^d-': {type: number, format: double}
+        doubleOrEnumLists:
+          type: object
+          patternProperties:
+            '^d-': {type: array, items: {type: number, format: double}}
+            '^e-': {type: array, items: {type: number, enum: [9007199254740993]}}
+        enumOrDoubleLists:
+          type: object
+          patternProperties:
+            '^e-': {type: array, items: {type: number, enum: [9007199254740993]}}
+            '^d-': {type: array, items: {type: number, format: double}}
+        doubleObjects:
+          type: object
+          patternProperties:
+            '^d-': {type: object, properties: {sizes: {type: object, additionalProperties: {type: number, format: double}}}}
+            '^n-': {type: object, properties: {sizes: {type: object, additionalProperties: {type: number}}}}
+        numberObjects:
+          type: object
+          patternProperties:
+            '^n-': {type: object, properties: {sizes: {type: object, additionalProperties: {type: number}}}}
+            '^d-': {type: object, properties: {sizes: {type: object, additionalProperties: {type: number, format: double}}}}
+        doubleLists:
+          type: object
+          patternProperties:
+            '^d-': {type: array, items: {type: number, format: double}}
+            '^n-': {type: array, items: {type: number}}
+        numberLists:
+          type: object
+          patternProperties:
+            '^n-': {type: array, items: {type: number}}
+            '^d-': {type: array, items: {type: number, format: double}}
+        amounts:
+          type: object
+          patternProperties:
+            '^i-': {type: integer}
+            '^d-': {type: number, format: decimal}
+    Pet:
+      type: object
+      required: [kind]
+      properties:
+        kind: {type: string}
+      patternProperties:
+        '^s-': {type: string}
+      discriminator: {propertyName: kind}
+    Dog:
+      allOf:
+        - $ref: '#/components/schemas/Pet'
+        - type: object
+          patternProperties:
+            '^n-': {type: integer}
+    Composed:
+      allOf:
+        - $ref: '#/components/schemas/Item'
+      patternProperties:
+        '^x-': {type: boolean}
