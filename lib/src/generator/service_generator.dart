@@ -27,6 +27,7 @@ import 'strong_scalars.dart';
 part 'service_exceptions.dart';
 part 'service_links.dart';
 part 'service_responses.dart';
+part 'service_streams.dart';
 
 /// Converts [SpecDocument.operations] (grouped by tag) into a map of
 /// filename → Dart source for one [{Tag}Api] class per tag.
@@ -187,6 +188,10 @@ final class ServiceGenerator {
     final imports = [
       '../api_exception.dart',
       '../api_response.dart',
+      if (ops.any(
+        (op) => _streamOf(op)?.format == StreamFormat.serverSentEvents,
+      ))
+        '../api_server_sent_event.dart',
       ..._collectModelImports(methodOps, bodyPlans, errors, responses),
     ]..sort();
     final dartImports = {
@@ -202,6 +207,7 @@ final class ServiceGenerator {
         'dart:convert',
       if (ops.any(
         (op) =>
+            _streamOf(op) == null &&
             _selectPrimary2xx(op) != null &&
             _successResponses(op).any((r) => _kindOf(r) == _ResponseKind.bytes),
       ))
@@ -276,10 +282,14 @@ final class ServiceGenerator {
       (lib) =>
           lib.body
             ..addAll(_buildHelpers(jsonBody, textBody))
-            ..addAll(_buildResponseHelpers(calls)),
+            ..addAll(_buildResponseHelpers(calls))
+            ..addAll(_buildStreamHelpers(calls)),
     );
     // `dart:convert` goes first: the imports after it are replaced below.
     if (jsonBody || textBody) dartImports.add('dart:convert');
+    if (ops.any((op) => _streamOf(op) != null)) {
+      dartImports.addAll(['dart:async', 'dart:convert', 'dart:typed_data']);
+    }
     final withImports = complete.rebuild((lib) {
       final dartCount = lib.directives.build().where(
         (d) => d.url.startsWith('dart:'),
@@ -335,7 +345,9 @@ final class ServiceGenerator {
       // Response body, error body and header type imports
       final plan = responses[op.baseName]!;
       for (final response in [
-        if (_selectPrimary2xx(op) != null) ..._successResponses(op),
+        // A streamed body is the only one its method decodes.
+        if (_selectPrimary2xx(op) != null && _streamOf(op) == null)
+          ..._successResponses(op),
         if (!_isHead(op))
           for (final error in errors[op.baseName]!.responses) error.response,
       ]) {
@@ -349,6 +361,15 @@ final class ServiceGenerator {
             importSet: importSet,
           );
         }
+      }
+      if (_streamOf(op) != null) {
+        final primary = _selectPrimary2xx(op)!;
+        _addSingleSchemaImport(
+          primary.schema!,
+          op,
+          response: primary,
+          importSet: importSet,
+        );
       }
       for (final header in plan.headers) {
         if (header.model case final model?) {
@@ -498,6 +519,7 @@ final class ServiceGenerator {
 
     final returnType = _resolveReturnType(op, non200Primary, untypedPrimary);
     final responseKind = _responseKind(op);
+    final stream = _streamOf(op);
     final success = _successPlan(op, returnType);
     final plain = success.asking(responseKind);
     // The two methods send their own `responseType` when those differ, so that
@@ -623,6 +645,16 @@ final class ServiceGenerator {
         p.named = true;
       }),
     );
+    if (stream != null) {
+      named.add(
+        Parameter((p) {
+          p.name = 'receiveTimeout';
+          p.type = refer('Duration?');
+          p.named = true;
+          p.defaultTo = const Code('Duration.zero');
+        }),
+      );
+    }
     if (emitSendProgress) {
       named.add(
         Parameter((p) {
@@ -683,6 +715,7 @@ final class ServiceGenerator {
       };
       for (final paragraph in [
         ...body.docs,
+        if (stream != null) ..._streamDocs(op, stream),
         if (responseDoc != null) responseDoc,
         if (cookieParams.isNotEmpty)
           'Cookie parameters are sent in the `Cookie` header. Browsers do not '
@@ -740,17 +773,29 @@ final class ServiceGenerator {
     final twin =
         public(twinName, 'Future<${_wrapperType(success, responses)}>', [
           declareFinal('response').assign(call(twinResponseType)).statement,
-          ..._buildTwinStatements(success, responses),
+          if (stream != null)
+            _streamStatement(stream, returnType, success, responses)
+          else
+            ..._buildTwinStatements(success, responses),
         ]);
     return [
-      public(methodName, returnType.futureType, [
-        if (returnType.isVoid)
-          call(plainResponseType).statement
-        else ...[
-          declareFinal('response').assign(call(plainResponseType)).statement,
-          ..._buildDecodeStatements(success.primary!, plain, type: returnType),
-        ],
-      ]),
+      if (stream != null)
+        public(methodName, success.dataType, [
+          _openStreamStatement(twinName, positional, named),
+        ]).rebuild((m) => m.modifier = null)
+      else
+        public(methodName, returnType.futureType, [
+          if (returnType.isVoid)
+            call(plainResponseType).statement
+          else ...[
+            declareFinal('response').assign(call(plainResponseType)).statement,
+            ..._buildDecodeStatements(
+              success.primary!,
+              plain,
+              type: returnType,
+            ),
+          ],
+        ]),
       twin.rebuild(
         (m) => m.docs.insertAll(docs.indexOf('///'), [
           '///',
@@ -1979,6 +2024,7 @@ final class ServiceGenerator {
       contentType: isGetLike ? null : body.contentType,
       security: op.security,
       responseType: responseType,
+      accept: _streamOf(op) == null ? null : _selectPrimary2xx(op)!.mediaType,
     );
     namedArgs['cancelToken'] = refer('cancelToken');
     if (supportsOnSendProgress) {
@@ -2041,6 +2087,7 @@ final class ServiceGenerator {
       const Code('try {'),
       dioCall.returned.statement,
       Code('} on ${dioRef('DioException')} catch (e) {'),
+      if (_streamOf(op) != null) const Code('await _readErrorBody(e);'),
       Code('Error.throwWithStackTrace($mapped, e.stackTrace);'),
       const Code('}'),
     ];
@@ -2151,12 +2198,23 @@ final class ServiceGenerator {
     bool needsMethodOption, {
     Expression? contentType,
     Expression? responseType,
+    String? accept,
     List<SecurityRequirement> security = const [],
   }) => refer(dioRef('Options')).call([], {
     if (needsMethodOption) 'method': literalString(method.toUpperCase()),
     if (contentType != null) 'contentType': contentType,
     if (responseType != null) 'responseType': responseType,
-    'headers': hasSpecHeaders ? refer('specHeaders') : refer('headers'),
+    // A server may stream only when asked to; the caller's headers still win.
+    if (accept != null) ...{
+      'receiveTimeout': refer('receiveTimeout'),
+      'headers': CodeExpression(
+        Code(
+          "<String, dynamic>{'Accept': ${dartStringLiteral(accept)}, "
+          '...${hasSpecHeaders ? 'specHeaders' : '?headers'}}',
+        ),
+      ),
+    } else
+      'headers': hasSpecHeaders ? refer('specHeaders') : refer('headers'),
     'extra': _buildExtraExpr(security),
     'validateStatus': refer('validateStatus'),
   });
@@ -2576,13 +2634,19 @@ final class ServiceGenerator {
           '${_opLabel(op)} (${primary.mediaType} → Uint8List)',
         );
       case _ResponseKind.json:
+      case _ResponseKind.stream:
     }
-    return _returnTypeOf(op, primary);
+    _warnStreams(op, primary);
+    return _streamOf(op) == null
+        ? _returnTypeOf(op, primary)
+        : _jsonReturnType(primary.schema!, op, responseModelSuffix(primary));
   }
 
   /// How the generated method decodes the primary 2xx response of [op].
   _ResponseKind _responseKind(OperationItem op) =>
-      _kindOf(_selectPrimary2xx(op));
+      _streamOf(op) != null
+          ? _ResponseKind.stream
+          : _kindOf(_selectPrimary2xx(op));
 
   _ResponseKind _kindOf(ResponseObject? response) => switch (response?.kind) {
     null => _ResponseKind.none,
@@ -2607,6 +2671,8 @@ final class ServiceGenerator {
           op,
           responseModelSuffix(response),
         ),
+        // Only the primary body of an operation is streamed.
+        _ResponseKind.stream => throw StateError('A stream has no body type.'),
       };
 
   /// The return type of an operation whose primary response is the JSON
@@ -3733,6 +3799,7 @@ final class ServiceGenerator {
       ..._reservedParameterNames,
       // The local the cookie pairs are collected in.
       if (cookies.isNotEmpty) 'specCookies',
+      if (_streamOf(op) != null) 'receiveTimeout',
     };
     final names = allocate(params, reserved);
     final cookieNames = allocate(cookies, {...reserved, ...names});
@@ -3916,6 +3983,10 @@ enum _ResponseKind {
 
   /// Any other body, returned as a `Uint8List`.
   bytes,
+
+  /// A sequence of items, returned as a `Stream` (see [StreamObject]). Never
+  /// the kind of a single response: the operation decides.
+  stream,
 }
 
 /// How a generated method takes and sends the request body of one operation.

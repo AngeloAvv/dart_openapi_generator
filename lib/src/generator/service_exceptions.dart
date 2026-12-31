@@ -132,13 +132,14 @@ extension _ExceptionGeneration on ServiceGenerator {
       );
       bool isRaw(_SuccessPlan plan) =>
           plan.requested == _ResponseKind.text ||
-          plan.requested == _ResponseKind.bytes;
+          plan.requested == _ResponseKind.bytes ||
+          plan.requested == _ResponseKind.stream;
       final undecoded = isRaw(success);
       // The plain method may ask for another body than the twin: only one of
       // the two then has the error body decoded by Dio.
       final isSplit =
           primary != null &&
-          undecoded != isRaw(success.asking(_kindOf(primary)));
+          undecoded != isRaw(success.asking(_responseKind(op)));
       final decoders = <Spec>[];
       final arms = <String>[];
       var hasBody = false;

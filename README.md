@@ -114,6 +114,7 @@ lib/generated/
   api_client.dart         # aggregator class with one field per tag + auth factories
   api_response.dart       # ApiResponse<T>, returned by the WithResponse methods
   api_exception.dart      # ApiException and its subclasses
+  api_server_sent_event.dart # ApiServerSentEvent<T>, the items of an event stream
   models/
     user.dart             # one file per OpenAPI component schema
     user_role.dart
@@ -205,7 +206,7 @@ Each method receives:
 - `onSendProgress` (omitted for GET, HEAD, DELETE, OPTIONS)
 - `onReceiveProgress` (omitted for HEAD and DELETE)
 
-Return types are derived from the primary 2xx response (`200` preferred, then `201`, then the lowest 2xx code, `2XX` included). When no 2xx response is declared, the `default` response is used; when one is, `default` only describes the other codes. Operations with neither return `Future<void>`. A JSON response is decoded into its type; a `text/*` or XML response is returned as a `String`, any other media type as a `Uint8List`.
+Return types are derived from the primary 2xx response (`200` preferred, then `201`, then the lowest 2xx code, `2XX` included). When no 2xx response is declared, the `default` response is used; when one is, `default` only describes the other codes. Operations with neither return `Future<void>`. A JSON response is decoded into its type; a sequential one (`text/event-stream`, JSON Lines, ...) is a [`Stream`](#streaming-responses), a `text/*` or XML response is returned as a `String`, any other media type as a `Uint8List`.
 
 Example (from the example project):
 
@@ -233,6 +234,20 @@ class UsersApi {
 ```
 
 Cookie parameters are typed named arguments like header parameters, sent together in one `Cookie` header in the `form` style, with values percent-encoded. A `Cookie` entry in the `headers` argument replaces it. Browsers do not let scripts set the `Cookie` header, so they are not sent on Flutter web. A cookie `apiKey` security scheme generates no auth helper.
+
+### Streaming responses
+
+Server-sent events and JSON sequences are a `Stream`, typed from `itemSchema` and read from Dio's response stream as it arrives:
+
+```dart
+final subscription = client.chat.streamMessages().listen((event) {
+  print('${event.event} ${event.id}: ${event.data.text}');
+});
+// Closes the connection; so does cancelling the `cancelToken` argument.
+await subscription.cancel();
+```
+
+See [Streamed responses](https://docs.page/angeloavv/dart_openapi_generator/generated-code#streamed-responses).
 
 ### Responses and errors
 
@@ -378,6 +393,7 @@ final client = MyApiClient(
 | Request body (`multipart/form-data`) | Typed `body` parameter, encoded into a new `FormData` per call; binary properties → `MultipartFile` |
 | Request body (other media types) | `Object body` sent as-is with a `contentType` parameter; build warning emitted |
 | Response types | Primary 2xx response body (200 preferred): JSON decoded, `text/*`/XML → `String`, other → `Uint8List` |
+| Streamed responses (`text/event-stream`, `application/jsonl`, `application/x-ndjson`, `application/json-seq`, or any with an `itemSchema`) | `Stream<T>`, read as it arrives; server-sent events are `ApiServerSentEvent<T>`. When the response also declares a JSON media type, that one is generated and a warning is logged |
 | Status code and headers | `<name>WithResponse()` returns `ApiResponse<T>`, decoded by the actual status; declared response headers (also `components/headers`) are typed, `Content-Type` excepted |
 | Error responses | Sealed `ApiException`: an exception with a typed `body` for each declared `4xx`, `5xx`, range and `default` response; `ApiTransportException` when no response arrives or Dio cannot read it |
 | Tags | One service class per tag; untagged ops → `DefaultApi` |

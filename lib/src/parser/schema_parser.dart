@@ -2078,6 +2078,20 @@ final class SchemaParser {
         );
   }
 
+  /// The array of the items of a streamed response, each described by [raw] at
+  /// [jsonPointer], named like those of a JSON array response of [owner].
+  SchemaObject parseStreamItems(
+    Map<String, dynamic> raw,
+    String jsonPointer,
+    String owner,
+  ) => nameResponseItems(
+    _nameMembers(
+      ArraySchema(items: parseWithName(raw, jsonPointer, null)),
+      owner,
+    ),
+    owner,
+  );
+
   String _claimName(String base) {
     var candidate = base;
     var counter = 2;

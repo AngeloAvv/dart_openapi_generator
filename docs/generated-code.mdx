@@ -758,7 +758,7 @@ class `{Tag}Api`. Every method:
 
 - Is named from `operationId` (lowerCamelCase), falling back to `{method}{PathSegments}` when no `operationId` is set
 - Accepts Dio override parameters: `cancelToken`, `headers`, `extra`, `validateStatus`, and where applicable `onSendProgress` / `onReceiveProgress`
-- Returns `Future<void>` when the success response (the 2xx one, or `default` when no 2xx is declared; never `default` on `HEAD`) has no schema, `Future<List<T>>` for array responses, `Future<T>` for object responses, `Future<String>` for a `text/*` or XML response and `Future<Uint8List>` for any other non-JSON one
+- Returns `Future<void>` when the success response (the 2xx one, or `default` when no 2xx is declared; never `default` on `HEAD`) has no schema, `Future<List<T>>` for array responses, `Future<T>` for object responses, `Stream<T>` for a sequential media type (see [Streamed responses](#streamed-responses)), `Future<String>` for a `text/*` or XML response and `Future<Uint8List>` for any other non-JSON one
 - Types a JSON response like a model property: `Future<int>`, `Future<List<List<String>>>`, `Future<Map<String, int>>`. An inline enum, union or object with declared properties that is the item of an array response gets an `<Operation>ResponseItem` model (an object with only `additionalProperties` is a map). Statuses other than `200`/`201` add their suffix before `Item` (`ListItemsStatus202responseItem`), and each nested array adds another `Item`
 - Has a `<name>WithResponse` twin with the same parameters, returning `ApiResponse<T>` (see [Responses](#responses))
 - Throws an `ApiException`, and lists in its dartdoc what it throws (see [Errors](#errors))
@@ -1022,6 +1022,71 @@ for the multipart body.
 media type (and is required when the spec only gives a range such as `image/*`). Pass a `String`,
 a `Uint8List` or a `Stream<List<int>>`. The same fallback, with a build warning, applies to a form
 body whose schema is not an object.
+
+### Streamed responses
+
+A response is a `Stream` when its media type is a sequential one or declares an `itemSchema`:
+
+| Media type | Returns |
+|------------|---------|
+| `text/event-stream` | `Stream<ApiServerSentEvent<T>>` |
+| `application/jsonl`, `application/x-ndjson`, `application/ndjson` | `Stream<T>`, one item per line |
+| `application/json-seq`, `*/*+json-seq` | `Stream<T>`, one item per JSON text (RFC 7464) |
+| Any other with an `itemSchema` (except `multipart/*`) | `Stream<T>`, one item per line; the lines of a `text/*` one with a `string` item are not parsed as JSON |
+
+```yaml
+text/event-stream:
+  itemSchema:
+    type: object
+    properties:
+      event: {type: string}
+      data:
+        type: string
+        contentMediaType: application/json
+        contentSchema: {$ref: '#/components/schemas/Message'}
+```
+
+```dart
+final subscription = client.chat.streamMessages().listen(
+  (event) => print(event.data.text), // ApiServerSentEvent<Message>
+  onError: (Object error) => print(error), // an ApiException, for example
+);
+```
+
+**Items.** `T` comes from `itemSchema`. Without one, it is the item of an array `schema`, or a `schema`
+that is not an array (how documents older than OpenAPI 3.2 describe an item). With no schema it is
+`Object?`, and `String` for an event. An inline item gets an `<Operation>ResponseItem` model.
+
+**Events.** An `itemSchema` whose properties are all among `data`, `event`, `id` and `retry` describes
+the event: `T` is the type of `data`, from its `contentSchema` when it holds JSON. Any other schema
+is the one of the JSON in `data`. When the variants of an event declare `data` of several types, `T` is
+`String` and a warning is logged: decode it after `event`.
+
+`ApiServerSentEvent<T>` has `data`, `rawData`, `event` (`message` by default), `id` (the last one sent) and
+`retry` (a `Duration`). `data` is decoded when it is read, so an end marker that is not JSON can be told
+first: `stream.takeWhile((e) => e.rawData != '[DONE]')`. Events without `data` are not delivered. The
+client does not reconnect by itself.
+
+**Cancellation.** The request is sent when the stream is listened to. Cancelling the subscription closes
+the connection, even before the server answers, and leaves a shared `cancelToken` alone. Cancelling
+the `cancelToken` ends the stream with an `ApiTransportException` of kind `cancelled`.
+
+**Timeouts.** Dio applies `receiveTimeout` between two chunks too, which would end a quiet stream. These
+methods have a `receiveTimeout` argument, `Duration.zero` (no limit) by default; pass `null` for
+the one of the client.
+
+**Errors.** A failed request, a rejected status and a lost connection are errors of the stream, as the
+same `ApiException`s the other methods throw. An item that does not decode is an error too, and
+the stream goes on with the next one.
+
+The `WithResponse` twin is a `Future<ApiResponse<Stream<T>>>` that completes with the status and the
+headers. The connection is then open: listen to `data`, or cancel the `cancelToken`.
+
+The `Accept` header is set to the media type; one in `headers` wins. On the web, Dio's browser adapter
+delivers the body only once it is complete.
+
+A response that also declares a JSON media type uses that one, and the build warns that the stream is
+not generated.
 
 ### Non-JSON responses
 

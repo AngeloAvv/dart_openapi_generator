@@ -351,6 +351,25 @@ final class LinkObject {
   });
 }
 
+/// How the body of a response is read as a stream of items.
+///
+/// [isText] tells an item that is the received text itself (the line, or the
+/// `data` of the event) from one that is JSON.
+/// [mixedData] records that the events of a server-sent stream declare `data`
+/// of several types, which is then left as text.
+@immutable
+final class StreamObject {
+  final StreamFormat format;
+  final bool isText;
+  final bool mixedData;
+
+  const StreamObject({
+    required this.format,
+    this.isText = false,
+    this.mixedData = false,
+  });
+}
+
 /// An OpenAPI Response Object for a single HTTP status code.
 ///
 /// [statusCode] is the string key from the responses map (e.g., `"200"`,
@@ -360,13 +379,20 @@ final class LinkObject {
 ///   when the object is built in code with a [schema] only, which then
 ///   stands for JSON.
 /// [schema] is the schema of [mediaType] when it is a JSON media type; null
-///   for other media types and for JSON without a schema.
+///   for other media types and for JSON without a schema. For a streamed body
+///   it is always an array, of the items of the [stream].
+/// [stream] is set when the media type is a sequential one or declares an
+///   `itemSchema`.
+/// [unusedStreams] are the other media types of `content` that would be
+///   streamed, and are not generated.
 @immutable
 final class ResponseObject {
   final String statusCode;
   final String? description;
   final String? mediaType;
   final SchemaObject? schema;
+  final StreamObject? stream;
+  final List<String> unusedStreams;
 
   /// The declared headers, without `Content-Type` (the specification ignores
   /// it).
@@ -383,6 +409,8 @@ final class ResponseObject {
     this.description,
     this.mediaType,
     this.schema,
+    this.stream,
+    this.unusedStreams = const [],
     this.headers = const [],
     this.links = const [],
     this.modelSuffix,

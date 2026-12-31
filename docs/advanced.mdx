@@ -442,6 +442,7 @@ Every generated multipart method states this in its dartdoc.
 | Several media types on one body | The preferred one (JSON → url-encoded → multipart → first declared) keeps the method name; every other one gets a suffixed variant (`createItemMultipart`, `createItemForm`, ...) |
 | Several media types on one response | JSON → url-encoded → multipart → first declared |
 | `text/*` and XML responses | Returned as `String` |
+| `text/event-stream`, JSON Lines, JSON text sequences and responses with an `itemSchema` (OpenAPI 3.2) | Returned as a `Stream` (see [Generated Code](/generated-code#streamed-responses)) |
 | Other non-JSON responses (`application/octet-stream`, `image/png`, ...) | Returned as `Uint8List` |
 | `requestBody` on GET/HEAD/OPTIONS | Not sent (HTTP semantics); a warning is logged |
 | Inline request body schemas | Supported — named `<OperationId>Request` |
@@ -571,7 +572,8 @@ Two schemas never share a model file either (`AB` and `ab` are `ab.dart` and `ab
 - **`oneOf` wrappers and generated enums cannot be mocked.** `model_class_modifier` does not reach them: wrappers are `sealed` (which is what makes `switch` over the union exhaustive) and enums can never be implemented. Use `provideDummy` — see [Testing](#testing).
 - **`webhooks` and `callbacks` only generate models.** The API sends these requests, so there are no handlers, and their parameters are not generated. See [Webhooks and callbacks](/generated-code#webhooks-and-callbacks).
 - **Some form encodings are approximated.** In an `application/x-www-form-urlencoded` body, an object property is always sent in bracket notation (`deepObject`) and `allowReserved` is ignored; per-part `headers` of a multipart body are not generated. Each case is a build warning.
-- **Request bodies and responses outside JSON and forms are untyped.** Any other request media type is an `Object body`; a non-JSON response is a `String` or a `Uint8List`.
+- **Request bodies and responses outside JSON and forms are untyped.** Any other request media type is an `Object body`; a non-JSON response that is not streamed is a `String` or a `Uint8List`.
+- **Streams are not incremental on the web.** Dio's browser adapter delivers a response only once it is complete. A response that declares both JSON and a streamed media type only generates the JSON method; a warning is logged.
 
 ---
 

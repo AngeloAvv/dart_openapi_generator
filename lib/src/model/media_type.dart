@@ -19,6 +19,32 @@ enum MediaTypeKind {
   other,
 }
 
+/// How the items of a streamed response body are told apart.
+enum StreamFormat {
+  /// `text/event-stream`: server-sent events.
+  serverSentEvents,
+
+  /// One item per line (`application/jsonl`, `application/x-ndjson`).
+  lines,
+
+  /// RFC 7464 JSON text sequences (`application/json-seq`).
+  jsonSequence,
+}
+
+/// The format of the sequential media type [mediaType]; null when it is not
+/// one.
+StreamFormat? streamFormatOf(String mediaType) {
+  final essence = mediaTypeEssence(mediaType);
+  return switch (essence) {
+    'text/event-stream' => StreamFormat.serverSentEvents,
+    'application/jsonl' ||
+    'application/x-ndjson' ||
+    'application/ndjson' => StreamFormat.lines,
+    'application/json-seq' => StreamFormat.jsonSequence,
+    _ => essence.endsWith('+json-seq') ? StreamFormat.jsonSequence : null,
+  };
+}
+
 /// Classifies [mediaType], a key of an OpenAPI `content` map.
 ///
 /// Parameters (`; charset=utf-8`) and case are ignored.

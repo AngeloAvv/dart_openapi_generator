@@ -6,6 +6,7 @@
 const Map<String, String> runtimeFiles = {
   'api_exception.dart': _apiException,
   'api_response.dart': _apiResponse,
+  'api_server_sent_event.dart': _apiServerSentEvent,
 };
 
 const _header =
@@ -44,6 +45,44 @@ final class ApiResponseWithHeaders<T, H> extends ApiResponse<T> {
 
   /// The declared headers, read from [headers] when asked for.
   final H typedHeaders;
+}
+''';
+
+const _apiServerSentEvent = '''$_header
+/// An event of a `text/event-stream` response.
+final class ApiServerSentEvent<T> {
+  ApiServerSentEvent({
+    required this.rawData,
+    required T Function(String rawData) decode,
+    this.event = 'message',
+    this.id,
+    this.retry,
+  }) : _decode = decode;
+
+  final T Function(String rawData) _decode;
+
+  /// The `data` of the event as it was sent, its lines joined by a newline.
+  final String rawData;
+
+  /// The decoded [rawData].
+  ///
+  /// It is decoded when first read, so that an event holding something else,
+  /// such as an end marker, can be told by [event] or [rawData] before. Reading
+  /// it throws when [rawData] does not decode.
+  late final T data = _decode(rawData);
+
+  /// The type of the event; `message` when the server names none.
+  final String event;
+
+  /// The last event ID the server sent, with this event or an earlier one.
+  final String? id;
+
+  /// How long to wait before reconnecting, when the server sent it since the
+  /// previous event.
+  final Duration? retry;
+
+  @override
+  String toString() => 'ApiServerSentEvent(\$event): \$rawData';
 }
 ''';
 

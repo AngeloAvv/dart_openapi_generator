@@ -1,0 +1,183 @@
+openapi: 3.2.0
+info: {title: Streams, version: '1'}
+servers: [{url: https://api.example.com}]
+paths:
+  /events:
+    get:
+      operationId: watchEvents
+      tags: [stream]
+      parameters:
+        - {name: token, in: query, schema: {type: string}}
+        - {name: receiveTimeout, in: query, schema: {type: integer}}
+        - {name: X-Trace, in: header, schema: {type: string}}
+      responses:
+        '200':
+          description: Events
+          headers:
+            X-Channel: {required: true, schema: {type: string}}
+          content:
+            text/event-stream:
+              itemSchema:
+                type: object
+                required: [data]
+                properties:
+                  event: {type: string}
+                  id: {type: string}
+                  retry: {type: integer}
+                  data:
+                    type: string
+                    contentMediaType: application/json
+                    contentSchema: {$ref: '#/components/schemas/Message'}
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Problem'}
+  /payloads:
+    post:
+      operationId: watchPayloads
+      tags: [stream]
+      requestBody:
+        required: true
+        content:
+          application/json: {schema: {$ref: '#/components/schemas/Message'}}
+      responses:
+        '200':
+          description: The item schema is the data itself
+          content:
+            text/event-stream:
+              itemSchema: {$ref: '#/components/schemas/Message'}
+  /texts:
+    get:
+      operationId: watchTexts
+      tags: [stream]
+      responses:
+        '200':
+          description: Untyped events
+          content:
+            text/event-stream: {}
+  /mixed:
+    get:
+      operationId: watchMixed
+      tags: [stream]
+      responses:
+        '200':
+          description: The data depends on the event
+          content:
+            text/event-stream:
+              itemSchema:
+                type: object
+                properties:
+                  event: {type: string}
+                  data: {type: string}
+                required: [event]
+                oneOf:
+                  - properties:
+                      event: {const: text}
+                  - properties:
+                      event: {const: message}
+                      data:
+                        contentMediaType: application/json
+                        contentSchema: {$ref: '#/components/schemas/Message'}
+  /levels:
+    get:
+      operationId: watchLevels
+      tags: [stream]
+      responses:
+        '200':
+          description: Text data with a type
+          content:
+            text/event-stream:
+              itemSchema:
+                properties:
+                  data: {$ref: '#/components/schemas/Level'}
+  /lines:
+    get:
+      operationId: exportLines
+      tags: [stream]
+      responses:
+        '200':
+          description: Inline items
+          content:
+            application/jsonl:
+              itemSchema:
+                type: object
+                required: [id]
+                properties:
+                  id: {type: integer}
+                  kind: {type: string, enum: [a, b]}
+  /ndjson:
+    get:
+      operationId: exportNdjson
+      tags: [stream]
+      responses:
+        '200':
+          description: The schema is the one of the whole sequence
+          content:
+            application/x-ndjson:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Message'}
+  /untyped:
+    get:
+      operationId: exportUntyped
+      tags: [stream]
+      responses:
+        '200':
+          description: Any JSON
+          content:
+            application/x-ndjson:
+              schema: {type: string}
+  /seq:
+    get:
+      operationId: exportSequence
+      tags: [stream]
+      responses:
+        '200':
+          description: JSON text sequence
+          content:
+            application/json-seq:
+              itemSchema: {$ref: '#/components/schemas/Message'}
+  /json-items:
+    get:
+      operationId: exportJsonItems
+      tags: [stream]
+      responses:
+        '200':
+          description: Another media type with an item schema
+          content:
+            application/json:
+              itemSchema: {type: integer}
+  /log:
+    get:
+      operationId: readLog
+      tags: [stream]
+      responses:
+        '200':
+          description: Lines of text
+          content:
+            text/plain:
+              itemSchema: {type: string}
+  /both:
+    get:
+      operationId: readBoth
+      tags: [stream]
+      responses:
+        '200':
+          description: JSON wins
+          content:
+            application/json: {schema: {$ref: '#/components/schemas/Message'}}
+            text/event-stream: {itemSchema: {$ref: '#/components/schemas/Message'}}
+components:
+  schemas:
+    Message:
+      type: object
+      required: [text]
+      properties:
+        text: {type: string}
+    Level: {type: string, enum: [low, high]}
+    Problem:
+      type: object
+      required: [reason]
+      properties:
+        reason: {type: string}
