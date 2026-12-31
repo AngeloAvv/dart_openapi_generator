@@ -1452,7 +1452,7 @@ final class SchemaParser {
       }
       isNullable = isNullable || isNullableThroughAliases(schema);
       byType.update(
-        _valueTypeOf(schema),
+        jsonEncode(_typeKey(schema)),
         (known) => _sharedValue(known, schema),
         ifAbsent: () => schema,
       );
@@ -1482,88 +1482,146 @@ final class SchemaParser {
   }
 
   /// The schema for the values of both [known] and [other], which have the same
-  /// [_valueTypeOf].
-  static SchemaObject _sharedValue(
-    SchemaObject known,
-    SchemaObject other,
-  ) => switch (known) {
-    // An inline enum is its wire value in a map, whatever its constants.
-    EnumSchema(name: null) => PrimitiveSchema(primitiveType: known.enumType),
-    _ => _widenDoubles(known, other),
-  };
-
-  /// [known], with a plain `number` where [other], of the same [_typeKey], has
-  /// one: a `double` would round the large integers it keeps.
+  /// [_typeKey]: [known], with a plain `number` wherever [other] has one, since
+  /// a `double` would round the large integers it keeps.
   ///
-  /// Only the items of arrays and the values of maps are looked at: anywhere
-  /// else a plain `number` is a `double` too.
-  static SchemaObject _widenDoubles(SchemaObject known, SchemaObject other) {
+  /// With [namesEnums] an inline enum is kept, see [_typeKey].
+  SchemaObject _sharedValue(
+    SchemaObject known,
+    SchemaObject other, {
+    bool namesEnums = false,
+  }) {
+    if (known.name != null) return known;
     bool isDouble(SchemaObject schema) =>
         schema is PrimitiveSchema &&
         (schema.format == 'double' || schema.format == 'float');
+    var changed = false;
+    SchemaObject part(
+      SchemaObject known,
+      SchemaObject other, {
+      required bool namesEnums,
+    }) {
+      final shared = _sharedValue(known, other, namesEnums: namesEnums);
+      changed = changed || !identical(shared, known);
+      return shared;
+    }
+
+    List<SchemaObject> parts(
+      List<SchemaObject> known,
+      List<SchemaObject> other,
+    ) => [
+      for (final (i, schema) in known.indexed)
+        part(schema, other[i], namesEnums: true),
+    ];
+
+    final SchemaObject shared;
     switch ((known, other)) {
+      case (EnumSchema(:final enumType), _) when !namesEnums:
+        return PrimitiveSchema(
+          primitiveType: enumType,
+          isNullable: known.isNullable,
+        );
       // [other] can be an inline enum of numbers, which keeps them as they are.
-      case (PrimitiveSchema(name: null, :final primitiveType), _)
+      case (PrimitiveSchema(:final primitiveType), _)
           when isDouble(known) && !isDouble(other):
         return PrimitiveSchema(
           primitiveType: primitiveType,
           isNullable: known.isNullable,
         );
-      case (ArraySchema(name: null, :final items), final ArraySchema array):
-        final widened = _widenDoubles(items, array.items);
-        if (identical(widened, items)) return known;
-        return ArraySchema(
+      case (ArraySchema(:final items), final ArraySchema other):
+        shared = ArraySchema(
           description: known.description,
           isNullable: known.isNullable,
-          items: widened,
+          items: part(items, other.items, namesEnums: namesEnums),
         );
-      case (
-        ObjectSchema(
-          name: null,
-          properties: [],
-          additionalProperties: final SchemaObject value,
-        ),
-        ObjectSchema(additionalProperties: final SchemaObject otherValue),
-      ):
-        final widened = _widenDoubles(value, otherValue);
-        if (identical(widened, value)) return known;
-        return ObjectSchema(
+      case (final ObjectSchema known, final ObjectSchema other):
+        shared = ObjectSchema(
           description: known.description,
           isNullable: known.isNullable,
-          properties: const [],
-          required: (known as ObjectSchema).required,
-          additionalProperties: widened,
+          properties: [
+            for (final (i, property) in known.properties.indexed)
+              SchemaProperty(
+                specName: property.specName,
+                schema: part(
+                  property.schema,
+                  other.properties[i].schema,
+                  namesEnums: true,
+                ),
+                isRequired: property.isRequired,
+                constraints: property.constraints,
+                isReadOnly: property.isReadOnly,
+                isWriteOnly: property.isWriteOnly,
+                description: property.description,
+              ),
+          ],
+          required: known.required,
+          additionalProperties: switch ((
+            known.additionalProperties,
+            other.additionalProperties,
+          )) {
+            (final SchemaObject known, final SchemaObject other) => part(
+              known,
+              other,
+              namesEnums: false,
+            ),
+            (final extras, _) => extras,
+          },
           hasOpenPatterns: known.hasOpenPatterns,
+        );
+      case (final AllOfSchema known, final AllOfSchema other):
+        shared = AllOfSchema(
+          isParameterModel: known.isParameterModel,
+          description: known.description,
+          isNullable: known.isNullable,
+          schemas: parts(known.schemas, other.schemas),
+        );
+      case (final OneOfSchema known, final OneOfSchema other):
+        shared = OneOfSchema(
+          description: known.description,
+          isNullable: known.isNullable,
+          isAnyOf: known.isAnyOf,
+          sourceIndices: known.sourceIndices,
+          variants: parts(known.variants, other.variants),
+          discriminatorPropertyName: known.discriminatorPropertyName,
+          discriminatorMapping: known.discriminatorMapping,
+          discriminatorDefaultMapping: known.discriminatorDefaultMapping,
         );
       default:
         return known;
     }
+    if (!changed) return known;
+    _declaredAt[shared] = _declaredAt[known];
+    return shared;
   }
 
-  /// A key equal for the map values of one Dart type, nullable or not.
-  static String _valueTypeOf(SchemaObject schema) =>
-      jsonEncode(switch (schema) {
-        EnumSchema(name: null, :final enumType) => enumType,
-        _ => _typeKey(schema),
-      });
-
-  /// The type of [schema] as a JSON value. It is encoded once, as a whole: a
-  /// key made of encoded keys would double in size at each level.
-  static Object _typeKey(SchemaObject schema) {
+  /// The type of the map value [schema] as a JSON value, equal for the schemas
+  /// of one Dart type, nullable or not. It is encoded once, as a whole: a key
+  /// made of encoded keys would double in size at each level.
+  ///
+  /// An inline enum is its wire value in a map, whatever its constants. With
+  /// [namesEnums] it gets a class of its own, so they are part of the key.
+  static Object _typeKey(SchemaObject schema, {bool namesEnums = false}) {
     if (isCyclicRef(schema)) return ['model', cyclicRefTargetName(schema)];
     if (schema.name case final name?) return ['model', name];
-    List<Object> member(SchemaObject part) => [
-      _typeKey(part),
+    List<Object> member(SchemaObject part, {bool namesEnums = true}) => [
+      _typeKey(part, namesEnums: namesEnums),
       isNullableThroughAliases(part),
     ];
     return switch (schema) {
-      EnumSchema(:final enumType, :final values) => ['enum', enumType, values],
+      EnumSchema(:final enumType, :final values) =>
+        namesEnums ? ['enum', enumType, values] : enumType,
       PrimitiveSchema(:final primitiveType, :final format) =>
         _typedFormats.contains(format)
             ? [primitiveType, format]
             : primitiveType,
-      ArraySchema(:final items) => ['array', member(items)],
-      AllOfSchema(:final schemas) => ['allOf', ...schemas.map(member)],
+      ArraySchema(:final items) => [
+        'array',
+        member(items, namesEnums: namesEnums),
+      ],
+      AllOfSchema(:final schemas) => [
+        'allOf',
+        ...schemas.map((s) => member(s)),
+      ],
       OneOfSchema(:final variants, :final discriminatorMapping) => [
         'oneOf',
         schema.discriminatorPropertyName,
@@ -1573,7 +1631,7 @@ final class SchemaParser {
               in (discriminatorMapping?.keys.toList() ?? [])..sort())
             [value, discriminatorMapping![value]],
         ],
-        ...variants.map(member),
+        ...variants.map((v) => member(v)),
       ],
       ObjectSchema(
         :final properties,
@@ -1593,7 +1651,7 @@ final class SchemaParser {
               ],
           ],
           [...required]..sort(),
-          extras is SchemaObject ? member(extras) : extras,
+          extras is SchemaObject ? member(extras, namesEnums: false) : extras,
         ],
       _ => '${schema.runtimeType}',
     };

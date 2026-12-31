@@ -170,6 +170,38 @@ void main() {
     );
   });
 
+  test('inline enums count as their wire value, except in a class', () {
+    Map<String, Object?> constant(String value) => {
+      'type': 'string',
+      'enum': [value],
+    };
+    Map<String, Object?> list(Object? items) => {
+      'type': 'array',
+      'items': items,
+    };
+    expect(
+      _extras({'^a-': list(constant('a')), '^b-': list(constant('b'))}),
+      isA<ArraySchema>().having((s) => s.items, 'items', _primitive('string')),
+    );
+    // Each class has an enum of its own.
+    Map<String, Object?> object(String value) => {
+      'type': 'object',
+      'properties': {'kinds': list(constant(value))},
+    };
+    expect(
+      _extras({'^a-': object('a'), '^b-': object('b')}),
+      isA<OneOfSchema>(),
+    );
+    expect(
+      _extras({'^a-': object('a'), '^b-': object('a')}),
+      isA<ObjectSchema>().having(
+        (s) => (s.properties.single.schema as ArraySchema).items,
+        'items',
+        isA<EnumSchema>(),
+      ),
+    );
+  });
+
   test('an integer and a decimal stay apart', () {
     expect(
       _extras({

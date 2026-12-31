@@ -42,6 +42,30 @@ void main() {
           'precise': {'d-a': 1.5, 'n-b': 9007199254740993},
           'doubleOrEnum': {'d-a': 1.5, 'e-b': 9007199254740993},
           'enumOrDouble': {'d-a': 1.5, 'e-b': 9007199254740993},
+          'doubleOrEnumLists': {
+            'd-a': [1.5],
+            'e-b': [9007199254740993],
+          },
+          'enumOrDoubleLists': {
+            'd-a': [1.5],
+            'e-b': [9007199254740993],
+          },
+          'doubleObjects': {
+            'd-a': {
+              'sizes': {'a': 1.5},
+            },
+            'n-b': {
+              'sizes': {'b': 9007199254740993},
+            },
+          },
+          'numberObjects': {
+            'd-a': {
+              'sizes': {'a': 1.5},
+            },
+            'n-b': {
+              'sizes': {'b': 9007199254740993},
+            },
+          },
           'doubleLists': {
             'd-a': [1.5],
             'n-b': [9007199254740993],
@@ -52,6 +76,7 @@ void main() {
           },
           'amounts': {'i-a': 1, 'd-b': 2.5},
         },
+        ['9007199254740993'],
         true,
         {'kind': 'Dog', 's-a': 'one', 'n-b': 1},
       ],

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:isolate';
 
 import 'package:dio/dio.dart';
@@ -53,6 +54,30 @@ void main(List<String> args, SendPort port) {
     'precise': {'d-a': 1.5, 'n-b': 9007199254740993},
     'doubleOrEnum': {'d-a': 1.5, 'e-b': 9007199254740993},
     'enumOrDouble': {'d-a': 1.5, 'e-b': 9007199254740993},
+    'doubleOrEnumLists': {
+      'd-a': [1.5],
+      'e-b': [9007199254740993],
+    },
+    'enumOrDoubleLists': {
+      'd-a': [1.5],
+      'e-b': [9007199254740993],
+    },
+    'doubleObjects': {
+      'd-a': {
+        'sizes': {'a': 1.5},
+      },
+      'n-b': {
+        'sizes': {'b': 9007199254740993},
+      },
+    },
+    'numberObjects': {
+      'd-a': {
+        'sizes': {'a': 1.5},
+      },
+      'n-b': {
+        'sizes': {'b': 9007199254740993},
+      },
+    },
     'doubleLists': {
       'd-a': [1.5],
       'n-b': [9007199254740993],
@@ -67,6 +92,10 @@ void main(List<String> args, SendPort port) {
   final Map<String, num> _ = wrapper.precise!;
   final Map<String, num> _ = wrapper.doubleOrEnum!;
   final Map<String, num> _ = wrapper.enumOrDouble!;
+  final Map<String, List<num>> _ = wrapper.doubleOrEnumLists!;
+  final Map<String, List<num>> _ = wrapper.enumOrDoubleLists!;
+  final Map<String, WrapperDoubleObjectsValue> _ = wrapper.doubleObjects!;
+  final Map<String, WrapperNumberObjectsValue> _ = wrapper.numberObjects!;
   final Map<String, List<num>> _ = wrapper.doubleLists!;
   final Map<String, List<num>> _ = wrapper.numberLists!;
   final Map<String, WrapperAmountsValue> _ = wrapper.amounts!;
@@ -78,6 +107,12 @@ void main(List<String> args, SendPort port) {
     inline.toJson(),
     referenced.toJson(),
     wrapper.toJson(),
+    // An int equals the double it is rounded to: only the text tells them apart.
+    RegExp(r'9007199254740\d+(\.\d+)?')
+        .allMatches(jsonEncode(wrapper.toJson()))
+        .map((match) => match[0])
+        .toSet()
+        .toList(),
     pet is Dog,
     pet.toJson(),
   ]);
