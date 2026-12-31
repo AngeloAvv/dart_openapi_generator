@@ -47,6 +47,7 @@ void main() {
       'FormatException',
       'dog true',
     ]);
+    expect(result['mappedPets'], ['cat true', 'dog true']);
     expect(result['unnamedPets'], ['dog true', 'cat false']);
     expect(result['directPets'], ['dog true', 'cat false']);
     expect(result['nullablePets'], ['null', 'gone now', 'cat true']);

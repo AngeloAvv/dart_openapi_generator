@@ -106,6 +106,22 @@ paths:
                         contentSchema: {type: object, required: [at], properties: {at: {type: string}}}
                   - properties:
                       event: {const: done}
+  /pets-mapped:
+    get:
+      operationId: watchMappedPets
+      tags: [stream]
+      responses:
+        '200':
+          description: References to one schema can be spelled differently
+          content:
+            text/event-stream:
+              itemSchema:
+                oneOf:
+                  - {$ref: '#/components/schemas/Kitty%45vent'}
+                  - {$ref: '#/components/schemas/Puppy%45vent'}
+                discriminator:
+                  propertyName: event
+                  mapping: {kitty: '#/components/schemas/KittyEvent'}
   /pets-unnamed:
     get:
       operationId: watchUnnamedPets
@@ -432,6 +448,16 @@ components:
           type: string
           contentMediaType: application/json
           contentSchema: {$ref: '#/components/schemas/Cat'}
+    KittyEvent:
+      type: object
+      properties:
+        event: {type: string}
+        data: {$ref: '#/components/schemas/Cat'}
+    PuppyEvent:
+      type: object
+      properties:
+        event: {type: string}
+        data: {$ref: '#/components/schemas/Dog'}
     Level: {type: string, enum: [low, high]}
     Problem:
       type: object

@@ -160,6 +160,14 @@ Future<void> main(List<String> args, SendPort port) async {
     api.watchPetsOrNull().map((e) => e.data as Object?),
     (data) => data == null ? 'null' : pet(data),
   );
+  text(
+    'event: kitty\ndata: {"meows":true}\n\n'
+    'event: PuppyEvent\ndata: {"barks":true}\n\n',
+  );
+  result['mappedPets'] = await all(
+    api.watchMappedPets().map((e) => e.data),
+    pet,
+  );
   text('data: high\n\n');
   result['levels'] = await all(api.watchLevels(), (e) => e.data.name);
 

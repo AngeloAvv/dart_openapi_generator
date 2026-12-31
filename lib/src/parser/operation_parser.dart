@@ -1442,7 +1442,12 @@ final class OperationParser {
               ))
                 merge((
                   fields: const {},
-                  names: _discriminatorNames(schema['discriminator'], member),
+                  names: _discriminatorNames(
+                    schema['discriminator'],
+                    '$source/discriminator',
+                    member,
+                    '$source/$key/$index',
+                  ),
                   data: null,
                 ), variant),
         ];
@@ -1466,18 +1471,37 @@ final class OperationParser {
     return null;
   }
 
-  /// The names a [discriminator] on `event` gives the `$ref` [member].
-  static Set<String>? _discriminatorNames(Object? discriminator, Map member) {
+  /// The names a [discriminator] on `event` gives the `$ref` [member], each
+  /// with its pointer.
+  Set<String>? _discriminatorNames(
+    Object? discriminator,
+    String discriminatorPointer,
+    Map member,
+    String memberPointer,
+  ) {
     if (discriminator is! Map || discriminator['propertyName'] != 'event') {
       return null;
     }
     final ref = member[r'$ref'];
     if (ref is! String) return null;
-    final name = ref.split('/').last;
+    final target = _refResolver.referenceForComparison(ref, memberPointer);
+    final name = (target.$1 ?? ref)
+        .split('/')
+        .last
+        .replaceAll('~1', '/')
+        .replaceAll('~0', '~');
     final mapped = {
       if (discriminator['mapping'] case final Map mapping)
         for (final MapEntry(:key, :value) in mapping.entries)
-          if (value == ref || value == name) key.toString(),
+          if (value == name ||
+              value is String &&
+                  _refResolver.referenceForComparison(
+                        value,
+                        '$discriminatorPointer/mapping/'
+                        '${_encodePointerSegment('$key')}',
+                      ) ==
+                      target)
+            key.toString(),
     };
     return mapped.isEmpty ? {name} : mapped;
   }
