@@ -2084,13 +2084,25 @@ final class SchemaParser {
     Map<String, dynamic> raw,
     String jsonPointer,
     String owner,
-  ) => nameResponseItems(
-    _nameMembers(
-      ArraySchema(items: parseWithName(raw, jsonPointer, null)),
-      owner,
+  ) => _nameStreamItems(parseWithName(raw, jsonPointer, null), owner);
+
+  /// [parseStreamItems] for items that are one of [variants], each a raw schema
+  /// with its pointer. The union keeps their order.
+  SchemaObject parseStreamUnion(
+    List<(Map<String, dynamic>, String)> variants,
+    String owner,
+  ) => _nameStreamItems(
+    OneOfSchema(
+      variants: [
+        for (final (raw, pointer) in variants)
+          unwrapInlineUnion(parseWithName(raw, pointer, null)),
+      ],
     ),
     owner,
   );
+
+  SchemaObject _nameStreamItems(SchemaObject item, String owner) =>
+      nameResponseItems(_nameMembers(ArraySchema(items: item), owner), owner);
 
   String _claimName(String base) {
     var candidate = base;

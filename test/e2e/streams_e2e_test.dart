@@ -32,9 +32,21 @@ void main() {
     test('type the data after the item schema', () {
       expect(result['payloads'], ['a']);
       expect(result['texts'], [r'"one\ntwo"', '""']);
-      expect(result['mixed'], ['{"text":"a"}']);
+      expect(result['mixed'], ['message a', 'text {"text":"b"}']);
       expect(result['levels'], ['high']);
     });
+  });
+
+  test('the name of an event picks the type of its data', () {
+    expect(result['pets'], [
+      'cat true',
+      'dog false',
+      'count 3',
+      'born now',
+      'FormatException',
+      'dog true',
+    ]);
+    expect(result['unnamedPets'], ['dog true', 'cat false']);
   });
 
   test('JSON lines are decoded one by one', () {
@@ -109,6 +121,8 @@ void main() {
       'Stream<ApiServerSentEvent<Message>> watchPayloads(',
       'Stream<ApiServerSentEvent<String>> watchTexts(',
       'Stream<ApiServerSentEvent<Level>> watchLevels(',
+      'Stream<ApiServerSentEvent<WatchPetsResponseItem>> watchPets(',
+      'Stream<ApiServerSentEvent<String>> watchUnclear(',
       'Stream<ExportLinesResponseItem> exportLines(',
       'Stream<Message> exportNdjson(',
       'Stream<Object?> exportUntyped(',
@@ -122,6 +136,6 @@ void main() {
     ]) {
       expect(api, contains(signature));
     }
-    expect(warnings.single, contains('"watchMixed"'));
+    expect(warnings.single, contains('"watchUnclear"'));
   });
 }

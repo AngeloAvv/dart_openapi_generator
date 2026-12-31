@@ -103,8 +103,35 @@ Future<void> main(List<String> args, SendPort port) async {
   );
   text('data: one\ndata: two\n\ndata:\n\n');
   result['texts'] = await all(api.watchTexts(), (e) => jsonEncode(e.data));
-  text('event: message\ndata: {"text":"a"}\n\n');
-  result['mixed'] = await all(api.watchMixed(), (e) => e.data);
+  text(
+    'event: message\ndata: {"text":"a"}\n\n'
+    'event: text\ndata: {"text":"b"}\n\n',
+  );
+  result['mixed'] = await all(
+    api.watchMixed(),
+    (e) => switch (e.data) {
+      final Message message => 'message ${message.text}',
+      WatchMixedResponseItemString(:final value) => 'text $value',
+    },
+  );
+  String pet(Object data) => switch (data) {
+    Cat(:final meows) => 'cat $meows',
+    Dog(:final barks) => 'dog $barks',
+    WatchPetsResponseItemInt(:final value) => 'count $value',
+    WatchPetsResponseItemVariant3(:final at) => 'born $at',
+    _ => '$data',
+  };
+  text(
+    'event: cat\ndata: {"meows":true}\n\n'
+    'event: puppy\ndata: {"barks":false}\n\n'
+    'event: count\ndata: 3\n\n'
+    'event: born\ndata: {"at":"now"}\n\n'
+    'event: done\ndata: bye\n\n'
+    'event: dog\ndata: {"barks":true}\n\n',
+  );
+  result['pets'] = await all(api.watchPets().map((e) => e.data), pet);
+  text('data: {"barks":true}\n\ndata: {"meows":false}\n\n');
+  result['unnamedPets'] = await all(api.watchUnnamedPets(), (e) => pet(e.data));
   text('data: high\n\n');
   result['levels'] = await all(api.watchLevels(), (e) => e.data.name);
 

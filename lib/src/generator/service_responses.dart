@@ -717,7 +717,7 @@ dynamic _emptyAsNull(dynamic data) => data == '' ? null : data;
       if (calls('_readBody') ||
           calls('_jsonItems') ||
           calls('_jsonSequence') ||
-          calls('_serverSentEvents'))
+          calls('_jsonData'))
         Code('''
 /// What [read] returns, failing as the cast of Dio does when the body of
 /// [response] has another shape.

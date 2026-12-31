@@ -33,6 +33,11 @@ const _kEventFields = {'data', 'event', 'id', 'retry'};
 typedef _EventData =
     ({Map<String, dynamic> schema, String pointer, bool isJson});
 
+/// One form of an event: its properties, the names it can have (null for any)
+/// and its `data`, if declared.
+typedef _EventVariant =
+    ({Set<String> fields, Set<String>? names, _EventData? data});
+
 typedef _Parameters = Map<(String, String), ParameterObject Function()>;
 
 /// Parses the `paths` object from a raw spec map into a list of [OperationItem]s.
@@ -1199,14 +1204,24 @@ final class OperationParser {
     var isJson = !isEvents;
     var mixedData = false;
     if (isEvents) {
-      final event = _eventData(raw, source, {});
-      if (event.fields.isNotEmpty &&
-          event.fields.every(_kEventFields.contains)) {
-        mixedData = event.data.length > 1;
-        final data = event.data.length == 1 ? event.data.single : null;
-        raw = data?.schema ?? {};
-        source = data?.pointer ?? source;
-        isJson = data?.isJson ?? false;
+      final variants = _eventVariants(raw, source, const {});
+      final fields = {for (final v in variants) ...v.fields};
+      if (fields.isNotEmpty && fields.every(_kEventFields.contains)) {
+        final data = <_EventData>[];
+        final types = <(Set<String>?, int)>[
+          for (final v in variants)
+            if (v.data case final found?) (v.names, _indexOfData(data, found)),
+        ];
+        if (data.length > 1) {
+          if (_parseEventUnion(data, types, owner) case final union?) {
+            return union;
+          }
+          mixedData = true;
+        }
+        final only = data.length == 1 ? data.single : null;
+        raw = only?.schema ?? {};
+        source = only?.pointer ?? source;
+        isJson = only?.isJson ?? false;
       }
       // Nothing says that untyped data is JSON.
       if (raw.isEmpty && !isJson) raw = {'type': 'string'};
@@ -1216,62 +1231,191 @@ final class OperationParser {
         (isEvents
             ? !isJson
             : classifyMediaType(mediaType) == MediaTypeKind.text) &&
-        switch (aliasTarget((items as ArraySchema).items)) {
-          PrimitiveSchema(:final primitiveType) => primitiveType == 'string',
-          EnumSchema(:final enumType) =>
-            !const {'integer', 'number', 'boolean'}.contains(enumType),
-          _ => false,
-        };
+        _isTextual((items as ArraySchema).items);
     return (
       StreamObject(format: format, isText: isText, mixedData: mixedData),
       items,
     );
   }
 
-  /// The property names of the schema [raw] and the distinct schemas of its
-  /// `data`, those of its `allOf`, `oneOf` and `anyOf` members included.
-  ({Set<String> fields, List<_EventData> data}) _eventData(
+  static bool _isTextual(SchemaObject schema) => switch (aliasTarget(schema)) {
+    PrimitiveSchema(:final primitiveType) => primitiveType == 'string',
+    EnumSchema(:final enumType) =>
+      !const {'integer', 'number', 'boolean'}.contains(enumType),
+    _ => false,
+  };
+
+  /// The index in [data] of the schema equal to [found], added when missing.
+  int _indexOfData(List<_EventData> data, _EventData found) {
+    final known = data.indexWhere(
+      (d) =>
+          d.isJson == found.isJson &&
+          _sameSchema(
+            _schemaWithCanonicalRefs(d.schema, d.pointer),
+            _schemaWithCanonicalRefs(found.schema, found.pointer),
+          ),
+    );
+    if (known >= 0) return known;
+    data.add(found);
+    return data.length - 1;
+  }
+
+  /// The stream of events whose data is one of [data]. [types] pairs the names
+  /// of an event, null for any, with the index of its data.
+  ///
+  /// Null when nothing tells whether the data of an event is text or JSON.
+  (StreamObject, SchemaObject)? _parseEventUnion(
+    List<_EventData> data,
+    List<(Set<String>?, int)> types,
+    String owner,
+  ) {
+    final candidates = <String?, Set<int>>{};
+    for (final (names, index) in types) {
+      for (final name in names ?? const {null}) {
+        candidates.putIfAbsent(name, () => {}).add(index);
+      }
+    }
+    final isGuessed = candidates.values.any((indexes) => indexes.length > 1);
+    if (isGuessed && data.any((d) => !d.isJson)) return null;
+
+    final items = _schemaParser.parseStreamUnion([
+      for (final (:schema, :pointer, :isJson) in data)
+        (
+          schema.isEmpty && !isJson
+              ? <String, dynamic>{'type': 'string'}
+              : schema,
+          pointer,
+        ),
+    ], owner);
+    final union = aliasTarget((items as ArraySchema).items) as OneOfSchema;
+    return (
+      StreamObject(
+        format: StreamFormat.serverSentEvents,
+        events: EventTypes(
+          byName: {
+            for (final MapEntry(:key, :value) in candidates.entries)
+              if (key != null && value.length == 1) key: value.single,
+          },
+          other: switch (candidates[null]) {
+            Set(length: 1, single: final index) => index,
+            _ => null,
+          },
+          texts: {
+            for (final (index, d) in data.indexed)
+              if (!d.isJson && _isTextual(union.variants[index])) index,
+          },
+          isGuessed: isGuessed,
+        ),
+      ),
+      items,
+    );
+  }
+
+  /// The forms an event of the schema [raw] can take: one, or one per member
+  /// of its `oneOf` or `anyOf`. What a member does not declare is taken from
+  /// the schema around it.
+  List<_EventVariant> _eventVariants(
     Map<String, dynamic> raw,
     String pointer,
-    Set<String> visited,
+    Set<String> parents,
   ) {
-    final fields = <String>{};
-    final data = <_EventData>[];
-    void add(_EventData found) {
-      final known = data.any(
-        (d) =>
-            d.isJson == found.isJson &&
-            _sameSchema(
-              _schemaWithCanonicalRefs(d.schema, d.pointer),
-              _schemaWithCanonicalRefs(found.schema, found.pointer),
-            ),
-      );
-      if (!known) data.add(found);
-    }
+    _EventVariant merge(_EventVariant outer, _EventVariant inner) => (
+      fields: {...outer.fields, ...inner.fields},
+      names: inner.names ?? outer.names,
+      data: inner.data ?? outer.data,
+    );
 
     final (schema, source) = _followRefs(raw, pointer, 'schema');
-    if (!visited.add(source)) return (fields: fields, data: data);
-    if (schema['properties'] case final Map properties) {
-      fields.addAll(properties.keys.map((k) => k.toString()));
-      if (properties['data'] case final Map value) {
-        add(_eventContent(Map.from(value), '$source/properties/data'));
+    if (parents.contains(source)) return const [];
+    final visited = {...parents, source};
+
+    final properties = schema['properties'];
+    var variants = <_EventVariant>[
+      (
+        fields: {
+          if (properties is Map) ...properties.keys.map((k) => k.toString()),
+        },
+        names: switch (properties) {
+          {'event': final Map event} => _eventNames(
+            Map.from(event),
+            '$source/properties/event',
+          ),
+          _ => null,
+        },
+        data: switch (properties) {
+          {'data': final Map data} => _eventContent(
+            Map.from(data),
+            '$source/properties/data',
+          ),
+          _ => null,
+        },
+      ),
+    ];
+    if (schema['allOf'] case final List members) {
+      for (final (index, member) in members.indexed) {
+        if (member is! Map) continue;
+        final found = _eventVariants(
+          Map.from(member),
+          '$source/allOf/$index',
+          visited,
+        );
+        if (found.isEmpty) continue;
+        variants = [
+          for (final outer in variants)
+            for (final inner in found) merge(outer, inner),
+        ];
       }
     }
-    for (final key in const ['allOf', 'oneOf', 'anyOf']) {
+    for (final key in const ['oneOf', 'anyOf']) {
       if (schema[key] case final List members) {
-        for (final (index, member) in members.indexed) {
-          if (member is! Map) continue;
-          final found = _eventData(
-            Map.from(member),
-            '$source/$key/$index',
-            visited,
-          );
-          fields.addAll(found.fields);
-          found.data.forEach(add);
-        }
+        final found = [
+          for (final (index, member) in members.indexed)
+            if (member is Map && member['type'] != 'null')
+              for (final variant in _eventVariants(
+                Map.from(member),
+                '$source/$key/$index',
+                visited,
+              ))
+                merge((
+                  fields: const {},
+                  names: _discriminatorNames(schema['discriminator'], member),
+                  data: null,
+                ), variant),
+        ];
+        if (found.isEmpty) continue;
+        variants = [
+          for (final outer in variants)
+            for (final inner in found) merge(outer, inner),
+        ];
       }
     }
-    return (fields: fields, data: data);
+    return variants;
+  }
+
+  /// The values the `event` property [raw] is limited to, if it is.
+  Set<String>? _eventNames(Map<String, dynamic> raw, String pointer) {
+    final (schema, _) = _followRefs(raw, pointer, 'schema');
+    if (schema['const'] case final String name) return {name};
+    if (schema['enum'] case final List values) {
+      return {...values.whereType<String>()};
+    }
+    return null;
+  }
+
+  /// The names a [discriminator] on `event` gives the `$ref` [member].
+  static Set<String>? _discriminatorNames(Object? discriminator, Map member) {
+    if (discriminator is! Map || discriminator['propertyName'] != 'event') {
+      return null;
+    }
+    final ref = member[r'$ref'];
+    if (ref is! String) return null;
+    final name = ref.split('/').last;
+    final mapped = {
+      if (discriminator['mapping'] case final Map mapping)
+        for (final MapEntry(:key, :value) in mapping.entries)
+          if (value == ref || value == name) key.toString(),
+    };
+    return mapped.isEmpty ? {name} : mapped;
   }
 
   /// What the `data` property [raw] of an event holds: the `contentSchema` of

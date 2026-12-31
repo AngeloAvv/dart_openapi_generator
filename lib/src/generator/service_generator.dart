@@ -6,6 +6,7 @@ import 'package:code_builder/code_builder.dart';
 
 import '../date_time_converter.dart';
 import '../layout/model_layout.dart';
+import '../layout/one_of_plan.dart';
 import '../model/all_of_flattening.dart';
 import '../model/media_type.dart';
 import '../model/schema_object.dart';
@@ -370,6 +371,15 @@ final class ServiceGenerator {
           response: primary,
           importSet: importSet,
         );
+        if (primary.stream!.events != null) {
+          // Any other branch is declared along with the union.
+          for (final branch
+              in _eventBranches(primary).values.whereType<ReusedRefBranch>()) {
+            if (_modelImport(branch.specName) case final import?) {
+              importSet.add(import);
+            }
+          }
+        }
       }
       for (final header in plan.headers) {
         if (header.model case final model?) {

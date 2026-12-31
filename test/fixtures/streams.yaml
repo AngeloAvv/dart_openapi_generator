@@ -79,6 +79,68 @@ paths:
                       data:
                         contentMediaType: application/json
                         contentSchema: {$ref: '#/components/schemas/Message'}
+  /pets:
+    get:
+      operationId: watchPets
+      tags: [stream]
+      responses:
+        '200':
+          description: One type of data per event
+          content:
+            text/event-stream:
+              itemSchema:
+                oneOf:
+                  - {$ref: '#/components/schemas/CatEvent'}
+                  - properties:
+                      event: {enum: [dog, puppy]}
+                      data:
+                        contentMediaType: application/json
+                        contentSchema: {$ref: '#/components/schemas/Dog'}
+                  - properties:
+                      event: {const: count}
+                      data: {type: integer}
+                  - properties:
+                      event: {const: born}
+                      data:
+                        contentMediaType: application/json
+                        contentSchema: {type: object, required: [at], properties: {at: {type: string}}}
+                  - properties:
+                      event: {const: done}
+  /pets-unnamed:
+    get:
+      operationId: watchUnnamedPets
+      tags: [stream]
+      responses:
+        '200':
+          description: Nothing but the data tells the type
+          content:
+            text/event-stream:
+              itemSchema:
+                anyOf:
+                  - properties:
+                      data:
+                        contentMediaType: application/json
+                        contentSchema: {$ref: '#/components/schemas/Cat'}
+                  - properties:
+                      data:
+                        contentMediaType: application/json
+                        contentSchema: {$ref: '#/components/schemas/Dog'}
+  /unclear:
+    get:
+      operationId: watchUnclear
+      tags: [stream]
+      responses:
+        '200':
+          description: Text or JSON
+          content:
+            text/event-stream:
+              itemSchema:
+                anyOf:
+                  - properties: {data: {type: string}}
+                  - properties:
+                      data:
+                        contentMediaType: application/json
+                        contentSchema: {$ref: '#/components/schemas/Dog'}
   /levels:
     get:
       operationId: watchLevels
@@ -181,6 +243,22 @@ components:
       required: [text]
       properties:
         text: {type: string}
+    Cat:
+      type: object
+      required: [meows]
+      properties: {meows: {type: boolean}}
+    Dog:
+      type: object
+      required: [barks]
+      properties: {barks: {type: boolean}}
+    CatEvent:
+      type: object
+      properties:
+        event: {const: cat}
+        data:
+          type: string
+          contentMediaType: application/json
+          contentSchema: {$ref: '#/components/schemas/Cat'}
     Level: {type: string, enum: [low, high]}
     Problem:
       type: object

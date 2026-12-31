@@ -377,18 +377,45 @@ final class LinkObject {
 ///
 /// [isText] tells an item that is the received text itself (the line, or the
 /// `data` of the event) from one that is JSON.
-/// [mixedData] records that the events of a server-sent stream declare `data`
-/// of several types, which is then left as text.
+/// [events] tells the type of the `data` of an event by its name, when the
+/// events of a server-sent stream declare several: the item is then the union
+/// of these.
+/// [mixedData] records that they do and nothing tells which one an event has:
+/// the `data` is then left as text.
 @immutable
 final class StreamObject {
   final StreamFormat format;
   final bool isText;
+  final EventTypes? events;
   final bool mixedData;
 
   const StreamObject({
     required this.format,
     this.isText = false,
+    this.events,
     this.mixedData = false,
+  });
+}
+
+/// Which variant of the union of its `data` an event has.
+///
+/// [byName] maps the name of an event to the index of its variant, [other] is
+/// the one of any other event, and [texts] are the variants that are the
+/// received text rather than JSON.
+/// [isGuessed] when some events may have one of several variants, all of them
+/// JSON: an event not in [byName] is then decoded by the union itself.
+@immutable
+final class EventTypes {
+  final Map<String, int> byName;
+  final int? other;
+  final Set<int> texts;
+  final bool isGuessed;
+
+  const EventTypes({
+    required this.byName,
+    this.other,
+    this.texts = const {},
+    this.isGuessed = false,
   });
 }
 

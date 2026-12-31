@@ -1059,8 +1059,22 @@ that is not an array (how documents older than OpenAPI 3.2 describe an item). Wi
 
 **Events.** An `itemSchema` whose properties are all among `data`, `event`, `id` and `retry` describes
 the event: `T` is the type of `data`, from its `contentSchema` when it holds JSON. Any other schema
-is the one of the JSON in `data`. When the variants of an event declare `data` of several types, `T` is
-`String` and a warning is logged: decode it after `event`.
+is the one of the JSON in `data`.
+
+When the events declare `data` of several types (a `oneOf` with a `const` or `enum` of `event` per variant, or a
+`discriminator` on `event`), `T` is a sealed union of them, and the name of the event picks the type:
+
+```dart
+switch (event.data) {
+  case Cat cat: print(cat.meows);
+  case Dog dog: print(dog.barks);
+}
+```
+
+A type that is not an object is held in the `value` of a class of its own, as in any
+[`oneOf`](#branches-that-are-not-objects). Reading the `data` of an event the spec gives none throws a
+`FormatException`; its `rawData` is still there. When names do not tell the types apart, the union guesses
+from the shape of the JSON; if some are text, `T` is `String` and a warning is logged.
 
 `ApiServerSentEvent<T>` has `data`, `rawData`, `event` (`message` by default), `id` (the last one sent) and
 `retry` (a `Duration`). `data` is decoded when it is read, so an end marker that is not JSON can be told

@@ -34,7 +34,8 @@ extension _StreamGeneration on ServiceGenerator {
     if (stream.mixedData) {
       onWarning?.call(
         'Operation "$label": the events of the ${primary.statusCode} response '
-        'declare "data" of several types — returning it as a String.',
+        'declare "data" of several types that their names do not tell apart — '
+        'returning it as a String.',
       );
     }
     final others = [
@@ -73,9 +74,15 @@ extension _StreamGeneration on ServiceGenerator {
   ) {
     final decode = '(dynamic e) => ${items.itemDecoder}';
     final type = items.decodedClass;
+    final events = stream.events;
     final source = switch (stream.format) {
+      StreamFormat.serverSentEvents when events != null =>
+        '_serverSentEvents<$type>(response, '
+            '(event, text) { ${_eventSwitch(success.primary!, events)} })',
       StreamFormat.serverSentEvents =>
-        '_serverSentEvents<$type>(response, $decode, isJson: ${!stream.isText})',
+        '_serverSentEvents<$type>(response, (event, text) { '
+            'final dynamic e = ${stream.isText ? 'text' : '_jsonData(response, text)'}; '
+            'return ${items.itemDecoder}; })',
       StreamFormat.lines when stream.isText =>
         '_bodyLines(response).map<$type>($decode)',
       StreamFormat.lines => '_jsonItems(response).map<$type>($decode)',
@@ -89,6 +96,67 @@ extension _StreamGeneration on ServiceGenerator {
           : 'return _withHeaders<${success.dataType}, $headers>'
               '(response, $source, $headers.new);',
     );
+  }
+
+  /// The variants of the union of the `data` of the events of [response], by
+  /// index.
+  Map<int, OneOfBranch> _eventBranches(ResponseObject response) {
+    final union = aliasTarget((response.schema! as ArraySchema).items);
+    return {
+      for (final branch in _layout.oneOfPlan.branchesOf(union.name!))
+        branch.index: branch,
+    };
+  }
+
+  String? _branchName(OneOfBranch? branch) => switch (branch) {
+    ReusedRefBranch(:final specName) ||
+    InlineObjectBranch(:final specName) ||
+    ValueBranch(:final specName) => specName,
+    SkippedBranch() || null => null,
+  };
+
+  /// The statements returning the `text` of an `event` decoded as the variant
+  /// of its name. Not a `switch` expression: before Dart 3.3 the type of one
+  /// is not the union its cases share.
+  String _eventSwitch(ResponseObject response, EventTypes events) {
+    final branches = _eventBranches(response);
+    String? decode(int? index) {
+      final branch = branches[index];
+      final name = _branchName(branch);
+      if (name == null) return null;
+      final cls = _registry.dartClassName(name);
+      final source =
+          events.texts.contains(index) ? 'text' : '_jsonData(response, text)';
+      return branch is ValueBranch || _layout.isPolymorphicUnion(cls)
+          ? '$cls.fromJson($source)'
+          : '$cls.fromJson($source as Map<String, dynamic>)';
+    }
+
+    final arms = <String, List<String>>{};
+    for (final MapEntry(key: name, value: index) in events.byName.entries) {
+      if (decode(index) case final decoder?) {
+        arms.putIfAbsent(decoder, () => []).add(dartStringLiteral(name));
+      }
+    }
+    final union = _registry.dartClassName(
+      aliasTarget((response.schema! as ArraySchema).items).name!,
+    );
+    final guessed =
+        _layout.isPolymorphicUnion(union)
+            ? '$union.fromJson(_jsonData(response, text))'
+            : '$union.fromJson('
+                '_jsonData(response, text) as Map<String, dynamic>)';
+    final other =
+        events.isGuessed
+            ? guessed
+            : decode(events.other) ??
+                "throw FormatException('No data is declared for the event "
+                    "\"\$event\".', text)";
+    final fallback = other.startsWith('throw') ? '$other;' : 'return $other;';
+    if (arms.isEmpty) return fallback;
+    return 'switch (event) { '
+        '${[for (final MapEntry(key: decoder, value: names) in arms.entries) 'case ${names.join(' || ')}: return $decoder; '].join()}'
+        'default: $fallback }';
   }
 
   /// The `return` of the plain method: the data of the twin [twinName], called
@@ -259,15 +327,21 @@ Stream<dynamic> _jsonSequence(
 }
 
 '''),
+      if (calls('_jsonData'))
+        Code('''
+/// The JSON value of the [text] of an event of [response].
+dynamic _jsonData(${dio('Response')}<Object?> response, String text) =>
+    _readBody<dynamic>(response, () => jsonDecode(text));
+
+'''),
       if (events)
         Code('''
 /// The server-sent events of the body of [response]. An event without `data`
 /// is not delivered, nor is one the body ends in the middle of.
 Stream<ApiServerSentEvent<T>> _serverSentEvents<T>(
   ${dio('Response')}<${dio('ResponseBody')}> response,
-  T Function(dynamic data) decode, {
-  required bool isJson,
-}) {
+  T Function(String event, String text) decode,
+) {
   final data = <String>[];
   var event = '';
   String? id;
@@ -277,15 +351,12 @@ Stream<ApiServerSentEvent<T>> _serverSentEvents<T>(
       handleData: (line, sink) {
         if (line.isEmpty) {
           if (data.isNotEmpty) {
+            final name = event.isEmpty ? 'message' : event;
             sink.add(
               ApiServerSentEvent<T>(
                 rawData: data.join('\\n'),
-                decode: (text) => decode(
-                  isJson
-                      ? _readBody<dynamic>(response, () => jsonDecode(text))
-                      : text,
-                ),
-                event: event.isEmpty ? 'message' : event,
+                decode: (text) => decode(name, text),
+                event: name,
                 id: id,
                 retry: retry,
               ),
