@@ -43,15 +43,20 @@ tuple:
                 oneOf: *pets
                 discriminator:
                   propertyName: kind
-                  mapping: {pet: ../pets.yaml#/Cat}
+                  mapping: {pet: ../pets.yaml#/Cat, kitten: ../pets.yaml#/Cat}
                   defaultMapping: ../pets.yaml#/Dog
               - oneOf:
                   - $ref: ./../pets.yaml#/Cat
                   - $ref: ./../pets.yaml#/Dog
                 discriminator:
+                  mapping: {pet: ./../pets.yaml#/Cat, kitten: ./../pets.yaml#/Cat}
                   propertyName: kind
-                  mapping: {pet: ./../pets.yaml#/Cat}
                   defaultMapping: ./../pets.yaml#/Dog
+              - oneOf: *pets
+                discriminator:
+                  propertyName: kind
+                  mapping: {kitten: ../pets.yaml#/Cat, pet: ../pets.yaml#/Cat}
+                  defaultMapping: ../pets.yaml#/Dog
 sharedTuple:
   description: ok
   content:
@@ -62,7 +67,7 @@ sharedTuple:
           pets:
             type: array
             items: false
-            prefixItems: [*tuplePet, *tuplePet]
+            prefixItems: [*tuplePet, *tuplePet, *tuplePet]
 mixedTuple:
   description: ok
   content:
@@ -78,8 +83,9 @@ mixedTuple:
               - oneOf: *pets
                 discriminator:
                   propertyName: kind
-                  mapping: {pet: ../pets.yaml#/Dog}
+                  mapping: {kitten: ../pets.yaml#/Cat, pet: ../pets.yaml#/Dog}
                   defaultMapping: ../pets.yaml#/Dog
+              - *tuplePet
 components:
   schemas:
     LocalPet: {$ref: ../pets.yaml#/Cat}

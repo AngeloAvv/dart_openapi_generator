@@ -82,7 +82,8 @@ Future<void> main(List<String> args, SendPort port) async {
   await decode(201, '{"kind":"other","barks":true}', api.getDefaultedWithResponse);
   await decode(200, '{"kind":"pet","meows":true}', api.getSharedDiscriminatorWithResponse);
   await decode(201, '{"barks":true}', api.getSharedDiscriminatorWithResponse);
-  const tupleBody = '{"pets":[{"kind":"pet","meows":true},{"barks":true}]}';
+  const tupleBody =
+      '{"pets":[{"kind":"pet","meows":true},{"barks":true},{"kind":"kitten","meows":false}]}';
   await decode(200, tupleBody, api.getTupleWithResponse, tuple: true);
   await decode(201, tupleBody, api.getTupleWithResponse, tuple: true);
   await decode(202, tupleBody, api.getTupleWithResponse, tuple: true);
@@ -179,11 +180,12 @@ Future<void> main(List<String> args, SendPort port) async {
     );
   });
 
-  test('equivalent tuple references decode typed pets in both responses', () {
+  test('reordered tuple discriminators keep both responses typed', () {
     const json = {
       'pets': [
         {'kind': 'pet', 'meows': true},
         {'barks': true},
+        {'kind': 'kitten', 'meows': false},
       ],
     };
     expect(result.sublist(11, 13), [
@@ -191,19 +193,19 @@ Future<void> main(List<String> args, SendPort port) async {
         200,
         'GetTupleResponse',
         json,
-        ['Cat', 'Dog'],
+        ['Cat', 'Dog', 'Cat'],
       ],
       [
         201,
         'GetTupleResponse',
         json,
-        ['Cat', 'Dog'],
+        ['Cat', 'Dog', 'Cat'],
       ],
     ]);
   });
 
   test('different tuple discriminator targets keep the elements untyped', () {
-    expect((result[13] as List).last, ['Map', 'Map']);
+    expect((result[13] as List).last, ['Map', 'Map', 'Map']);
   });
 
   test('generation is deterministic for the split responses', () async {

@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:convert';
 
 import '../model/openapi_parse_exception.dart';
@@ -1198,10 +1199,15 @@ final class SchemaParser {
     }
     if (entries['discriminator'] case final Map discriminator
         when entries['oneOf'] is List || entries['anyOf'] is List) {
-      entries['discriminator'] = _refResolver.discriminatorForComparison(
+      final normalized = _refResolver.discriminatorForComparison(
         discriminator,
         '$pointer/discriminator',
       );
+      // JSON encoding preserves map insertion order.
+      if (normalized['mapping'] case final Map mapping) {
+        normalized['mapping'] = SplayTreeMap<String, Object?>.from(mapping);
+      }
+      entries['discriminator'] = SplayTreeMap<String, Object?>.from(normalized);
     }
     // Only what is parsed as an array is compared as a tuple.
     final isArray = switch (entries['type']) {
