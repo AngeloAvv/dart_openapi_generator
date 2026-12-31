@@ -152,6 +152,24 @@ void main() {
     );
   });
 
+  test('deeply nested patterns are compared in linear space', () {
+    Map<String, Object?> nested(Map<String, Object?> schema) {
+      for (var i = 0; i < 60; i++) {
+        schema = {'type': 'array', 'items': schema};
+      }
+      return schema;
+    }
+
+    expect(
+      _extras({'^a-': nested(text), '^b-': nested(text)}),
+      isA<ArraySchema>(),
+    );
+    expect(
+      _extras({'^a-': nested(text), '^b-': nested(integer)}),
+      isA<OneOfSchema>(),
+    );
+  });
+
   test('an integer and a decimal stay apart', () {
     expect(
       _extras({

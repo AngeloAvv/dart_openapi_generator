@@ -1541,43 +1541,60 @@ final class SchemaParser {
   }
 
   /// A key equal for the map values of one Dart type, nullable or not.
-  static String _valueTypeOf(SchemaObject schema) => switch (schema) {
-    EnumSchema(name: null, :final enumType) => enumType,
-    _ => _typeKey(schema),
-  };
+  static String _valueTypeOf(SchemaObject schema) =>
+      jsonEncode(switch (schema) {
+        EnumSchema(name: null, :final enumType) => enumType,
+        _ => _typeKey(schema),
+      });
 
-  static String _typeKey(SchemaObject schema) {
-    if (isCyclicRef(schema)) return 'model ${cyclicRefTargetName(schema)}';
-    if (schema.name case final name?) return 'model $name';
-    String member(SchemaObject part) =>
-        '${_typeKey(part)}${isNullableThroughAliases(part) ? '?' : ''}';
+  /// The type of [schema] as a JSON value. It is encoded once, as a whole: a
+  /// key made of encoded keys would double in size at each level.
+  static Object _typeKey(SchemaObject schema) {
+    if (isCyclicRef(schema)) return ['model', cyclicRefTargetName(schema)];
+    if (schema.name case final name?) return ['model', name];
+    List<Object> member(SchemaObject part) => [
+      _typeKey(part),
+      isNullableThroughAliases(part),
+    ];
     return switch (schema) {
-      EnumSchema(:final enumType, :final values) =>
-        '$enumType ${jsonEncode(values)}',
+      EnumSchema(:final enumType, :final values) => ['enum', enumType, values],
       PrimitiveSchema(:final primitiveType, :final format) =>
         _typedFormats.contains(format)
-            ? '$primitiveType $format'
+            ? [primitiveType, format]
             : primitiveType,
-      ArraySchema(:final items) => 'array ${jsonEncode(member(items))}',
-      AllOfSchema(:final schemas) =>
-        'allOf ${jsonEncode(schemas.map(member).toList())}',
-      OneOfSchema(:final variants, :final discriminatorMapping) =>
-        'oneOf ${jsonEncode([
-          schema.discriminatorPropertyName,
-          schema.discriminatorDefaultMapping,
-          for (final value in (discriminatorMapping?.keys.toList() ?? [])..sort()) [value, discriminatorMapping![value]],
-          variants.map(member).toList(),
-        ])}',
+      ArraySchema(:final items) => ['array', member(items)],
+      AllOfSchema(:final schemas) => ['allOf', ...schemas.map(member)],
+      OneOfSchema(:final variants, :final discriminatorMapping) => [
+        'oneOf',
+        schema.discriminatorPropertyName,
+        schema.discriminatorDefaultMapping,
+        [
+          for (final value
+              in (discriminatorMapping?.keys.toList() ?? [])..sort())
+            [value, discriminatorMapping![value]],
+        ],
+        ...variants.map(member),
+      ],
       ObjectSchema(
         :final properties,
         :final required,
         additionalProperties: final extras,
       ) =>
-        'object ${jsonEncode([
-          for (final p in properties) [p.specName, member(p.schema), p.isReadOnly, p.isWriteOnly, '${p.constraints['default']}'],
+        [
+          'object',
+          [
+            for (final p in properties)
+              [
+                p.specName,
+                member(p.schema),
+                p.isReadOnly,
+                p.isWriteOnly,
+                '${p.constraints['default']}',
+              ],
+          ],
           [...required]..sort(),
           extras is SchemaObject ? member(extras) : extras,
-        ])}',
+        ],
       _ => '${schema.runtimeType}',
     };
   }
