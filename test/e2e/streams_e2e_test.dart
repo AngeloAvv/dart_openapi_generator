@@ -47,6 +47,8 @@ void main() {
       'dog true',
     ]);
     expect(result['unnamedPets'], ['dog true', 'cat false']);
+    expect(result['directPets'], ['dog true', 'cat false']);
+    expect(result['nullablePets'], ['null', 'gone now', 'cat true']);
   });
 
   test('JSON lines are decoded one by one', () {
@@ -54,11 +56,28 @@ void main() {
     expect(result['ndjson'], ['a', 'b']);
     expect(result['untyped'], ['1', '"a"', 'null', '[2]']);
     expect(result['jsonItems'], ['1', '2']);
+    expect(result['wrapped'], ['1', '2']);
     expect(result['empty'], isEmpty);
   });
 
   test('JSON text sequences may span lines', () {
     expect(result['sequence'], ['a', 'b', 'transport unknown', 'c', 'd']);
+  });
+
+  test('a scalar of a JSON text sequence that may be cut is an error', () {
+    expect(result['scalars'], [
+      '1',
+      'transport unknown',
+      'transport unknown',
+      '"a"',
+      '[2]',
+      '3',
+      'transport unknown',
+    ]);
+  });
+
+  test('models can be named like the classes the helpers use', () {
+    expect(result['sdkNames'], ['1']);
   });
 
   test('text lines are delivered as they are', () {
@@ -89,6 +108,7 @@ void main() {
     expect(result['token'], ['live', 'transport cancelled']);
     expect(result['tokenClosed'], 'closed');
     expect(result['cancelledBefore'], ['transport cancelled']);
+    expect(result['cancelledError'], ['transport cancelled']);
   });
 
   test('a quiet stream only times out when asked to', () {
@@ -123,6 +143,10 @@ void main() {
       'Stream<ApiServerSentEvent<Level>> watchLevels(',
       'Stream<ApiServerSentEvent<WatchPetsResponseItem>> watchPets(',
       'Stream<ApiServerSentEvent<String>> watchUnclear(',
+      'Stream<ApiServerSentEvent<WatchDirectPetsResponseItem>> watchDirectPets(',
+      'Stream<ApiServerSentEvent<WatchNullablePetsResponseItem?>> '
+          'watchNullablePets(',
+      'Stream<int> exportWrapped(',
       'Stream<ExportLinesResponseItem> exportLines(',
       'Stream<Message> exportNdjson(',
       'Stream<Object?> exportUntyped(',
@@ -137,5 +161,13 @@ void main() {
       expect(api, contains(signature));
     }
     expect(warnings.single, contains('"watchUnclear"'));
+
+    // A stream does not share the model of an operation of its name.
+    expect(api, contains('Future<List<ClashJsonlResponseItem>> clashJsonl('));
+    expect(api, contains('Stream<ClashJsonl2responseItem> clashJsonl2('));
+    expect(
+      files['models/clash_jsonl_response_item.dart'],
+      contains('final String? id;'),
+    );
   });
 }

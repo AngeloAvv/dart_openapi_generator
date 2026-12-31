@@ -1054,8 +1054,9 @@ final subscription = client.chat.streamMessages().listen(
 ```
 
 **Items.** `T` comes from `itemSchema`. Without one, it is the item of an array `schema`, or a `schema`
-that is not an array (how documents older than OpenAPI 3.2 describe an item). With no schema it is
-`Object?`, and `String` for an event. An inline item gets an `<Operation>ResponseItem` model.
+that is not an array (how documents older than OpenAPI 3.2 describe an item). A `schema` of `type: string`
+is ignored, except for events: it describes the whole text, so string items need an `itemSchema`. With no
+schema `T` is `Object?`, and `String` for an event. An inline item gets an `<Operation>ResponseItem` model.
 
 **Events.** An `itemSchema` whose properties are all among `data`, `event`, `id` and `retry` describes
 the event: `T` is the type of `data`, from its `contentSchema` when it holds JSON. Any other schema
@@ -1091,7 +1092,8 @@ the one of the client.
 
 **Errors.** A failed request, a rejected status and a lost connection are errors of the stream, as the
 same `ApiException`s the other methods throw. An item that does not decode is an error too, and
-the stream goes on with the next one.
+the stream goes on with the next one. The `data` of an event is decoded when it is read, so there it is the
+getter that throws: map the stream (`stream.map((e) => e.data)`) to have it as an error of the stream.
 
 The `WithResponse` twin is a `Future<ApiResponse<Stream<T>>>` that completes with the status and the
 headers. The connection is then open: listen to `data`, or cancel the `cancelToken`.

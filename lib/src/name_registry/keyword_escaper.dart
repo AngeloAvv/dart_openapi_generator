@@ -88,6 +88,9 @@ const Set<String> kReservedClassNames = {
   'MapEntry', 'Never', 'Null', 'Object', 'RegExp', 'Set', 'StateError',
   'Stream', 'String', 'StringBuffer', 'Type', 'TypeError', 'Uint8List', 'Uri',
   'bool', 'double', 'dynamic', 'int', 'num', 'void',
+  // The same and dart:async, as used by the functions reading streams.
+  'BytesBuilder', 'EventSink', 'LineSplitter', 'StackTrace',
+  'StreamController', 'StreamTransformer', 'Utf8Decoder',
 };
 
 /// Members an enum has (or that `Object` has) and that the generated enum

@@ -401,7 +401,8 @@ final class StreamObject {
 ///
 /// [byName] maps the name of an event to the index of its variant, [other] is
 /// the one of any other event, and [texts] are the variants that are the
-/// received text rather than JSON.
+/// received text rather than JSON. [nullables] are those that can be the JSON
+/// `null`.
 /// [isGuessed] when some events may have one of several variants, all of them
 /// JSON: an event not in [byName] is then decoded by the union itself.
 @immutable
@@ -409,12 +410,14 @@ final class EventTypes {
   final Map<String, int> byName;
   final int? other;
   final Set<int> texts;
+  final Set<int> nullables;
   final bool isGuessed;
 
   const EventTypes({
     required this.byName,
     this.other,
     this.texts = const {},
+    this.nullables = const {},
     this.isGuessed = false,
   });
 }

@@ -125,11 +125,12 @@ extension _StreamGeneration on ServiceGenerator {
       final name = _branchName(branch);
       if (name == null) return null;
       final cls = _registry.dartClassName(name);
-      final source =
-          events.texts.contains(index) ? 'text' : '_jsonData(response, text)';
-      return branch is ValueBranch || _layout.isPolymorphicUnion(cls)
-          ? '$cls.fromJson($source)'
-          : '$cls.fromJson($source as Map<String, dynamic>)';
+      if (events.texts.contains(index)) return 'return $cls.fromJson(text);';
+      return _dataStatements(
+        cls,
+        isMap: branch is! ValueBranch && !_layout.isPolymorphicUnion(cls),
+        isNullable: events.nullables.contains(index),
+      );
     }
 
     final arms = <String, List<String>>{};
@@ -141,22 +142,33 @@ extension _StreamGeneration on ServiceGenerator {
     final union = _registry.dartClassName(
       aliasTarget((response.schema! as ArraySchema).items).name!,
     );
-    final guessed =
-        _layout.isPolymorphicUnion(union)
-            ? '$union.fromJson(_jsonData(response, text))'
-            : '$union.fromJson('
-                '_jsonData(response, text) as Map<String, dynamic>)';
-    final other =
+    final fallback =
         events.isGuessed
-            ? guessed
+            ? _dataStatements(
+              union,
+              isMap: !_layout.isPolymorphicUnion(union),
+              isNullable: events.nullables.isNotEmpty,
+            )
             : decode(events.other) ??
                 "throw FormatException('No data is declared for the event "
-                    "\"\$event\".', text)";
-    final fallback = other.startsWith('throw') ? '$other;' : 'return $other;';
+                    "\"\$event\".', text);";
     if (arms.isEmpty) return fallback;
     return 'switch (event) { '
-        '${[for (final MapEntry(key: decoder, value: names) in arms.entries) 'case ${names.join(' || ')}: return $decoder; '].join()}'
+        '${[for (final MapEntry(key: decoder, value: names) in arms.entries) 'case ${names.join(' || ')}: $decoder '].join()}'
         'default: $fallback }';
+  }
+
+  /// The statements returning the JSON `text` of an event decoded as a [cls].
+  String _dataStatements(
+    String cls, {
+    required bool isMap,
+    required bool isNullable,
+  }) {
+    final cast = isMap ? ' as Map<String, dynamic>' : '';
+    return isNullable
+        ? 'final Object? e = _jsonData(response, text); '
+            'return e == null ? null : $cls.fromJson(e$cast);'
+        : 'return $cls.fromJson(_jsonData(response, text)$cast);';
   }
 
   /// The `return` of the plain method: the data of the twin [twinName], called
@@ -236,6 +248,11 @@ Future<void> _readErrorBody(${dio('DioException')} e) async {
     final bytes = BytesBuilder(copy: false);
     await body.stream.forEach(bytes.add);
     response.data = bytes.takeBytes();
+  } on ${dio('DioException')} catch (error) {
+    // Nor must the HTTP error hide a cancellation.
+    if (${dio('CancelToken')}.isCancel(error)) {
+      Error.throwWithStackTrace(_apiException(error), error.stackTrace);
+    }
   } catch (_) {
     // A body that cannot be read must not hide the HTTP error.
   }
@@ -243,8 +260,8 @@ Future<void> _readErrorBody(${dio('DioException')} e) async {
 
 '''),
       Code('''
-/// The lines of the body of [response], as they arrive.
-Stream<String> _bodyLines(${dio('Response')}<${dio('ResponseBody')}> response) =>
+/// The text of the body of [response], as it arrives.
+Stream<String> _bodyText(${dio('Response')}<${dio('ResponseBody')}> response) =>
     (response.data?.stream ?? const Stream<List<int>>.empty())
         .cast<List<int>>()
         .handleError((Object error, StackTrace stackTrace) {
@@ -261,8 +278,14 @@ Stream<String> _bodyLines(${dio('Response')}<${dio('ResponseBody')}> response) =
             stackTrace,
           );
         })
-        .transform(const Utf8Decoder(allowMalformed: true))
-        .transform(const LineSplitter());
+        .transform(const Utf8Decoder(allowMalformed: true));
+
+'''),
+      if (events || items || calls('_bodyLines'))
+        Code('''
+/// The lines of the body of [response], as they arrive.
+Stream<String> _bodyLines(${dio('Response')}<${dio('ResponseBody')}> response) =>
+    _bodyText(response).transform(const LineSplitter());
 
 '''),
       if (items)
@@ -290,32 +313,46 @@ Stream<dynamic> _jsonSequence(
     text = '';
     if (rest.trim().isEmpty) return;
     try {
-      sink.add(_readBody<dynamic>(response, () => jsonDecode(rest)));
+      sink.add(
+        _readBody<dynamic>(response, () {
+          final Object? value = jsonDecode(rest);
+          if ((value == null || value is num || value is bool) &&
+              rest == rest.trimRight()) {
+            throw FormatException('The value may be cut short.', rest);
+          }
+          return value;
+        }),
+      );
     } catch (error, stackTrace) {
       sink.addError(error, stackTrace);
     }
   }
 
-  return _bodyLines(response).transform(
+  // A complete text is delivered without waiting for the next one.
+  void endLine(EventSink<dynamic> sink) {
+    text += '\\n';
+    if (text.trim().isEmpty) {
+      text = '';
+      return;
+    }
+    try {
+      final Object? value = jsonDecode(text);
+      text = '';
+      sink.add(value);
+    } on FormatException {
+      // It goes on in the next line.
+    }
+  }
+
+  return _bodyText(response).transform(
     StreamTransformer<String, dynamic>.fromHandlers(
-      handleData: (line, sink) {
-        final parts = line.split('\\u001e');
-        for (final (index, part) in parts.indexed) {
+      handleData: (chunk, sink) {
+        for (final (index, part) in chunk.split('\\u001e').indexed) {
           if (index > 0) flush(sink);
-          text += part;
-        }
-        text += '\\n';
-        if (text.trim().isEmpty) {
-          text = '';
-          return;
-        }
-        // A complete text is delivered without waiting for the next one.
-        try {
-          final Object? value = jsonDecode(text);
-          text = '';
-          sink.add(value);
-        } on FormatException {
-          // It goes on in the next line.
+          for (final (index, line) in part.split('\\n').indexed) {
+            if (index > 0) endLine(sink);
+            text += line;
+          }
         }
       },
       handleDone: (sink) {

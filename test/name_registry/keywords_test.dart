@@ -63,6 +63,21 @@ void main() {
     });
   });
 
+  test('the names of the classes that read streams are reserved', () {
+    expect(
+      kReservedClassNames,
+      containsAll([
+        'BytesBuilder',
+        'EventSink',
+        'LineSplitter',
+        'StackTrace',
+        'StreamController',
+        'StreamTransformer',
+        'Utf8Decoder',
+      ]),
+    );
+  });
+
   test('the core error names the generated code throws are reserved', () {
     expect(
       kReservedClassNames,

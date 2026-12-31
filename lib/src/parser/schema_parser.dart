@@ -2086,18 +2086,23 @@ final class SchemaParser {
     String owner,
   ) => _nameStreamItems(parseWithName(raw, jsonPointer, null), owner);
 
-  /// [parseStreamItems] for items that are one of [variants], each a raw schema
-  /// with its pointer. The union keeps their order.
-  SchemaObject parseStreamUnion(
+  /// The schemas a streamed item is one of, each raw with its pointer, for
+  /// [nameStreamUnion].
+  List<SchemaObject> parseStreamVariants(
     List<(Map<String, dynamic>, String)> variants,
-    String owner,
-  ) => _nameStreamItems(
-    OneOfSchema(
-      variants: [
-        for (final (raw, pointer) in variants)
-          unwrapInlineUnion(parseWithName(raw, pointer, null)),
-      ],
-    ),
+  ) => [
+    for (final (raw, pointer) in variants)
+      unwrapInlineUnion(parseWithName(raw, pointer, null)),
+  ];
+
+  /// [parseStreamItems] for items that are one of [variants]. The union keeps
+  /// their order.
+  SchemaObject nameStreamUnion(
+    List<SchemaObject> variants,
+    String owner, {
+    required bool isNullable,
+  }) => _nameStreamItems(
+    OneOfSchema(variants: variants, isNullable: isNullable),
     owner,
   );
 

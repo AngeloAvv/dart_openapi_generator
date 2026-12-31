@@ -236,8 +236,105 @@ paths:
             text/event-stream: {itemSchema: {$ref: '#/components/schemas/Message'}}
             application/jsonl:
               itemSchema: {type: object, properties: {id: {type: integer}}}
+  /pets-direct:
+    get:
+      operationId: watchDirectPets
+      tags: [stream]
+      responses:
+        '200':
+          description: The data is declared as the object it holds
+          content:
+            text/event-stream:
+              itemSchema:
+                anyOf:
+                  - properties: {data: {$ref: '#/components/schemas/Cat'}}
+                  - properties: {data: {$ref: '#/components/schemas/Dog'}}
+  /pets-nullable:
+    get:
+      operationId: watchNullablePets
+      tags: [stream]
+      responses:
+        '200':
+          description: The data of an event can be the JSON null
+          content:
+            text/event-stream:
+              itemSchema:
+                oneOf:
+                  - properties:
+                      event: {const: cat}
+                      data:
+                        contentMediaType: application/json
+                        contentSchema: {$ref: '#/components/schemas/Cat'}
+                  - properties:
+                      event: {const: gone}
+                      data:
+                        contentMediaType: application/json
+                        contentSchema: {type: [object, 'null'], properties: {at: {type: string}}}
+  /wrapped:
+    get:
+      operationId: exportWrapped
+      tags: [stream]
+      responses:
+        '200':
+          description: An allOf around the array of the items
+          content:
+            application/x-ndjson:
+              schema: {allOf: [{type: array, items: {type: integer}}]}
+  /seq-scalars:
+    get:
+      operationId: exportScalars
+      tags: [stream]
+      responses:
+        '200':
+          description: A scalar cut short is still JSON
+          content:
+            application/json-seq:
+              itemSchema: {}
+  /clash:
+    get:
+      operationId: clash
+      tags: [stream]
+      responses:
+        '200':
+          description: The stream and the next operation have the same name
+          content:
+            application/json: {schema: {$ref: '#/components/schemas/Message'}}
+            application/jsonl:
+              itemSchema: {type: object, properties: {id: {type: integer}}}
+  /clash-jsonl:
+    get:
+      operationId: clashJsonl
+      tags: [stream]
+      responses:
+        '200':
+          description: Items of another type
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {type: object, properties: {id: {type: string}}}
+  /sdk-names:
+    post:
+      operationId: exportSdkNames
+      tags: [stream]
+      requestBody:
+        content:
+          application/json: {schema: {$ref: '#/components/schemas/EventSink'}}
+      responses:
+        '200':
+          description: Models named like the classes the helpers use
+          content:
+            application/jsonl:
+              itemSchema: {$ref: '#/components/schemas/StackTrace'}
+        '409':
+          description: Conflict
+          content:
+            application/json: {schema: {$ref: '#/components/schemas/StreamController'}}
 components:
   schemas:
+    EventSink: {type: object, properties: {id: {type: integer}}}
+    StackTrace: {type: object, properties: {id: {type: integer}}}
+    StreamController: {type: object, properties: {id: {type: integer}}}
     Message:
       type: object
       required: [text]

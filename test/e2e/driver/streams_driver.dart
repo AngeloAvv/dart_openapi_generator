@@ -132,6 +132,20 @@ Future<void> main(List<String> args, SendPort port) async {
   result['pets'] = await all(api.watchPets().map((e) => e.data), pet);
   text('data: {"barks":true}\n\ndata: {"meows":false}\n\n');
   result['unnamedPets'] = await all(api.watchUnnamedPets(), (e) => pet(e.data));
+  text('data: {"barks":true}\n\ndata: {"meows":false}\n\n');
+  result['directPets'] = await all(api.watchDirectPets(), (e) => pet(e.data));
+  text(
+    'event: gone\ndata: null\n\nevent: gone\ndata: {"at":"now"}\n\n'
+    'event: cat\ndata: {"meows":true}\n\n',
+  );
+  result['nullablePets'] = await all(
+    api.watchNullablePets().map((e) => e.data),
+    (data) => switch (data) {
+      null => 'null',
+      WatchNullablePetsResponseItemVariant1(:final at) => 'gone $at',
+      _ => pet(data),
+    },
+  );
   text('data: high\n\n');
   result['levels'] = await all(api.watchLevels(), (e) => e.data.name);
 
@@ -149,6 +163,12 @@ Future<void> main(List<String> args, SendPort port) async {
     '\u001e{"text":"c"}\u001e{"text":"d"}\n',
   );
   result['sequence'] = await all(api.exportSequence(), (e) => e.text);
+  text('\u001e1\n\u001e12\u001etrue\u001e"a"\u001e[2]\u001e3 \u001enull');
+  result['scalars'] = await all(api.exportScalars(), jsonEncode);
+  text('1\n2\n');
+  result['wrapped'] = await all(api.exportWrapped(), (e) => e);
+  text('{"id":1}\n');
+  result['sdkNames'] = await all(api.exportSdkNames(), (e) => e.id);
   text('1\n2\n');
   result['jsonItems'] = await all(api.exportJsonItems(), (e) => e);
   text('a\n\n{b\n');
@@ -261,6 +281,23 @@ Future<void> main(List<String> args, SendPort port) async {
   await reached.future;
   await pending.cancel();
   result['pending'] = await isClosed();
+
+  // Cancelled while the body of a rejected response is read.
+  final rejected = Completer<void>();
+  answer = (request) async {
+    final socket = await request.response.detachSocket(writeHeaders: false);
+    socket.listen((_) {}, onError: (_) {});
+    socket.write('HTTP/1.1 409 Conflict\r\n\r\n{"reason":');
+    await socket.flush();
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    rejected.complete();
+  };
+  final rejectedToken = CancelToken();
+  unawaited(rejected.future.then((_) => rejectedToken.cancel()));
+  result['cancelledError'] = await all(
+    api.watchEvents(cancelToken: rejectedToken),
+    (e) => e,
+  );
 
   // The receive timeout of the client does not end a quiet stream.
   dio.options.receiveTimeout = const Duration(milliseconds: 100);

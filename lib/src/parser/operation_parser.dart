@@ -248,6 +248,7 @@ final class OperationParser {
     // one request body never takes the name of another.
     final scanned = _scanInlineNames(paths, specVersion);
     final modelNames = {...scanned.primary, ..._componentNames};
+    final takenBases = {for (final n in baseNames.values) toPascalCase(n)};
 
     paths.forEach((pathKey, pathItemRaw) {
       if (pathItemRaw is! Map) return;
@@ -282,6 +283,7 @@ final class OperationParser {
             baseNames[(pathKey.toString(), opPointer)]!,
             modelNames,
             scanned.created[baseNames[(pathKey.toString(), opPointer)]!],
+            takenBases: takenBases,
             withAlternatives: !_kBodylessMethods.contains(method),
           ),
         );
@@ -417,6 +419,7 @@ final class OperationParser {
           base,
           {'${base}Request'},
           'Status201Response',
+          takenBases: takenBases,
           // Nothing is sent: a GET has the models of all its media types too.
           withAlternatives: true,
         )(),
@@ -564,6 +567,7 @@ final class OperationParser {
     String baseName,
     Set<String> modelNames,
     String? createdSuffix, {
+    required Set<String> takenBases,
     required bool withAlternatives,
   }) {
     final operationId = op['operationId'] as String?;
@@ -633,6 +637,7 @@ final class OperationParser {
         '$baseName${modelSuffix ?? responseSuffix(code)}',
         baseName,
         modelSuffix,
+        takenBases,
       );
     }
 
@@ -1078,6 +1083,7 @@ final class OperationParser {
     String owner,
     String baseName,
     String? modelSuffix,
+    Set<String> takenBases,
   ) {
     final description = raw['description'] as String?;
     final headers = _parseHeaders(raw['headers'], '$pointer/headers');
@@ -1115,12 +1121,19 @@ final class OperationParser {
     final streams = <String, ResponseObject>{};
     for (final MapEntry(key: other, value: suffix) in suffixes.entries) {
       if (!isSuccess) break;
+      // The models of an operation of this name are not those of the stream.
+      var base = '$baseName$suffix';
+      var n = 1;
+      while (takenBases.contains(toPascalCase(base))) {
+        n++;
+        base = '$baseName${suffix}_${n}_';
+      }
       final alternative = _parseStream(
         content[other],
         other,
         '$pointer/content/${_encodePointerSegment(other)}',
         // `<Base>Response` → `<Base><Suffix>Response`.
-        '$baseName$suffix${owner.substring(baseName.length)}',
+        '$base${owner.substring(baseName.length)}',
       );
       if (alternative == null) continue;
       streams[suffix] = ResponseObject(
@@ -1187,7 +1200,22 @@ final class OperationParser {
     } else if (media is Map && media['schema'] is Map) {
       raw = Map.from(media['schema'] as Map);
       source = '$pointer/schema';
-      final (target, targetPointer) = _followRefs(raw, source, 'schema');
+      var (target, targetPointer) = _followRefs(raw, source, 'schema');
+      // An `allOf` of one member is that member.
+      final visited = <String>{};
+      while (visited.add(targetPointer) &&
+          !target.containsKey('type') &&
+          !target.containsKey('items')) {
+        final members = target['allOf'];
+        if (members is! List || members.length != 1) break;
+        final member = members.single;
+        if (member is! Map) break;
+        (target, targetPointer) = _followRefs(
+          Map.from(member),
+          '$targetPointer/allOf/0',
+          'schema',
+        );
+      }
       final type = target['type'];
       if (type == 'array' ||
           type is List && type.contains('array') ||
@@ -1275,10 +1303,7 @@ final class OperationParser {
         candidates.putIfAbsent(name, () => {}).add(index);
       }
     }
-    final isGuessed = candidates.values.any((indexes) => indexes.length > 1);
-    if (isGuessed && data.any((d) => !d.isJson)) return null;
-
-    final items = _schemaParser.parseStreamUnion([
+    final variants = _schemaParser.parseStreamVariants([
       for (final (:schema, :pointer, :isJson) in data)
         (
           schema.isEmpty && !isJson
@@ -1286,8 +1311,18 @@ final class OperationParser {
               : schema,
           pointer,
         ),
-    ], owner);
-    final union = aliasTarget((items as ArraySchema).items) as OneOfSchema;
+    ]);
+    final texts = {
+      for (final (index, d) in data.indexed)
+        if (!d.isJson && _isTextual(variants[index])) index,
+    };
+    final isGuessed = candidates.values.any((indexes) => indexes.length > 1);
+    if (isGuessed && texts.isNotEmpty) return null;
+    final nullables = {
+      for (final (index, variant) in variants.indexed)
+        // The text of an event is never null.
+        if (!texts.contains(index) && isNullableThroughAliases(variant)) index,
+    };
     return (
       StreamObject(
         format: StreamFormat.serverSentEvents,
@@ -1300,14 +1335,16 @@ final class OperationParser {
             Set(length: 1, single: final index) => index,
             _ => null,
           },
-          texts: {
-            for (final (index, d) in data.indexed)
-              if (!d.isJson && _isTextual(union.variants[index])) index,
-          },
+          texts: texts,
+          nullables: nullables,
           isGuessed: isGuessed,
         ),
       ),
-      items,
+      _schemaParser.nameStreamUnion(
+        variants,
+        owner,
+        isNullable: nullables.isNotEmpty,
+      ),
     );
   }
 
