@@ -1,4 +1,5 @@
 import '../date_time_converter.dart';
+import '../layout/model_layout.dart';
 import '../model/all_of_flattening.dart';
 import '../model/media_type.dart';
 import '../model/schema_object.dart';
@@ -55,6 +56,7 @@ List<FormProperty>? formProperties(
   NameRegistry registry,
   Map<String, EncodingObject> encoding,
   ConstDefaults defaults,
+  ModelLayout layout,
 ) {
   final List<SchemaProperty> properties;
   final Set<String> required;
@@ -79,6 +81,7 @@ List<FormProperty>? formProperties(
           fieldName: registry.dartFieldName(modelSpecName, prop.specName),
           encoding: encoding[prop.specName],
           defaults: defaults,
+          layout: layout,
         ),
   ];
 }
@@ -89,6 +92,7 @@ FormProperty _formProperty(
   required String fieldName,
   required EncodingObject? encoding,
   required ConstDefaults defaults,
+  required ModelLayout layout,
 }) {
   // The nullability of the field, as [ModelGenerator] declares it.
   final hasDefault = defaults.ofProperty(prop, isRequired: isRequired) != null;
@@ -101,7 +105,9 @@ FormProperty _formProperty(
     fieldName: fieldName,
     schema: prop.schema,
     isNullable: isNullable,
-    writesNull: hasDefault && isNullable,
+    writesNull:
+        hasDefault && isNullable ||
+        layout.writesNull(prop, isRequired: isRequired),
     encoding: encoding,
   );
 }
@@ -110,7 +116,7 @@ FormProperty _formProperty(
 ///
 /// Both encoders read the body model through its fields and never send a
 /// null value: an optional property left unset, and a `nullable` one set to
-/// null, are omitted from the body, exactly as `toJson()` omits them.
+/// null, are omitted from the body, even where `toJson()` writes the null.
 final class FormBodyEncoder {
   final DateTimeConverter _dateTimeConverter;
   final StrongScalars _scalars;

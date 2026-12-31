@@ -1,3 +1,4 @@
+import '../model/all_of_flattening.dart';
 import '../model/schema_object.dart';
 import '../model/spec_document.dart';
 import '../name_registry/name_converter.dart';
@@ -85,6 +86,88 @@ final class ModelLayout {
   /// Whether [schema] accepts `null`, itself or through its aliases.
   bool isNullable(SchemaObject schema) =>
       isNullableThroughAliases(schema, _schemas);
+
+  /// Whether `toJson()` writes the `null` of [property] instead of leaving its
+  /// key out: the key must be there, and its schema takes `null`.
+  bool writesNull(SchemaProperty property, {required bool isRequired}) {
+    final schema = property.schema;
+    final target =
+        isCyclicRef(schema) ? _schemas[cyclicRefTargetName(schema)] : null;
+    return isRequired &&
+        !property.isReadOnly &&
+        (isUntypedSchema(schema) ||
+            isNullable(schema) ||
+            target != null && isNullable(target));
+  }
+
+  /// Whether the JSON of [schema] may hold a `null` under a key, at any depth:
+  /// one written by a `toJson()`, a value of a map that takes it, or anything
+  /// in an untyped value.
+  bool jsonMayHoldNull(SchemaObject schema) {
+    final visited = Set<SchemaObject>.identity();
+    bool visit(SchemaObject? schema) {
+      if (schema == null || !visited.add(schema)) return false;
+      if (isUntypedSchema(schema)) return true;
+      if (isCyclicRef(schema)) {
+        return visit(_schemas[cyclicRefTargetName(schema)]);
+      }
+      // The value of a discriminated base is one of its subtypes.
+      final name = schema.name;
+      if (name != null &&
+          oneOfPlan
+              .branchesOf(name)
+              .whereType<ReusedRefBranch>()
+              .any((branch) => visit(_schemas[branch.specName]))) {
+        return true;
+      }
+      bool anyProperty(
+        Iterable<SchemaProperty> properties,
+        Iterable<String> required,
+      ) => properties.any(
+        (p) =>
+            !p.isReadOnly &&
+            (writesNull(
+                  p,
+                  isRequired: p.isRequired || required.contains(p.specName),
+                ) ||
+                // A null that overrides a default is written too.
+                p.constraints['default'] != null && isNullable(p.schema) ||
+                visit(p.schema)),
+      );
+      bool extras(Object? additional) => switch (additional) {
+        SchemaObject() => isNullable(additional) || visit(additional),
+        _ => additional == true,
+      };
+      switch (schema) {
+        // A free-form object is a map of anything.
+        case ObjectSchema(
+          name: null,
+          properties: [],
+          additionalProperties: null,
+        ):
+          return true;
+        case ObjectSchema():
+          return anyProperty(schema.properties, schema.required) ||
+              extras(schema.additionalProperties);
+        // An `allOf` around one schema stands for it, subtypes included.
+        case AllOfSchema(schemas: [final only]) when schema.name == null:
+          return visit(only);
+        case AllOfSchema():
+          final flat = flattenAllOf(schema);
+          return anyProperty(flat.properties.values, flat.required) ||
+              extras(flat.additionalProperties) ||
+              flat.unmerged.any(visit);
+        case ArraySchema():
+          return visit(schema.items);
+        case OneOfSchema():
+          return schema.variants.any(visit);
+        default:
+          return false;
+      }
+    }
+
+    return visit(schema);
+  }
 
   /// `null` unless [schema] refers back to an array component; otherwise
   /// whether that component accepts `null`. Its typedef cannot be recursive,

@@ -132,3 +132,29 @@ Method intFromJsonMethod() => Method((m) {
     '? json.toInt() : json as int',
   );
 });
+
+/// Removes the `null` map entries of a JSON value, at any depth: a form or a
+/// query string cannot carry them.
+Method withoutNullsMethod() => Method((m) {
+  m.name = '_withoutNulls';
+  m.returns = refer('Object?');
+  m.requiredParameters.add(
+    Parameter((p) {
+      p.name = 'json';
+      p.type = refer('Object?');
+    }),
+  );
+  m.lambda = true;
+  m.body = const Code(
+    'switch (json) { '
+    'Map<String, dynamic>() => <String, dynamic>{'
+    'for (final e in json.entries) '
+    'if (e.value != null) e.key: _withoutNulls(e.value)}, '
+    // The map of a union has dynamic keys.
+    'Map<dynamic, dynamic>() => {'
+    'for (final e in json.entries) '
+    'if (e.value != null) e.key: _withoutNulls(e.value)}, '
+    'List<dynamic>() => [for (final e in json) _withoutNulls(e)], '
+    '_ => json }',
+  );
+});

@@ -1,0 +1,344 @@
+openapi: 3.1.0
+info: {title: Required nullable properties, version: '1'}
+paths:
+  /contacts:
+    get:
+      operationId: findContacts
+      tags: [Contacts]
+      parameters:
+        - {name: deep, in: query, style: deepObject, schema: {$ref: '#/components/schemas/Card'}}
+        - {name: flat, in: query, schema: {$ref: '#/components/schemas/Card'}}
+        - {name: list, in: query, schema: {type: array, items: {$ref: '#/components/schemas/Address'}}}
+        - name: merged
+          in: query
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/Card'}
+              - {type: object, properties: {tag: {type: string}}}
+        - name: pick
+          in: query
+          style: deepObject
+          schema: {oneOf: [{$ref: '#/components/schemas/Card'}, {type: string}]}
+      responses:
+        '204': {description: Done}
+    post:
+      operationId: createContact
+      tags: [Contacts]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Contact'}
+      responses:
+        '204': {description: Done}
+  /map-union:
+    get:
+      operationId: findMapUnion
+      tags: [Contacts]
+      parameters:
+        - name: deep
+          in: query
+          style: deepObject
+          schema:
+            oneOf:
+              - {type: string}
+              - {type: object, additionalProperties: {$ref: '#/components/schemas/Address'}}
+        - name: reserved
+          in: query
+          allowReserved: true
+          style: deepObject
+          schema:
+            oneOf:
+              - {type: string}
+              - {type: object, additionalProperties: {$ref: '#/components/schemas/Address'}}
+      responses:
+        '204': {description: Done}
+  /untyped:
+    get:
+      operationId: findUntyped
+      tags: [Contacts]
+      parameters:
+        - {name: any, in: query, schema: {}}
+        - {name: items, in: query, schema: {type: array, items: {}}}
+        - {name: reserved, in: query, allowReserved: true, schema: {}}
+        - {name: union, in: query, schema: {anyOf: [{type: string}, {}]}}
+        - {name: named, in: query, schema: {$ref: '#/components/schemas/TextOrAny'}}
+        - name: reservedUnion
+          in: query
+          allowReserved: true
+          schema: {anyOf: [{type: string}, {}]}
+        - {name: X-Union, in: header, schema: {anyOf: [{type: string}, {}]}}
+      responses:
+        '204': {description: Done}
+  /pet-form:
+    post:
+      operationId: sendPetForm
+      tags: [Contacts]
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: {$ref: '#/components/schemas/PetForm'}
+      responses:
+        '204': {description: Done}
+  /wrapped-pet-form:
+    post:
+      operationId: sendWrappedPetForm
+      tags: [Contacts]
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: {$ref: '#/components/schemas/WrappedPetForm'}
+      responses:
+        '204': {description: Done}
+  /maps-form:
+    post:
+      operationId: sendMapsForm
+      tags: [Contacts]
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: {$ref: '#/components/schemas/MapsForm'}
+      responses:
+        '204': {description: Done}
+  /payload-form:
+    post:
+      operationId: sendPayloadForm
+      tags: [Contacts]
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: {$ref: '#/components/schemas/PayloadForm'}
+      responses:
+        '204': {description: Done}
+  /only-map-form:
+    post:
+      operationId: sendOnlyMapForm
+      tags: [Contacts]
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: {$ref: '#/components/schemas/OnlyMapForm'}
+      responses:
+        '204': {description: Done}
+  /nullable-extras-form:
+    post:
+      operationId: sendNullableExtrasForm
+      tags: [Contacts]
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: {$ref: '#/components/schemas/NullableExtrasForm'}
+      responses:
+        '204': {description: Done}
+  /reserved/{id}:
+    get:
+      operationId: findReserved
+      tags: [Contacts]
+      parameters:
+        - {name: id, in: path, required: true, schema: {$ref: '#/components/schemas/Card'}}
+        - {name: X-Card, in: header, schema: {$ref: '#/components/schemas/Card'}}
+        - {name: cookie, in: cookie, schema: {$ref: '#/components/schemas/Card'}}
+        - {name: csv, in: query, explode: false, schema: {$ref: '#/components/schemas/Card'}}
+        - {name: deep, in: query, allowReserved: true, style: deepObject, schema: {$ref: '#/components/schemas/Card'}}
+        - {name: list, in: query, allowReserved: true, schema: {type: array, items: {$ref: '#/components/schemas/Address'}}}
+        - name: merged
+          in: query
+          allowReserved: true
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/Card'}
+              - {type: object, properties: {tag: {type: string}}}
+        - name: pick
+          in: query
+          allowReserved: true
+          style: deepObject
+          schema: {oneOf: [{$ref: '#/components/schemas/Card'}, {type: string}]}
+      responses:
+        '204': {description: Done}
+  /form:
+    post:
+      operationId: sendForm
+      tags: [Contacts]
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: {$ref: '#/components/schemas/FlatForm'}
+      responses:
+        '204': {description: Done}
+  /nested-form:
+    post:
+      operationId: sendNestedForm
+      tags: [Contacts]
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema: {$ref: '#/components/schemas/NestedForm'}
+            encoding:
+              card: {style: deepObject}
+              tags: {explode: false}
+      responses:
+        '204': {description: Done}
+  /extras-form:
+    post:
+      operationId: sendExtrasForm
+      tags: [Contacts]
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: {$ref: '#/components/schemas/ExtrasForm'}
+      responses:
+        '204': {description: Done}
+  /composed-extras-form:
+    post:
+      operationId: sendComposedExtrasForm
+      tags: [Contacts]
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: {$ref: '#/components/schemas/ComposedExtrasForm'}
+      responses:
+        '204': {description: Done}
+  /multipart:
+    post:
+      operationId: sendMultipart
+      tags: [Contacts]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: {$ref: '#/components/schemas/MultipartForm'}
+      responses:
+        '204': {description: Done}
+components:
+  schemas:
+    Address:
+      type: object
+      required: [city, zip]
+      properties:
+        city: {type: string}
+        zip: {type: [string, 'null']}
+    Card:
+      type: object
+      required: [address, name]
+      properties:
+        address: {$ref: '#/components/schemas/Address'}
+        name: {type: [string, 'null']}
+    Contact:
+      type: object
+      required: [phone, address, born, extra, id, secret, pin]
+      properties:
+        phone: {type: [string, 'null']}
+        address: {anyOf: [{$ref: '#/components/schemas/Address'}, {type: 'null'}]}
+        born: {type: [string, 'null'], format: date-time}
+        extra: {}
+        note: {type: [string, 'null']}
+        id: {type: [string, 'null'], readOnly: true}
+        secret: {type: string, writeOnly: true}
+        pin: {type: [string, 'null'], writeOnly: true}
+    # `required` is declared by another member of the allOf.
+    Composed:
+      allOf:
+        - type: object
+          properties:
+            nick: {type: [string, 'null']}
+        - type: object
+          required: [nick]
+    Node:
+      type: object
+      required: [next]
+      properties:
+        next: {oneOf: [{$ref: '#/components/schemas/Node'}, {type: 'null'}]}
+    NullableNode:
+      type: [object, 'null']
+      required: [next]
+      properties:
+        next: {$ref: '#/components/schemas/NullableNode'}
+    FlatForm:
+      type: object
+      required: [name, phone]
+      properties:
+        name: {type: string}
+        phone: {type: [string, 'null']}
+    NestedForm:
+      type: object
+      required: [card, phone]
+      properties:
+        card: {$ref: '#/components/schemas/Card'}
+        phone: {type: [string, 'null']}
+        tags: {type: array, items: {type: string}}
+    # Only a subtype of the discriminated base has a required nullable property.
+    Animal:
+      type: object
+      required: [kind]
+      properties:
+        kind: {type: string}
+      discriminator:
+        propertyName: kind
+        mapping: {cat: '#/components/schemas/Cat'}
+    Cat:
+      allOf:
+        - {$ref: '#/components/schemas/Animal'}
+        - type: object
+          required: [nick]
+          properties:
+            nick: {type: [string, 'null']}
+    PetForm:
+      type: object
+      required: [pet]
+      properties:
+        pet: {$ref: '#/components/schemas/Animal'}
+    WrappedPetForm:
+      type: object
+      required: [pet]
+      properties:
+        pet:
+          description: The pet.
+          allOf: [{$ref: '#/components/schemas/Animal'}]
+    MapsForm:
+      type: object
+      properties:
+        typed: {type: object, additionalProperties: {type: [string, 'null']}}
+        untyped: {type: object, additionalProperties: {}}
+        open: {type: object, additionalProperties: true}
+        free: {type: object}
+    PayloadForm:
+      type: object
+      properties:
+        payload: {}
+    NullableExtrasForm:
+      type: object
+      required: [name]
+      properties:
+        name: {type: string}
+      additionalProperties: {type: [string, 'null']}
+    OnlyMapForm:
+      type: object
+      additionalProperties: {type: [string, 'null']}
+    TextOrAny:
+      anyOf: [{type: string}, {}]
+    ExtrasForm:
+      type: object
+      required: [name]
+      properties:
+        name: {type: string}
+      additionalProperties: {$ref: '#/components/schemas/Address'}
+    ComposedExtrasForm:
+      allOf:
+        - {$ref: '#/components/schemas/ExtrasForm'}
+        - {type: object, properties: {tag: {type: string}}}
+    MultipartForm:
+      type: object
+      required: [address, name, phone]
+      properties:
+        address: {$ref: '#/components/schemas/Address'}
+        name: {type: string}
+        phone: {type: [string, 'null']}

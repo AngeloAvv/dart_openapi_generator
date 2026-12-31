@@ -4,6 +4,7 @@ import 'package:code_builder/code_builder.dart';
 
 import '../date_time_converter.dart';
 import '../layout/model_layout.dart';
+import '../model/all_of_flattening.dart';
 import '../model/media_type.dart';
 import '../model/schema_object.dart';
 import '../model/spec_document.dart';
@@ -289,7 +290,10 @@ final class ServiceGenerator {
     // so their packages are read from the code rather than from the schemas.
     final strongImports = _scalars.importsIn(source);
     final needsIntFromJson = source.contains('_intFromJson(');
-    if (strongImports.isEmpty && !needsIntFromJson) return source;
+    final needsWithoutNulls = source.contains('_withoutNulls');
+    if (strongImports.isEmpty && !needsIntFromJson && !needsWithoutNulls) {
+      return source;
+    }
     return emitLibrary(
       withImports.rebuild((lib) {
         final packages = {
@@ -303,6 +307,7 @@ final class ServiceGenerator {
           [for (final imp in sorted) packages[imp]!],
         );
         if (needsIntFromJson) lib.body.add(intFromJsonMethod());
+        if (needsWithoutNulls) lib.body.add(withoutNullsMethod());
       }),
     );
   }
@@ -1056,7 +1061,15 @@ final class ServiceGenerator {
       case ParameterValueKind.primitive:
         final value = _qpValueExpr(p, names);
         final union = _structuredUnion(p.schema);
-        if (union == null) return (value: value, spread: null);
+        if (union == null) {
+          return (
+            value:
+                _layout.jsonMayHoldNull(p.schema)
+                    ? refer('_withoutNulls').call([value])
+                    : value,
+            spread: null,
+          );
+        }
         // A list or a map given to the union is sent as its branch would be.
         final shapes = unionShapes(union);
         final list = _asArray(p);
@@ -1095,7 +1108,7 @@ final class ServiceGenerator {
             : (value: sent, spread: null);
       case ParameterValueKind.array:
         final array = _effectiveSchema(p.schema);
-        final converted = _arrayItemsExpr(dart, p.schema);
+        final converted = _arrayItemsExpr(dart, p.schema, dropNulls: true);
         final items =
             array is ArraySchema && _isNullableItem(array.items)
                 ? converted.property('nonNulls').property('toList').call([])
@@ -1149,6 +1162,14 @@ final class ServiceGenerator {
   /// The Dart source of a wire value turned into text, for the scalar [dart]
   /// of [schema].
   String _scalarText(String dart, SchemaObject schema) {
+    // An untyped value, or an untyped branch of a union, may be a map.
+    if (_layout.jsonMayHoldNull(schema)) {
+      final value =
+          _classlessUnion(schema) == null && _paramNeedsToJson(schema)
+              ? '$dart.toJson()'
+              : _unionWire(dart, [schema]) ?? dart;
+      return '_withoutNulls($value).toString()';
+    }
     if (_classlessUnion(schema) case final union?) {
       final wire = _unionWire(dart, [union]);
       return wire == null ? '$dart.toString()' : '($wire).toString()';
@@ -1163,7 +1184,7 @@ final class ServiceGenerator {
   /// The Dart source of the items of the array parameter [dart], as wire
   /// values with the `null` ones left out.
   String _itemsText(String dart, SchemaObject schema) {
-    final items = _emit(_arrayItemsExpr(refer(dart), schema));
+    final items = _emit(_arrayItemsExpr(refer(dart), schema, dropNulls: true));
     final effective = _effectiveSchema(schema);
     final nullable =
         effective is ArraySchema && _isNullableItem(effective.items);
@@ -1171,9 +1192,18 @@ final class ServiceGenerator {
   }
 
   /// The Dart source of the key/value map of the object parameter [dart].
-  String _entriesText(String dart, SchemaObject schema) {
+  ///
+  /// Neither a style nor Dio can write a null inside a nested object, so
+  /// unless [dropNulls] is false the ones a `toJson()` may hold are removed.
+  String _entriesText(
+    String dart,
+    SchemaObject schema, {
+    bool dropNulls = true,
+  }) {
     final map = _wireConvert(schema, dart, false, 0) ?? dart;
-    return '$map.entries';
+    return dropNulls && _layout.jsonMayHoldNull(schema)
+        ? '(_withoutNulls($map) as Map<String, dynamic>).entries'
+        : '$map.entries';
   }
 
   /// The Dart source of the value of the `path` or `header` parameter [p],
@@ -1418,7 +1448,8 @@ final class ServiceGenerator {
     final dart = names[p]!;
     if (_isQuerystringForm(p)) {
       return 'reservedQuery.addAll('
-          '${_formPairs(_entriesText(dart, p.schema))});';
+          // A nested object is sent as JSON, which can hold a null.
+          '${_formPairs(_entriesText(dart, p.schema, dropNulls: false))});';
     }
     final value = _presentValueText(p, dart);
     final mediaType = p.contentMediaType;
@@ -1433,7 +1464,8 @@ final class ServiceGenerator {
         final shapes = unionShapes(union);
         final pairs = _formPairs('v.entries', key: 'e.key.toString()');
         return [
-          'reservedQuery.addAll(switch (${_unionValue(union, dart)}) {',
+          'reservedQuery.addAll('
+              'switch (${_unionValue(union, dart, dropNulls: false)}) {',
           if (shapes.map) 'final Map<Object?, Object?> v => $pairs,',
           if (shapes.list)
             'final List<Object?> v => throw ArgumentError.value(v, '
@@ -1468,16 +1500,24 @@ final class ServiceGenerator {
 
   String _emit(Expression e) => e.accept(DartEmitter()).toString();
 
-  /// The list sent for the array parameter [dart]: its items as wire values.
-  Expression _arrayItemsExpr(Expression dart, SchemaObject schema) {
+  /// The list sent for the array parameter [dart]: its items as wire values,
+  /// without the nulls nested in them when [dropNulls] is set.
+  Expression _arrayItemsExpr(
+    Expression dart,
+    SchemaObject schema, {
+    bool dropNulls = false,
+  }) {
     final effective = _effectiveSchema(schema);
     if (effective is! ArraySchema) return dart;
-    final convert = _wireConvert(
+    var convert = _wireConvert(
       effective.items,
       'e',
       _isNullableItem(effective.items),
       1,
     );
+    if (dropNulls && _layout.jsonMayHoldNull(effective.items)) {
+      convert = '_withoutNulls(${convert ?? 'e'})';
+    }
     if (convert == null) return dart;
     return CodeExpression(Code('${_emit(dart)}.map((e) => $convert).toList()'));
   }
@@ -1639,9 +1679,17 @@ final class ServiceGenerator {
     return isValue && (shapes.list || shapes.map) ? union : null;
   }
 
-  /// The JSON value of the local [dart], given to [union].
-  String _unionValue(OneOfSchema union, String dart) =>
-      union.name == null ? _unionWire(dart, [union]) ?? dart : '$dart.toJson()';
+  /// The JSON value of the local [dart], given to [union], without its nested
+  /// nulls unless [dropNulls] is false.
+  String _unionValue(OneOfSchema union, String dart, {bool dropNulls = true}) {
+    final value =
+        union.name == null
+            ? _unionWire(dart, [union]) ?? dart
+            : '$dart.toJson()';
+    return dropNulls && _layout.jsonMayHoldNull(union)
+        ? '_withoutNulls($value)'
+        : value;
+  }
 
   /// The expression writing the local [dart], given to [union], after the shape
   /// of its JSON value: every location of a parameter goes through here.
@@ -1811,12 +1859,22 @@ final class ServiceGenerator {
       '$dart.map((k, e) => MapEntry(k.toString(), e))';
 
   /// [p] as a parameter of the array branch of its union.
-  ParameterObject _asArray(ParameterObject p) =>
-      _withSchema(p, const ArraySchema(items: AnySchema()));
+  ParameterObject _asArray(ParameterObject p) => _withSchema(
+    p,
+    // The items are wire values already, without nulls.
+    const ArraySchema(items: PrimitiveSchema(primitiveType: 'string')),
+  );
 
   /// [p] as a parameter of the object branch of its union.
-  ParameterObject _asObject(ParameterObject p) =>
-      _withSchema(p, const ObjectSchema(properties: [], required: []));
+  ParameterObject _asObject(ParameterObject p) => _withSchema(
+    p,
+    // The nulls of the union value are already removed.
+    const ObjectSchema(
+      properties: [],
+      required: [],
+      additionalProperties: false,
+    ),
+  );
 
   ParameterObject _withSchema(ParameterObject p, SchemaObject schema) =>
       ParameterObject(
@@ -3048,6 +3106,7 @@ final class ServiceGenerator {
               _registry,
               requestBody.encoding,
               _constDefaults,
+              _layout,
             );
     if (properties == null) {
       return _planUntypedBody(
@@ -3067,8 +3126,12 @@ final class ServiceGenerator {
             declared.every((p) => p.specName != 'additionalProperties')) {
       // A model that is nothing but a map sends that map.
       if (properties.isEmpty) {
+        final map = _formMapExpr('additionalProperties', isMultipart, required);
         return plan(
-          data: _formMapExpr('additionalProperties', isMultipart, required),
+          data:
+              !isMultipart && _layout.jsonMayHoldNull(formSchema)
+                  ? refer('_withoutNulls').call([map])
+                  : map,
         );
       }
       warnings.add(
@@ -3118,7 +3181,28 @@ final class ServiceGenerator {
       for (final p in properties)
         if (p.writesNull) dartStringLiteral(p.wireName),
     ];
-    if (nulls.isNotEmpty) {
+    // The additional properties are part of `toJson()` too.
+    final extras = switch (formSchema) {
+      ObjectSchema(:final additionalProperties) => additionalProperties,
+      AllOfSchema() => flattenAllOf(formSchema).additionalProperties,
+      _ => null,
+    };
+    if (properties.any((p) => _layout.jsonMayHoldNull(p.schema)) ||
+        extras != null &&
+            _layout.jsonMayHoldNull(
+              ObjectSchema(
+                properties: const [],
+                required: const [],
+                additionalProperties: extras,
+              ),
+            )) {
+      toJson = CodeExpression(
+        Code(
+          '${required ? '' : 'body == null ? null : '}'
+          '_withoutNulls(body.toJson()) as Map<String, dynamic>',
+        ),
+      );
+    } else if (nulls.isNotEmpty) {
       final cascade = required ? '..' : '?..';
       toJson = CodeExpression(
         Code(

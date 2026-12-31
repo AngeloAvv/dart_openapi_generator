@@ -73,9 +73,9 @@ export 'services/users_api.dart';
 For an OpenAPI `object` schema the generator emits a `final class` with:
 
 - Alphabetically ordered `final` fields
-- Named constructor (`required this.field` for required fields, `this.field` for optional, `this.field = value` for an optional one with a constant [default](#defaults))
+- Named constructor (`required this.field` for required fields, `nullable` ones included, `this.field` for optional, `this.field = value` for an optional one with a constant [default](#defaults))
 - `factory fromJson(Map<String, dynamic> json)` — throws `ArgumentError.notNull` on missing required fields
-- `Map<String, dynamic> toJson()` — omits `null` optional fields with `if` guards
+- `Map<String, dynamic> toJson()` — omits `null` optional fields with `if` guards, and writes a `required` property whose schema takes `null` as `"key": null` ([forms](#request-bodies) and query strings leave it out)
 - `copyWith` — uses an `_Undefined` sentinel for nullable fields to distinguish "not provided" from `null`
 - `operator ==` and `hashCode` — deep equality, uses `Object.hash`
 
@@ -84,7 +84,7 @@ For an OpenAPI `object` schema the generator emits a `final class` with:
 A property marked `readOnly` or `writeOnly` is nullable even when it is `required`, since one class serves both as request and as response:
 
 - `readOnly` (a server-assigned `id`): optional in the constructor, never written by `toJson()` and never sent in a `multipart/form-data` body. When it is `required` (and its schema is not `nullable`), `fromJson` still throws if a response lacks it, which keeps a `oneOf` dispatch working.
-- `writeOnly` (a `password`): optional in `fromJson`, so a response that omits it decodes. `toJson()` still sends it. When the property is `required` and its schema is not `nullable`, the constructor keeps requiring it (`required String this.password`) even though the field is `String?`; a `nullable` one stays optional.
+- `writeOnly` (a `password`): optional in `fromJson`, so a response that omits it decodes. `toJson()` still sends it. When the property is `required` and its schema is not `nullable`, the constructor keeps requiring it (`required String this.password`) even though the field is `String?`, and `toJson()` leaves out the `null` of a decoded response; a `nullable` one is `required` too, but takes `null`, which `toJson()` writes.
 
 The flags are also read through a `$ref`: a property that references a component declaring `readOnly: true` (or `writeOnly: true`) is read-only (or write-only).
 
@@ -930,7 +930,7 @@ Future<TokenResponse> createSession(
 
 | Property | On the wire |
 |----------|-------------|
-| `null` (unset optional, or `nullable`) | Omitted |
+| `null` (unset optional, or `nullable`), also inside an object | Omitted |
 | `string`, `integer`, `number` | The value as text |
 | `boolean` | `true` / `false` |
 | `format: date-time` | Its `toJson()` value — ISO 8601, or milliseconds with `date_time_converter: timestamp` |
