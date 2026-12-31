@@ -1085,8 +1085,10 @@ headers. The connection is then open: listen to `data`, or cancel the `cancelTok
 The `Accept` header is set to the media type; one in `headers` wins. On the web, Dio's browser adapter
 delivers the body only once it is complete.
 
-A response that also declares a JSON media type uses that one, and the build warns that the stream is
-not generated.
+**Several media types.** When a response declares JSON and streams, the method keeps returning the JSON
+and each stream gets a method of its own, named like the [request body](#request-bodies) variants:
+`chat()` is a `Future<Reply>`, `chatEventStream()` a `Stream<ApiServerSentEvent<Chunk>>`, `chatJsonl()` a
+`Stream<Chunk>`. If the API chooses the format from a field of the request (`stream: true`), set it yourself.
 
 ### Non-JSON responses
 

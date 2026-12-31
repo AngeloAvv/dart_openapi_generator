@@ -188,7 +188,7 @@ final class ServiceGenerator {
     final imports = [
       '../api_exception.dart',
       '../api_response.dart',
-      if (ops.any(
+      if (methodOps.any(
         (op) => _streamOf(op)?.format == StreamFormat.serverSentEvents,
       ))
         '../api_server_sent_event.dart',
@@ -287,7 +287,7 @@ final class ServiceGenerator {
     );
     // `dart:convert` goes first: the imports after it are replaced below.
     if (jsonBody || textBody) dartImports.add('dart:convert');
-    if (ops.any((op) => _streamOf(op) != null)) {
+    if (methodOps.any((op) => _streamOf(op) != null)) {
       dartImports.addAll(['dart:async', 'dart:convert', 'dart:typed_data']);
     }
     final withImports = complete.rebuild((lib) {
@@ -517,7 +517,12 @@ final class ServiceGenerator {
       onWarning?.call('Operation "${_opLabel(op)}": $warning');
     }
 
-    final returnType = _resolveReturnType(op, non200Primary, untypedPrimary);
+    final returnType = _resolveReturnType(
+      op,
+      // The method of the operation itself is the one reported.
+      op.responseSuffix.isEmpty ? non200Primary : [],
+      untypedPrimary,
+    );
     final responseKind = _responseKind(op);
     final stream = _streamOf(op);
     final success = _successPlan(op, returnType);
@@ -3830,19 +3835,25 @@ final class ServiceGenerator {
     // media types included: different base names can still convert to the
     // same member name. In each group the methods of the further media types
     // come last, numbered around the names the spec's own operations have.
+    // The streams a response can also be read as follow them.
     int rank(OperationItem op) =>
-        (_standardMethods.contains(op.method.toLowerCase()) ? 0 : 2) +
-        ((op.requestBody?.suffix.isNotEmpty ?? false) ? 1 : 0);
+        (_standardMethods.contains(op.method.toLowerCase()) ? 0 : 3) +
+        (op.responseSuffix.isNotEmpty
+            ? 2
+            : (op.requestBody?.suffix.isNotEmpty ?? false)
+            ? 1
+            : 0);
 
     final ordered = [
-      for (var r = 0; r < 4; r++)
+      for (var r = 0; r < 6; r++)
         for (final op in ops)
           if (rank(op) == r) op,
     ];
     final names = allocateUniqueNames([
       for (final op in ordered)
         toMemberIdentifier(
-          '${_methodBaseName(op)}${op.requestBody?.suffix ?? ''}',
+          '${_methodBaseName(op)}${op.requestBody?.suffix ?? ''}'
+          '${op.responseSuffix}',
         ),
     ], reserved: _reservedFunctionNames);
     return {for (var i = 0; i < ordered.length; i++) ordered[i]: names[i]};
@@ -3876,11 +3887,20 @@ final class ServiceGenerator {
 
   /// [op], then one copy per further media type of its request body (see
   /// [OperationItem.requestVariants]). A GET-like operation never sends its
-  /// body, so it has no variants.
-  List<OperationItem> _methodVariants(OperationItem op) =>
-      _getLikeMethods.contains(op.method.toLowerCase())
-          ? [op]
-          : op.requestVariants;
+  /// body, so it has no such variants. Each is followed by one per stream its
+  /// response can also be read as.
+  List<OperationItem> _methodVariants(OperationItem op) {
+    final primary = _isHead(op) ? null : _selectPrimary2xx(op);
+    return [
+      for (final variant
+          in _getLikeMethods.contains(op.method.toLowerCase())
+              ? [op]
+              : op.requestVariants) ...[
+        variant,
+        if (primary != null) ...variant.responseVariants(primary),
+      ],
+    ];
+  }
 
   /// How build warnings name [op].
   String _opLabel(OperationItem op) {

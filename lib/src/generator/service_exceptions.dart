@@ -137,9 +137,17 @@ extension _ExceptionGeneration on ServiceGenerator {
       final undecoded = isRaw(success);
       // The plain method may ask for another body than the twin: only one of
       // the two then has the error body decoded by Dio.
+      // So does the method of a stream the response can also be read as.
       final isSplit =
           primary != null &&
-          undecoded != isRaw(success.asking(_responseKind(op)));
+              undecoded != isRaw(success.asking(_responseKind(op))) ||
+          !undecoded &&
+              ops.any(
+                (o) => o.baseName == op.baseName && _streamOf(o) != null,
+              ) ||
+          undecoded &&
+              _streamOf(op) != null &&
+              ops.any((o) => o.baseName == op.baseName && _streamOf(o) == null);
       final decoders = <Spec>[];
       final arms = <String>[];
       var hasBody = false;

@@ -90,6 +90,13 @@ void main() {
     expect(result['down'], ['ApiResponseException 503']);
   });
 
+  test('a response of several media types has a method for each stream', () {
+    expect(result['bothJson'], 'json');
+    expect(result['bothEvents'], ['a']);
+    expect(result['bothLines'], ['1']);
+    expect(result['bothErrors'], ['busy', 'busy']);
+  });
+
   test('the twin gives the status and the headers', () {
     expect(result['twin'], '200 news [a]');
   });
@@ -109,12 +116,12 @@ void main() {
       'Stream<int> exportJsonItems(',
       'Stream<String> readLog(',
       'Future<Message> readBoth(',
+      'Stream<ApiServerSentEvent<Message>> readBothEventStream(',
+      'Stream<ReadBothJsonlResponseItem> readBothJsonl(',
       'Future<ApiResponse<Stream<Message>>> exportNdjsonWithResponse(',
     ]) {
       expect(api, contains(signature));
     }
-    expect(warnings, hasLength(2));
-    expect(warnings.join('\n'), contains('"watchMixed"'));
-    expect(warnings.join('\n'), contains('"readBoth"'));
+    expect(warnings.single, contains('"watchMixed"'));
   });
 }

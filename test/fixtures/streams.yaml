@@ -163,11 +163,17 @@ paths:
       operationId: readBoth
       tags: [stream]
       responses:
+        '409':
+          description: Conflict
+          content:
+            application/json: {schema: {$ref: '#/components/schemas/Problem'}}
         '200':
-          description: JSON wins
+          description: JSON and streams
           content:
             application/json: {schema: {$ref: '#/components/schemas/Message'}}
             text/event-stream: {itemSchema: {$ref: '#/components/schemas/Message'}}
+            application/jsonl:
+              itemSchema: {type: object, properties: {id: {type: integer}}}
 components:
   schemas:
     Message:

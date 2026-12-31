@@ -23,6 +23,7 @@ Future<void> main(List<String> args, SendPort port) async {
   final dio = Dio(BaseOptions(baseUrl: 'http://127.0.0.1:${server.port}'));
   final api = ApiClient(dio: dio).stream;
   final result = <String, Object?>{};
+  var conflict = false;
 
   /// Writes [chunks], split where given, then ends the body.
   void body(List<List<int>> chunks, {int status = 200}) {
@@ -127,6 +128,36 @@ Future<void> main(List<String> args, SendPort port) async {
   result['log'] = await all(api.readLog(), (e) => '<$e>');
   body([]);
   result['empty'] = await all(api.exportLines(), (e) => e);
+
+  // One method per media type, sharing the declared errors.
+  text('data: {"text":"a"}\n\n');
+  result['bothEvents'] = await all(
+    api.readBothEventStream(),
+    (e) => e.data.text,
+  );
+  text('{"id":1}\n');
+  result['bothLines'] = await all(api.readBothJsonl(), (e) => e.id);
+  answer = (request) async {
+    request.response
+      ..statusCode = request.uri.path == '/both' && conflict ? 409 : 200
+      ..headers.contentType = ContentType.json
+      ..write(conflict ? '{"reason":"busy"}' : '{"text":"json"}');
+    await request.response.close();
+  };
+  result['bothJson'] = (await api.readBoth()).text;
+  conflict = true;
+  final reasons = <String>[];
+  for (final call in <Future<Object?> Function()>[
+    api.readBoth,
+    () => api.readBothEventStream().first,
+  ]) {
+    try {
+      await call();
+    } on ReadBoth409Exception catch (e) {
+      reasons.add(e.body.reason);
+    }
+  }
+  result['bothErrors'] = reasons;
 
   // Request.
   final accepted = <String?>[];

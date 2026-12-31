@@ -25,8 +25,8 @@ extension _StreamGeneration on ServiceGenerator {
     if (!_isHead(op) && primary.unusedStreams.isNotEmpty) {
       onWarning?.call(
         'Operation "$label": the ${primary.statusCode} response is read as '
-        '"${primary.mediaType}"; its stream of '
-        '"${primary.unusedStreams.join('", "')}" is not generated.',
+        '"${primary.mediaType}"; the parts of '
+        '"${primary.unusedStreams.join('", "')}" are not streamed.',
       );
     }
     final stream = _streamOf(op);

@@ -121,6 +121,10 @@ final class OperationItem {
   /// its place under `paths`, which differs when the Path Item is a `$ref`.
   final Set<String> locations;
 
+  /// What the method of a [responseVariants] copy adds to the name of the
+  /// operation; empty for the operation itself.
+  final String responseSuffix;
+
   /// The unique base name of the operation's methods and inline schemas
   /// (`<base>Request`, `<base>Response`); null until the parser allocates it.
   final String? _baseName;
@@ -147,27 +151,45 @@ final class OperationItem {
     this.servers = const [],
     this.deprecated = false,
     this.locations = const {},
+    this.responseSuffix = '',
     String? baseName,
   }) : _baseName = baseName;
 
   /// This operation with [requestBody] replaced.
   OperationItem withRequestBody(RequestBodyObject? requestBody) =>
-      OperationItem(
-        path: path,
-        method: method,
-        operationId: operationId,
-        summary: summary,
-        description: description,
-        tags: tags,
-        parameters: parameters,
-        requestBody: requestBody,
-        responses: responses,
-        security: security,
-        servers: servers,
-        deprecated: deprecated,
-        locations: locations,
-        baseName: _baseName,
-      );
+      _copy(requestBody, responses, responseSuffix);
+
+  /// One copy per stream the response [primary] can also be read as, each with
+  /// that alternative in its place.
+  List<OperationItem> responseVariants(ResponseObject primary) => [
+    for (final MapEntry(:key, :value) in primary.streams.entries)
+      _copy(requestBody, {
+        for (final MapEntry(key: code, value: response) in responses.entries)
+          code: identical(response, primary) ? value : response,
+      }, key),
+  ];
+
+  OperationItem _copy(
+    RequestBodyObject? requestBody,
+    Map<String, ResponseObject> responses,
+    String responseSuffix,
+  ) => OperationItem(
+    path: path,
+    method: method,
+    operationId: operationId,
+    summary: summary,
+    description: description,
+    tags: tags,
+    parameters: parameters,
+    requestBody: requestBody,
+    responses: responses,
+    security: security,
+    servers: servers,
+    deprecated: deprecated,
+    locations: locations,
+    responseSuffix: responseSuffix,
+    baseName: _baseName,
+  );
 
   /// The operation itself, then one copy per alternative media type of its
   /// request body, each carrying that alternative as its [requestBody].
@@ -383,8 +405,10 @@ final class StreamObject {
 ///   it is always an array, of the items of the [stream].
 /// [stream] is set when the media type is a sequential one or declares an
 ///   `itemSchema`.
-/// [unusedStreams] are the other media types of `content` that would be
-///   streamed, and are not generated.
+/// [streams] are the other media types of `content` that are streamed, each as
+///   a response of its own, by the suffix of its method (`EventStream`).
+/// [unusedStreams] are the media types that declare an `itemSchema` and cannot
+///   be read as a stream.
 @immutable
 final class ResponseObject {
   final String statusCode;
@@ -392,6 +416,7 @@ final class ResponseObject {
   final String? mediaType;
   final SchemaObject? schema;
   final StreamObject? stream;
+  final Map<String, ResponseObject> streams;
   final List<String> unusedStreams;
 
   /// The declared headers, without `Content-Type` (the specification ignores
@@ -410,6 +435,7 @@ final class ResponseObject {
     this.mediaType,
     this.schema,
     this.stream,
+    this.streams = const {},
     this.unusedStreams = const [],
     this.headers = const [],
     this.links = const [],

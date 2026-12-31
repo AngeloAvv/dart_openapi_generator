@@ -626,6 +626,7 @@ final class OperationParser {
         code,
         responsePointer,
         '$baseName${modelSuffix ?? responseSuffix(code)}',
+        baseName,
         modelSuffix,
       );
     }
@@ -1070,6 +1071,7 @@ final class OperationParser {
     String statusCode,
     String pointer,
     String owner,
+    String baseName,
     String? modelSuffix,
   ) {
     final description = raw['description'] as String?;
@@ -1098,6 +1100,35 @@ final class OperationParser {
               owner,
             )
             : null;
+    final links = _parseLinks(raw['links'], '$pointer/links');
+    // Only a successful response has methods to stream it with.
+    final isSuccess = statusCode.startsWith('2') || statusCode == 'default';
+    final suffixes = requestMediaTypeSuffixes(
+      content.keys.map((k) => k.toString()),
+      mediaType,
+    );
+    final streams = <String, ResponseObject>{};
+    for (final MapEntry(key: other, value: suffix) in suffixes.entries) {
+      if (!isSuccess) break;
+      final alternative = _parseStream(
+        content[other],
+        other,
+        '$pointer/content/${_encodePointerSegment(other)}',
+        // `<Base>Response` → `<Base><Suffix>Response`.
+        '$baseName$suffix${owner.substring(baseName.length)}',
+      );
+      if (alternative == null) continue;
+      streams[suffix] = ResponseObject(
+        statusCode: statusCode,
+        description: description,
+        mediaType: other,
+        schema: alternative.$2,
+        stream: alternative.$1,
+        headers: headers,
+        links: links,
+        modelSuffix: modelSuffix,
+      );
+    }
     return ResponseObject(
       statusCode: statusCode,
       description: description,
@@ -1107,15 +1138,16 @@ final class OperationParser {
               ? streamed?.$2
               : _schemaParser.nameResponseItems(schema, owner),
       stream: streamed?.$1,
+      streams: streams,
       unusedStreams: [
         for (final MapEntry(:key, :value) in content.entries)
-          if ((key.toString() != mediaType || streamed == null) &&
-              (streamFormatOf(key.toString()) != null ||
-                  value is Map && value.containsKey('itemSchema')))
+          if (value is Map &&
+              value.containsKey('itemSchema') &&
+              mediaTypeEssence(key.toString()).startsWith('multipart/'))
             key.toString(),
       ],
       headers: headers,
-      links: _parseLinks(raw['links'], '$pointer/links'),
+      links: links,
       modelSuffix: modelSuffix,
     );
   }
