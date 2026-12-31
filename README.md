@@ -393,7 +393,7 @@ final client = MyApiClient(
 | Request body (`multipart/form-data`) | Typed `body` parameter, encoded into a new `FormData` per call; binary properties → `MultipartFile` |
 | Request body (other media types) | `Object body` sent as-is with a `contentType` parameter; build warning emitted |
 | Response types | Primary 2xx response body (200 preferred): JSON decoded, `text/*`/XML → `String`, other → `Uint8List` |
-| Streamed responses (`text/event-stream`, `application/jsonl`, `application/x-ndjson`, `application/json-seq`, or any with an `itemSchema`, except `multipart/*`) | `Stream<T>`, read as it arrives; server-sent events are `ApiServerSentEvent<T>`. When the response also declares another media type, such as JSON, the stream gets a method of its own (`<name>EventStream`) |
+| Streamed responses (`text/event-stream`, `application/jsonl`, `application/x-ndjson`, `application/json-seq`, or any with an `itemSchema`, except `multipart/*`) | `Stream<T>`, read as it arrives; server-sent events are `ApiServerSentEvent<T>`. When the response declares several media types, the JSON one, else the first, keeps the method name, and each other stream gets a method named after its media type (`<name>EventStream` for server-sent events, `<name>Jsonl` for JSON Lines) |
 | Status code and headers | `<name>WithResponse()` returns `ApiResponse<T>`, decoded by the actual status; declared response headers (also `components/headers`) are typed, `Content-Type` excepted |
 | Error responses | Sealed `ApiException`: an exception with a typed `body` for each declared `4xx`, `5xx`, range and `default` response; `ApiTransportException` when no response arrives or Dio cannot read it |
 | Tags | One service class per tag; untagged ops → `DefaultApi` |

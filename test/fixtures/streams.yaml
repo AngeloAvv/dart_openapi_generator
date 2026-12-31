@@ -313,6 +313,82 @@ paths:
               schema:
                 type: array
                 items: {type: object, properties: {id: {type: string}}}
+  /cross:
+    get:
+      operationId: cross
+      tags: [stream]
+      responses:
+        '200':
+          description: Its stream and the one of the next operation have the same name
+          content:
+            application/json: {schema: {$ref: '#/components/schemas/Message'}}
+            application/foo-bar:
+              itemSchema: {type: object, properties: {id: {type: integer}}}
+  /cross-foo:
+    get:
+      operationId: crossFoo
+      tags: [stream]
+      responses:
+        '200':
+          description: Items of another type
+          content:
+            application/json: {schema: {$ref: '#/components/schemas/Message'}}
+            application/bar:
+              itemSchema: {type: object, properties: {id: {type: string}}}
+  /parts:
+    get:
+      operationId: readParts
+      tags: [stream]
+      responses:
+        '200':
+          description: Parts are not a JSON text sequence
+          content:
+            multipart/example+json-seq:
+              itemSchema: {type: integer}
+  /cat-or-null:
+    get:
+      operationId: watchCatOrNull
+      tags: [stream]
+      responses:
+        '200':
+          description: The JSON null beside the object
+          content:
+            text/event-stream:
+              itemSchema:
+                properties:
+                  data: {anyOf: [{$ref: '#/components/schemas/Cat'}, {type: 'null'}]}
+  /text-or-null:
+    get:
+      operationId: watchTextOrNull
+      tags: [stream]
+      responses:
+        '200':
+          description: Text is never the JSON null
+          content:
+            text/event-stream:
+              itemSchema:
+                properties:
+                  data: {anyOf: [{type: string}, {type: 'null'}]}
+  /pets-or-null:
+    get:
+      operationId: watchPetsOrNull
+      tags: [stream]
+      responses:
+        '200':
+          description: The same data with and without null is one type
+          content:
+            text/event-stream:
+              itemSchema:
+                oneOf:
+                  - properties:
+                      event: {const: cat}
+                      data: {$ref: '#/components/schemas/Cat'}
+                  - properties:
+                      event: {const: gone}
+                      data: {anyOf: [{$ref: '#/components/schemas/Cat'}, {type: 'null'}]}
+                  - properties:
+                      event: {const: dog}
+                      data: {anyOf: [{$ref: '#/components/schemas/Dog'}, {type: 'null'}]}
   /sdk-names:
     post:
       operationId: exportSdkNames

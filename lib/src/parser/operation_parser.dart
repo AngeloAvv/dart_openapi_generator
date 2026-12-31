@@ -29,9 +29,15 @@ const _kBodylessMethods = {'get', 'head', 'options'};
 const _kEventFields = {'data', 'event', 'id', 'retry'};
 
 /// A schema of the `data` of an event; [isJson] when it is the one of the JSON
-/// value the text holds.
+/// value the text holds. [orNull] is the schema around it, if that one adds
+/// `null`.
 typedef _EventData =
-    ({Map<String, dynamic> schema, String pointer, bool isJson});
+    ({
+      Map<String, dynamic> schema,
+      String pointer,
+      bool isJson,
+      (Map<String, dynamic>, String)? orNull,
+    });
 
 /// One form of an event: its properties, the names it can have (null for any)
 /// and its `data`, if declared.
@@ -249,6 +255,7 @@ final class OperationParser {
     final scanned = _scanInlineNames(paths, specVersion);
     final modelNames = {...scanned.primary, ..._componentNames};
     final takenBases = {for (final n in baseNames.values) toPascalCase(n)};
+    final streamOwners = <String>{};
 
     paths.forEach((pathKey, pathItemRaw) {
       if (pathItemRaw is! Map) return;
@@ -284,6 +291,7 @@ final class OperationParser {
             modelNames,
             scanned.created[baseNames[(pathKey.toString(), opPointer)]!],
             takenBases: takenBases,
+            streamOwners: streamOwners,
             withAlternatives: !_kBodylessMethods.contains(method),
           ),
         );
@@ -389,6 +397,7 @@ final class OperationParser {
       _schemaParser.reserveClassNames(unionBranchNames());
     }
     final takenBases = {for (final name in baseNames) toPascalCase(name)};
+    final streamOwners = <String>{};
     final result = <OperationItem>[];
     for (final (natural, method, op, pointer) in found) {
       final suffixes = _inlineModelSuffixes(op, pointer);
@@ -420,6 +429,7 @@ final class OperationParser {
           {'${base}Request'},
           'Status201Response',
           takenBases: takenBases,
+          streamOwners: streamOwners,
           // Nothing is sent: a GET has the models of all its media types too.
           withAlternatives: true,
         )(),
@@ -568,6 +578,7 @@ final class OperationParser {
     Set<String> modelNames,
     String? createdSuffix, {
     required Set<String> takenBases,
+    required Set<String> streamOwners,
     required bool withAlternatives,
   }) {
     final operationId = op['operationId'] as String?;
@@ -638,6 +649,7 @@ final class OperationParser {
         baseName,
         modelSuffix,
         takenBases,
+        streamOwners,
       );
     }
 
@@ -1084,6 +1096,7 @@ final class OperationParser {
     String baseName,
     String? modelSuffix,
     Set<String> takenBases,
+    Set<String> streamOwners,
   ) {
     final description = raw['description'] as String?;
     final headers = _parseHeaders(raw['headers'], '$pointer/headers');
@@ -1121,10 +1134,13 @@ final class OperationParser {
     final streams = <String, ResponseObject>{};
     for (final MapEntry(key: other, value: suffix) in suffixes.entries) {
       if (!isSuccess) break;
-      // The models of an operation of this name are not those of the stream.
+      // `<Base>Response` → `<Base><Suffix>Response`. The models of an operation
+      // or of another stream of this name are not those of the stream.
+      final ownerSuffix = owner.substring(baseName.length);
       var base = '$baseName$suffix';
       var n = 1;
-      while (takenBases.contains(toPascalCase(base))) {
+      while (takenBases.contains(toPascalCase(base)) ||
+          streamOwners.contains(toPascalCase('$base$ownerSuffix'))) {
         n++;
         base = '$baseName${suffix}_${n}_';
       }
@@ -1132,10 +1148,10 @@ final class OperationParser {
         content[other],
         other,
         '$pointer/content/${_encodePointerSegment(other)}',
-        // `<Base>Response` → `<Base><Suffix>Response`.
-        '$base${owner.substring(baseName.length)}',
+        '$base$ownerSuffix',
       );
       if (alternative == null) continue;
+      streamOwners.add(toPascalCase('$base$ownerSuffix'));
       streams[suffix] = ResponseObject(
         statusCode: statusCode,
         description: description,
@@ -1183,13 +1199,12 @@ final class OperationParser {
     String pointer,
     String owner,
   ) {
+    // The parts of a multipart body are not lines.
+    if (mediaTypeEssence(mediaType).startsWith('multipart/')) return null;
     final declaresItems = media is Map && media.containsKey('itemSchema');
     final format =
         streamFormatOf(mediaType) ??
-        // The parts of a multipart body are not lines.
-        (declaresItems && !mediaTypeEssence(mediaType).startsWith('multipart/')
-            ? StreamFormat.lines
-            : null);
+        (declaresItems ? StreamFormat.lines : null);
     if (format == null) return null;
     final isEvents = format == StreamFormat.serverSentEvents;
 
@@ -1250,6 +1265,13 @@ final class OperationParser {
         raw = only?.schema ?? {};
         source = only?.pointer ?? source;
         isJson = only?.isJson ?? false;
+        final orNull = only?.orNull;
+        if (orNull != null &&
+            !_isTextual(
+              _schemaParser.parseStreamVariants([(raw, source)]).single,
+            )) {
+          (raw, source) = orNull;
+        }
       }
       // Nothing says that untyped data is JSON.
       if (raw.isEmpty && !isJson) raw = {'type': 'string'};
@@ -1283,7 +1305,10 @@ final class OperationParser {
             _schemaWithCanonicalRefs(found.schema, found.pointer),
           ),
     );
-    if (known >= 0) return known;
+    if (known >= 0) {
+      if (data[known].orNull == null) data[known] = found;
+      return known;
+    }
     data.add(found);
     return data.length - 1;
   }
@@ -1304,7 +1329,7 @@ final class OperationParser {
       }
     }
     final variants = _schemaParser.parseStreamVariants([
-      for (final (:schema, :pointer, :isJson) in data)
+      for (final (:schema, :pointer, :isJson, orNull: _) in data)
         (
           schema.isEmpty && !isJson
               ? <String, dynamic>{'type': 'string'}
@@ -1321,7 +1346,9 @@ final class OperationParser {
     final nullables = {
       for (final (index, variant) in variants.indexed)
         // The text of an event is never null.
-        if (!texts.contains(index) && isNullableThroughAliases(variant)) index,
+        if (!texts.contains(index) &&
+            (data[index].orNull != null || isNullableThroughAliases(variant)))
+          index,
     };
     return (
       StreamObject(
@@ -1467,6 +1494,7 @@ final class OperationParser {
         schema: content is Map ? Map.from(content) : {},
         pointer: '$source/contentSchema',
         isJson: true,
+        orNull: null,
       );
     }
     for (final key in const ['anyOf', 'oneOf']) {
@@ -1477,11 +1505,22 @@ final class OperationParser {
         ];
         // A lone member beside `null` is that member.
         if (values case [(final index, final member)]) {
-          return _eventContent(Map.from(member), '$source/$key/$index');
+          final content = _eventContent(
+            Map.from(member),
+            '$source/$key/$index',
+          );
+          // Beside a string of JSON, `null` is an event without data.
+          if (content.isJson || members.length == 1) return content;
+          return (
+            schema: content.schema,
+            pointer: content.pointer,
+            isJson: false,
+            orNull: (target, source),
+          );
         }
       }
     }
-    return (schema: raw, pointer: pointer, isJson: false);
+    return (schema: raw, pointer: pointer, isJson: false, orNull: null);
   }
 
   List<LinkObject> _parseLinks(Object? links, String pointer) {

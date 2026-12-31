@@ -146,6 +146,20 @@ Future<void> main(List<String> args, SendPort port) async {
       _ => pet(data),
     },
   );
+  text('data: null\n\ndata: {"meows":true}\n\n');
+  result['catOrNull'] = await all(
+    api.watchCatOrNull().map((e) => e.data as Object?),
+    (data) => data == null ? 'null' : pet(data),
+  );
+  text(
+    'event: gone\ndata: null\n\nevent: dog\ndata: null\n\n'
+    'event: dog\ndata: {"barks":true}\n\n'
+    'event: gone\ndata: {"meows":true}\n\n',
+  );
+  result['petsOrNull'] = await all(
+    api.watchPetsOrNull().map((e) => e.data as Object?),
+    (data) => data == null ? 'null' : pet(data),
+  );
   text('data: high\n\n');
   result['levels'] = await all(api.watchLevels(), (e) => e.data.name);
 

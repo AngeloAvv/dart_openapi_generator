@@ -34,6 +34,7 @@ void main() {
       expect(result['texts'], [r'"one\ntwo"', '""']);
       expect(result['mixed'], ['message a', 'text {"text":"b"}']);
       expect(result['levels'], ['high']);
+      expect(result['catOrNull'], ['null', 'cat true']);
     });
   });
 
@@ -49,6 +50,7 @@ void main() {
     expect(result['unnamedPets'], ['dog true', 'cat false']);
     expect(result['directPets'], ['dog true', 'cat false']);
     expect(result['nullablePets'], ['null', 'gone now', 'cat true']);
+    expect(result['petsOrNull'], ['null', 'null', 'dog true', 'cat true']);
   });
 
   test('JSON lines are decoded one by one', () {
@@ -146,7 +148,10 @@ void main() {
       'Stream<ApiServerSentEvent<WatchDirectPetsResponseItem>> watchDirectPets(',
       'Stream<ApiServerSentEvent<WatchNullablePetsResponseItem?>> '
           'watchNullablePets(',
+      'Stream<ApiServerSentEvent<Cat?>> watchCatOrNull(',
+      'Stream<ApiServerSentEvent<String>> watchTextOrNull(',
       'Stream<int> exportWrapped(',
+      'Future<Uint8List> readParts(',
       'Stream<ExportLinesResponseItem> exportLines(',
       'Stream<Message> exportNdjson(',
       'Stream<Object?> exportUntyped(',
@@ -160,13 +165,26 @@ void main() {
     ]) {
       expect(api, contains(signature));
     }
-    expect(warnings.single, contains('"watchUnclear"'));
+    expect(warnings, [
+      contains('"multipart/example+json-seq" are not streamed'),
+      contains('"watchUnclear"'),
+      contains('readParts (multipart/example+json-seq'),
+    ]);
 
     // A stream does not share the model of an operation of its name.
     expect(api, contains('Future<List<ClashJsonlResponseItem>> clashJsonl('));
     expect(api, contains('Stream<ClashJsonl2responseItem> clashJsonl2('));
     expect(
       files['models/clash_jsonl_response_item.dart'],
+      contains('final String? id;'),
+    );
+    // Nor do two streams of one name.
+    expect(
+      files['models/cross_foo_bar_response_item.dart'],
+      contains('final int? id;'),
+    );
+    expect(
+      files['models/cross_foo_bar2response_item.dart'],
       contains('final String? id;'),
     );
   });
