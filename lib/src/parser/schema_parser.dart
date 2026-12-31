@@ -79,6 +79,10 @@ final class SchemaParser {
     _takenClassNames.addAll(names.map(toPascalCase));
   }
 
+  /// Whether [name] would be the class of a schema named so far.
+  bool isClassNameTaken(String name) =>
+      _takenClassNames.contains(toPascalCase(name));
+
   /// A spec name for a schema reached through a `$ref` pointer: [base] in
   /// PascalCase, suffixed with a counter while the name is taken.
   String allocateClassName(String base) {

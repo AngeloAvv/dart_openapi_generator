@@ -347,6 +347,20 @@ or list item, is an `Object` (`Object?` when nullable). Give it a value of the D
 branch (`DateTime`, an enum, a model, a list or a map of them), and it is sent as a parameter of
 that type would be.
 
+### Webhooks and callbacks
+
+The API sends the requests of `webhooks` (OpenAPI 3.1+) and `callbacks`, so they have no service or
+handler: only the models of their request bodies and responses are generated, to decode the payload
+with `fromJson` where you receive it.
+
+- Inline schemas are named after the webhook or callback, not its `operationId`:
+  `webhooks.orderShipped` gives `OrderShippedRequest` and `OrderShippedResponse`
+- When its Path Item has several methods, the method follows the name: `StockPostRequest`,
+  `StockDeleteRequest`
+- A name that is already taken gets a number (`Order2Request`); the other models keep theirs
+- Schemas referenced with `$ref` keep their component name, and a callback that several operations
+  reference under one name is generated once
+
 ### Inline maps
 
 A property declared as a map (`type: object` with only `additionalProperties: <schema>`) is typed
@@ -798,6 +812,15 @@ class UsersApi {
 ```
 
 ## Responses
+
+The `links` of the responses are doc comments on the method. Each one names the method to call, or
+the operation as the spec writes it when it is not in the document, and the values to pass:
+
+```dart
+/// Links:
+/// - `GetOrder` (`201`): call `OrdersApi.getOrder` with `id` =
+///   `$response.body#/id`.
+```
 
 `api_response.dart` declares `ApiResponse<T>` (`data`, `statusCode`, `headers` with lower-case
 names) and `ApiResponseWithHeaders<T, H>`, which adds `typedHeaders`. The `WithResponse` twin of

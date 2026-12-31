@@ -17,7 +17,8 @@ import 'version_validator.dart';
 ///   1. Extract top-level metadata (title, version, spec version, baseUrl).
 ///   2. Build [RefResolver] + [SchemaParser] + [OperationParser].
 ///   3. Resolve component schemas → [Map<String, SchemaObject>].
-///   4. Parse operations (paths → [OperationItem] list).
+///   4. Parse operations (paths → [OperationItem] list), then those of
+///      webhooks and callbacks, of which only the models are generated.
 ///   5. Parse security schemes → [Map<String, SecurityScheme>].
 ///   6. Assemble [SpecDocument].
 ///
@@ -122,13 +123,23 @@ final class OpenApiParser {
     resolvedSchemas.addAll(promoted);
 
     // --- (4) Parse operations ---
-    final pathsRaw = rawMap['paths'] as Map? ?? {};
+    final paths = Map<String, dynamic>.from(rawMap['paths'] as Map? ?? {});
+    final pathOperations = operationParser.parseOperations(
+      paths,
+      specVersion,
+      documentSecurity: parseSecurity(rawMap['security']) ?? const [],
+    );
+    // Last, so that their models never take the name of another one.
+    final receivedOperations = operationParser.parseReceivedOperations(
+      paths,
+      // The keyword exists from OpenAPI 3.1.
+      specVersion.startsWith('3.0') ? null : rawMap['webhooks'],
+      specVersion,
+      {for (final op in pathOperations) op.baseName},
+    );
     final operations = withOwnMultipartModels(
-      operationParser.parseOperations(
-        Map<String, dynamic>.from(pathsRaw),
-        specVersion,
-        documentSecurity: parseSecurity(rawMap['security']) ?? const [],
-      ),
+      pathOperations,
+      received: receivedOperations,
     );
 
     // Register inline (non-$ref) request/response body schemas so
@@ -140,7 +151,7 @@ final class OpenApiParser {
       resolvedSchemas.putIfAbsent(computedName, () => schema);
     }
 
-    for (final op in operations) {
+    for (final op in [...operations, ...receivedOperations]) {
       final base = op.baseName;
       for (final variant in op.requestVariants) {
         final requestSchema = variant.requestBody?.schema;
@@ -204,6 +215,7 @@ final class OpenApiParser {
       servers: servers,
       schemas: resolvedSchemas,
       operations: operations,
+      receivedOperations: receivedOperations,
       securitySchemes: securitySchemesMap,
       deprecatedSchemas: deprecatedSchemas,
     );

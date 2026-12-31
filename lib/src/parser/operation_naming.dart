@@ -168,7 +168,12 @@ Map<String, List<String>> nonMultipartUses(
 /// [nonMultipartUses]) would turn them into fields no JSON payload can carry.
 /// The body gets a copy of the schema named after it (`<Base><Suffix>Request`)
 /// and the component keeps its plain types.
-List<OperationItem> withOwnMultipartModels(List<OperationItem> operations) {
+///
+/// The uses of [received], the operations of webhooks and callbacks, count too.
+List<OperationItem> withOwnMultipartModels(
+  List<OperationItem> operations, {
+  List<OperationItem> received = const [],
+}) {
   bool hasFiles(SchemaObject schema, Set<SchemaObject> visited) {
     if (!visited.add(schema)) return false;
     return switch (schema) {
@@ -192,7 +197,8 @@ List<OperationItem> withOwnMultipartModels(List<OperationItem> operations) {
         if (isFileModel(alternative)) alternative.schema!.name!,
   };
   if (candidates.isEmpty) return operations;
-  final shared = nonMultipartUses(operations, candidates).keys.toSet();
+  final shared =
+      nonMultipartUses([...operations, ...received], candidates).keys.toSet();
   if (shared.isEmpty) return operations;
 
   SchemaObject unnamed(SchemaObject schema) => switch (schema) {

@@ -16,6 +16,8 @@ import 'schema_object.dart';
 /// [servers] is every top-level `servers` entry.
 /// [schemas] maps component name → resolved [SchemaObject] (from `components/schemas`).
 /// [operations] is all parsed path+method combinations.
+/// [receivedOperations] are those of `webhooks` and `callbacks`, which the API
+///   calls on the client: only their models are generated.
 /// [securitySchemes] maps scheme name → [SecurityScheme] (from `components/securitySchemes`).
 @immutable
 final class SpecDocument {
@@ -25,6 +27,7 @@ final class SpecDocument {
   final List<ServerObject> servers;
   final Map<String, SchemaObject> schemas;
   final List<OperationItem> operations;
+  final List<OperationItem> receivedOperations;
   final Map<String, SecurityScheme> securitySchemes;
 
   /// The component schemas declared `deprecated`, by name, with their
@@ -38,6 +41,7 @@ final class SpecDocument {
     this.servers = const [],
     required this.schemas,
     required this.operations,
+    this.receivedOperations = const [],
     required this.securitySchemes,
     this.deprecatedSchemas = const {},
   });
@@ -309,6 +313,35 @@ final class HeaderObject {
   });
 }
 
+/// An OpenAPI Link Object of a response: an operation that can be called with
+/// values of the exchange.
+///
+/// The target is [operationId], or [operationRef]. When the latter points to
+/// an operation of the document, [target] is its path and lowercase method.
+/// [parameters] maps the parameters of the target to a constant or a runtime
+/// expression (`$response.body#/id`), and [requestBody] is the same for its
+/// body.
+@immutable
+final class LinkObject {
+  final String name;
+  final String? description;
+  final String? operationId;
+  final String? operationRef;
+  final (String, String)? target;
+  final Map<String, Object?> parameters;
+  final Object? requestBody;
+
+  const LinkObject({
+    required this.name,
+    this.description,
+    this.operationId,
+    this.operationRef,
+    this.target,
+    this.parameters = const {},
+    this.requestBody,
+  });
+}
+
 /// An OpenAPI Response Object for a single HTTP status code.
 ///
 /// [statusCode] is the string key from the responses map (e.g., `"200"`,
@@ -330,6 +363,8 @@ final class ResponseObject {
   /// it).
   final List<HeaderObject> headers;
 
+  final List<LinkObject> links;
+
   /// What follows the operation name in the name of an inline model of this
   /// response; null for the one [statusCode] gives.
   final String? modelSuffix;
@@ -340,6 +375,7 @@ final class ResponseObject {
     this.mediaType,
     this.schema,
     this.headers = const [],
+    this.links = const [],
     this.modelSuffix,
   });
 

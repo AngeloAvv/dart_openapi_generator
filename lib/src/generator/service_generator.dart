@@ -23,6 +23,7 @@ import 'parameter_serialization.dart';
 import 'strong_scalars.dart';
 
 part 'service_exceptions.dart';
+part 'service_links.dart';
 part 'service_responses.dart';
 
 /// Converts [SpecDocument.operations] (grouped by tag) into a map of
@@ -135,6 +136,7 @@ final class ServiceGenerator {
     };
     final errors = _planErrors(allOps, taken);
     final responses = _planResponses(allOps, taken);
+    final linkTargets = _linkTargets(tagGroups, services);
     final result = <String, String>{};
     for (final tag in sortedTags) {
       final ops = tagGroups[tag]!;
@@ -144,6 +146,7 @@ final class ServiceGenerator {
         ops,
         errors,
         responses,
+        linkTargets,
         non200Primary,
         untypedPrimary,
       );
@@ -173,6 +176,7 @@ final class ServiceGenerator {
     List<OperationItem> ops,
     Map<String, _Errors> errors,
     Map<String, _Responses> responses,
+    _LinkTargets linkTargets,
     List<String> non200Primary,
     List<String> untypedPrimary,
   ) {
@@ -249,6 +253,7 @@ final class ServiceGenerator {
                 bodyPlans[op]!,
                 errors[op.baseName]!,
                 responses[op.baseName]!,
+                linkTargets,
                 non200Primary,
                 untypedPrimary,
               ),
@@ -467,6 +472,7 @@ final class ServiceGenerator {
     _BodyPlan body,
     _Errors errors,
     _Responses responses,
+    _LinkTargets linkTargets,
     List<String> non200Primary,
     List<String> untypedPrimary,
   ) {
@@ -685,6 +691,7 @@ final class ServiceGenerator {
           docs.add('/// $line');
         }
       }
+      docs.addAll(_linkDocs(op, linkTargets));
       docs.add('///');
       docs.addAll(_throwsDocs(errors));
     }

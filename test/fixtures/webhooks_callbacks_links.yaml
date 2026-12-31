@@ -1,0 +1,174 @@
+openapi: 3.1.0
+info: {title: Webhooks, version: 1.0.0}
+servers: [{url: https://api.example.com}]
+webhooks:
+  orderShipped:
+    post:
+      operationId: handleShipment
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, carrier]
+              properties:
+                id: {type: integer}
+                carrier: {type: string, enum: [road, air]}
+                address:
+                  type: object
+                  properties:
+                    city: {type: string}
+      responses:
+        '200':
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [accepted]
+                properties:
+                  accepted: {type: boolean}
+  stock:
+    $ref: '#/components/pathItems/Stock'
+  # `Order` and `OrderRequest` are components.
+  order:
+    post:
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                total: {type: number}
+      responses:
+        '204': {description: Accepted}
+  itemsChanged:
+    post:
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                type: object
+                properties:
+                  sku: {type: string}
+      responses:
+        '204': {description: Accepted}
+paths:
+  /subscriptions:
+    post:
+      operationId: subscribe
+      tags: [subscriptions]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                callbackUrl: {type: string}
+      callbacks:
+        statusChanged:
+          x-internal: {post: {}}
+          '{$request.body#/callbackUrl}/status':
+            post:
+              requestBody:
+                content:
+                  application/json:
+                    schema:
+                      type: object
+                      required: [status]
+                      properties:
+                        status: {type: string}
+              responses:
+                '204': {description: Accepted}
+              callbacks:
+                again: {$ref: '#/components/callbacks/Shared'}
+        shared: {$ref: '#/components/callbacks/Shared'}
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Order'}
+          links:
+            GetOrder:
+              operationId: getOrder
+              description: |
+                Reads the
+                order.
+              parameters: {id: $response.body#/id}
+            Replace:
+              operationRef: '#/paths/~1orders~1%7Bid%7D/put'
+              requestBody: $response.body
+            Shared: {$ref: '#/components/links/Elsewhere'}
+  /orders/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: integer}}
+    get:
+      operationId: getOrder
+      tags: [orders]
+      callbacks:
+        shared: {$ref: '#/components/callbacks/Shared'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Order'}
+    put:
+      tags: [orders]
+      responses:
+        '204': {description: Replaced}
+components:
+  schemas:
+    Order:
+      type: object
+      required: [id]
+      properties:
+        id: {type: integer}
+    OrderRequest:
+      type: object
+      properties:
+        note: {type: string}
+  pathItems:
+    Stock:
+      post:
+        requestBody:
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  added: {type: integer}
+        responses:
+          '204': {description: Accepted}
+      delete:
+        requestBody:
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  removed: {type: integer}
+        responses:
+          '204': {description: Accepted}
+  callbacks:
+    Shared:
+      '{$request.query.url}':
+        post:
+          requestBody:
+            content:
+              application/json:
+                schema:
+                  type: object
+                  properties:
+                    message: {type: string}
+          responses:
+            '204': {description: Accepted}
+          callbacks:
+            shared: {$ref: '#/components/callbacks/Shared'}
+  links:
+    Elsewhere:
+      operationRef: https://example.com/openapi.yaml#/paths/~1other/get
