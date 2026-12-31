@@ -389,8 +389,8 @@ final class SchemaParser {
         sourceSpan: _sourceMap.spanAt('$pointer/allOf'),
       );
     }
-    // `properties` and a typed `additionalProperties` declared beside the
-    // `allOf` are one more object member. It goes
+    // `properties`, `patternProperties` and a typed `additionalProperties`
+    // declared beside the `allOf` are one more object member. It goes
     // first, so that on a name conflict its property is the one kept when the members
     // are merged. A `required`-only sibling adds no fields but still makes
     // inherited ones required. A boolean `additionalProperties` adds nothing
@@ -402,7 +402,8 @@ final class SchemaParser {
     final addsMembers =
         (siblingProperties is Map && siblingProperties.isNotEmpty) ||
         (siblingRequired is List && siblingRequired.isNotEmpty) ||
-        raw['additionalProperties'] is Map;
+        raw['additionalProperties'] is Map ||
+        _patternsOf(raw) != null;
     // Siblings that only declare the schema an object (`type: object`, a
     // boolean `additionalProperties`, an empty `properties`) add no member of
     // their own, but keep an `allOf` of only untyped members an object class
@@ -416,6 +417,7 @@ final class SchemaParser {
         effectiveType == 'object' ||
         raw.containsKey('additionalProperties') ||
         raw.containsKey('properties') ||
+        _patternsOf(raw) != null ||
         raw.containsKey('required');
     // A single-reference inline wrapper keeps its component's public type,
     // unless it is not a parameter and declares properties of its own.
@@ -438,6 +440,7 @@ final class SchemaParser {
                   'properties',
                   'required',
                   'additionalProperties',
+                  'patternProperties',
                 ])
                   if (raw.containsKey(key)) key: raw[key],
               },
@@ -1296,27 +1299,131 @@ final class SchemaParser {
       });
     }
 
-    // additionalProperties: can be bool or schema map (OpenAPI 3.x §4.7.24)
-    Object? additionalProperties;
-    final rawAdditional = raw['additionalProperties'];
-    if (rawAdditional is bool) {
-      additionalProperties = rawAdditional;
-    } else if (rawAdditional is Map) {
-      additionalProperties = _parse(
-        Map<String, dynamic>.from(rawAdditional),
-        '$pointer/additionalProperties',
-        null,
-      );
-    }
-
     return ObjectSchema(
       name: name,
       description: _descriptionOf(raw, name),
       properties: properties,
       required: requiredList,
-      additionalProperties: additionalProperties,
+      additionalProperties: _parseExtras(raw, pointer),
       isNullable: isNullable,
     );
+  }
+
+  /// The `patternProperties` of [raw], or `null` when it has none. OpenAPI 3.0
+  /// has no such keyword.
+  Map<dynamic, dynamic>? _patternsOf(Map<dynamic, dynamic> raw) {
+    final patterns = raw['patternProperties'];
+    return patterns is Map &&
+            patterns.isNotEmpty &&
+            !specVersion.startsWith('3.0')
+        ? patterns
+        : null;
+  }
+
+  /// What the undeclared keys of the object [raw] hold: a [SchemaObject], or
+  /// the boolean `additionalProperties`, or `null` when nothing is said.
+  ///
+  /// The patterns are not enforced, so a key can hold what any of them, or a
+  /// typed `additionalProperties`, describes. The keys no pattern matches are
+  /// open to any value only when `additionalProperties: true` says so.
+  Object? _parseExtras(Map<String, dynamic> raw, String pointer) {
+    final additional = raw['additionalProperties'];
+    final patterns = _patternsOf(raw);
+    final sources = <(Object?, String)>[
+      if (patterns != null)
+        for (final MapEntry(:key, :value) in patterns.entries)
+          (value, '$pointer/patternProperties/${_encode('$key')}'),
+      if (additional is Map) (additional, '$pointer/additionalProperties'),
+    ];
+    final values = <(Map<String, dynamic>, SchemaObject)>[];
+    var untyped = false;
+    for (final (value, valuePointer) in sources) {
+      switch (value) {
+        // No value is valid for such a key.
+        case false:
+          break;
+        case true:
+          untyped = true;
+        case Map():
+          final valueRaw = Map<String, dynamic>.from(value);
+          values.add((valueRaw, _parse(valueRaw, valuePointer, null)));
+        default:
+          throw OpenApiParseException(
+            'A "patternProperties" value must be a schema.',
+            jsonPointer: valuePointer,
+            sourceSpan: _sourceMap.spanAt(valuePointer),
+          );
+      }
+    }
+    if (additional == true) return true;
+    if (untyped) return const AnySchema();
+    if (values.isEmpty) return additional is bool ? additional : null;
+    if (values.length == 1) return values.single.$2;
+    return _commonValue(values, '$pointer/patternProperties');
+  }
+
+  /// The schema of a map whose values are each described by one of [values],
+  /// pairs of a raw schema and its parsed form: the one they share, or else
+  /// their union.
+  SchemaObject _commonValue(
+    List<(Map<String, dynamic>, SchemaObject)> values,
+    String pointer,
+  ) {
+    if (values.any((value) => isUntypedSchema(value.$2))) {
+      return const AnySchema();
+    }
+    final variants = <String, SchemaObject>{};
+    var isNullable = false;
+    for (final (raw, schema) in values) {
+      if (aliasTarget(schema) is NullSchema) {
+        isNullable = true;
+        continue;
+      }
+      isNullable = isNullable || isNullableThroughAliases(schema);
+      variants.update(
+        _valueTypeOf(raw, schema),
+        // An inline enum is its wire value in a map, whatever its constants.
+        (known) =>
+            known is EnumSchema && known.name == null
+                ? PrimitiveSchema(primitiveType: known.enumType)
+                : known,
+        ifAbsent: () => schema,
+      );
+    }
+    if (variants.isEmpty) return const NullSchema();
+    final common = _buildUnion(
+      const {},
+      pointer,
+      null,
+      variants.values.toList(),
+      keyword: 'anyOf',
+      isNullable: isNullable,
+      sourceIndices: [for (var i = 0; i < variants.length; i++) i],
+    );
+    if (common is OneOfSchema) _declaredAt[common] = pointer;
+    return common;
+  }
+
+  /// A key equal for the map values of one Dart type, nullable or not.
+  String _valueTypeOf(Map<String, dynamic> raw, SchemaObject schema) {
+    if (isCyclicRef(schema)) return 'model ${cyclicRefTargetName(schema)}';
+    if (schema.name case final name?) return 'model $name';
+    return switch (schema) {
+      EnumSchema(:final enumType) => enumType,
+      PrimitiveSchema(:final primitiveType, :final format) =>
+        _typedFormats.contains(format)
+            ? '$primitiveType $format'
+            : primitiveType,
+      _ => _shapeOf({
+        for (final MapEntry(:key, :value) in raw.entries)
+          if (key != 'nullable')
+            key: switch (value) {
+              [final type, 'null'] ||
+              ['null', final type] when key == 'type' => type,
+              _ => value,
+            },
+      }),
+    };
   }
 
   /// Names the inline schemas that [schema], generated as the class [owner],

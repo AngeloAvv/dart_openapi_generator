@@ -1,0 +1,41 @@
+import 'package:test/test.dart';
+
+import '../support/e2e.dart';
+import '../support/fixtures.dart';
+
+void main() {
+  test('patternProperties are typed maps that round-trip', () async {
+    final generated = await generateFixture('pattern_properties.yaml');
+    expect(
+      await runGeneratedDriver(
+        generated.files,
+        'pattern_properties_driver.dart',
+      ),
+      [
+        {
+          'labels': {'x-a': 'one'},
+          'closed': {'x-a': 'one', 'y-a': 'a'},
+          'optional': {'x-a': 'one', 'y-a': null},
+          'numbers': {'i-a': 1, 'other': 1.5},
+          'items': {
+            'a/1': {'id': 1},
+          },
+          'mixed': {
+            'd-a': '2026-01-02T00:00:00.000Z',
+            'i-a': {'id': 2},
+            'other': 3,
+          },
+          'inline': {
+            'x-a': {'size': 4},
+          },
+          'anything': {
+            'x-a': 'one',
+            'y-a': [1],
+          },
+        },
+        {'id': 1, 'x-a': 'one'},
+        {'id': 1, 'x-a': true},
+      ],
+    );
+  });
+}

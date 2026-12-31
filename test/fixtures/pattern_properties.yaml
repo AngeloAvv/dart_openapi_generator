@@ -1,0 +1,81 @@
+openapi: 3.1.0
+info: {title: Pattern properties, version: '1'}
+paths:
+  /labels:
+    get:
+      tags: [Labels]
+      operationId: getLabels
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                patternProperties:
+                  '^x-': {type: integer}
+components:
+  schemas:
+    Config:
+      type: object
+      properties:
+        labels:
+          type: object
+          patternProperties:
+            '^x-': {type: string}
+        closed:
+          type: object
+          patternProperties:
+            '^x-': {type: string, maxLength: 3}
+            '^y-': {type: string, enum: [a, b]}
+          additionalProperties: false
+        optional:
+          patternProperties:
+            '^x-': {type: string}
+            '^y-': {type: [string, 'null']}
+        numbers:
+          type: object
+          patternProperties:
+            '^i-': {type: integer}
+          additionalProperties: {type: number}
+        items:
+          type: object
+          patternProperties:
+            '^a/': {$ref: '#/components/schemas/Item'}
+            '^b~': {$ref: '#/components/schemas/Item'}
+        mixed:
+          type: object
+          patternProperties:
+            '^d-': {type: string, format: date-time}
+            '^i-': {$ref: '#/components/schemas/Item'}
+          additionalProperties: {type: integer}
+        inline:
+          type: object
+          patternProperties:
+            '^x-':
+              type: object
+              required: [size]
+              properties:
+                size: {type: integer}
+        anything:
+          type: object
+          patternProperties:
+            '^x-': {type: string}
+            '^y-': true
+    Item:
+      type: object
+      required: [id]
+      properties:
+        id: {type: integer}
+    Extended:
+      type: object
+      required: [id]
+      properties:
+        id: {type: integer}
+      patternProperties:
+        '^x-': {type: string}
+    Composed:
+      allOf:
+        - $ref: '#/components/schemas/Item'
+      patternProperties:
+        '^x-': {type: boolean}

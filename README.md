@@ -349,7 +349,8 @@ final client = MyApiClient(
 | `enum` | Supported for `string`, `integer`, `number`, `boolean`; the type is taken from `type` (or its non-null member) or inferred from the values; `null` makes it nullable; mixed value types are rejected |
 | `object` with `properties` | Supported |
 | `object` with `additionalProperties` | Supported (bool or typed schema) |
-| Implicit object (no `type`, with `properties`, `additionalProperties` or `required`) | Treated as `object` |
+| `patternProperties` (3.1+) | `Map<String, T>`, with the type the pattern schemas and a typed `additionalProperties` share, or a union of them; the patterns are not enforced |
+| Implicit object (no `type`, with `properties`, `additionalProperties`, `patternProperties` or `required`) | Treated as `object` |
 | Untyped schema (`{}`, or only `title`, `description` or `not`) | `Object?`, passed through unchanged |
 | `array` with `items` | Supported |
 | `array` without `items` (3.1+) | `List<Object?>`; OpenAPI 3.0 requires `items` |

@@ -789,6 +789,7 @@ final class OperationParser {
       null => [
         'properties',
         'additionalProperties',
+        'patternProperties',
         'required',
         'const',
       ].any(schema.containsKey),
