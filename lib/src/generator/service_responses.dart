@@ -318,6 +318,7 @@ extension _ResponseGeneration on ServiceGenerator {
         s.primitiveType == 'string' &&
             !s.isBinary &&
             (_scalars.isUri(s.primitiveType, s.format) ||
+                s.isBytes ||
                 s.format != 'date-time' &&
                     !_scalars.isStrong(s.primitiveType, s.format)),
       EnumSchema(:final values) => values.contains(''),

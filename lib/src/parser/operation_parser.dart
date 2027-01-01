@@ -833,7 +833,19 @@ final class OperationParser {
         );
       }
 
-      final required = paramMap['required'] as bool? ?? (location == 'path');
+      // The specification ignores these header parameters, as the media types
+      // and the security requirements describe them: the caller may still pass
+      // one, but is never made to.
+      final isImplicit =
+          location == 'header' &&
+          const {
+            'accept',
+            'content-type',
+            'authorization',
+          }.contains(name.toLowerCase());
+      final required =
+          !isImplicit &&
+          (paramMap['required'] as bool? ?? (location == 'path'));
       final description = paramMap['description'] as String?;
       final style = paramMap['style'] as String?;
       final explode = paramMap['explode'] as bool?;
@@ -874,7 +886,7 @@ final class OperationParser {
               ? _refResolver.deprecationReason(usedSchema, schemaPointer)
               : null;
       final defaultValue =
-          usedSchema is Map
+          usedSchema is Map && !isImplicit
               ? _refResolver.defaultOf(usedSchema, schemaPointer)?.value
               : null;
 

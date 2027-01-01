@@ -218,6 +218,36 @@ final class User {
 - `format: date` is a `DateTime` at UTC midnight written as `yyyy-MM-dd`, or a `String` with `date_type: "string"`; `format: uri` and `uri-reference` are a `Uri`. See [date_type](/options-reference#date_type-1).
 - The `_Undefined` sentinel in `copyWith` allows passing `null` explicitly to clear a nullable field — without it, `null` would be indistinguishable from "leave unchanged".
 
+## Base64 strings
+
+A `type: string` with `format: byte`, or with `contentEncoding: base64` or `base64url`, is a
+`Uint8List`, also with a `contentMediaType`. An enum and any other encoding (`quoted-printable`)
+are generated as without it, and `format: binary` is not affected.
+
+```yaml
+properties:
+  signature: {type: string, format: byte}
+  token: {type: string, contentEncoding: base64url}
+```
+
+```dart
+signature: _bytesFromJson(json['signature']),
+token: _bytesFromJson(json['token']),
+
+'signature': signature._toBase64(),
+'token': token._toBase64Url(),
+```
+
+The value is base64 on the wire: in JSON, parameters and form and multipart fields (a text part,
+never a file). Decoding takes both alphabets, missing padding, spaces and line breaks; anything
+else throws a `FormatException`, which in a response body is an `ApiDecodingException`. Typed
+response headers are read when asked for, so there the getter throws it. Models compare the bytes
+in `==` and `hashCode`.
+
+A union tries its branches in the order of the spec, so a plain `string` listed before a base64 one
+always wins, and a base64 one listed first takes any text that happens to be valid base64. A
+`text/*` response, and a body that is neither JSON nor a form, are not decoded.
+
 ## Defaults
 
 A property that is not `required` and has a `default` which can be written as a Dart constant is non-nullable:
@@ -958,6 +988,7 @@ The `body` of a `string` error is `''` both for a JSON `""` and for an empty bod
 - A required query/header parameter with `nullable: true` next to its `$ref` is `required T?`: a `null` value is left out of the request. A path parameter stays non-null, since a path segment cannot be `null`
 - `cookie` parameters are sent in one `Cookie` header, joined with `; `, in the `form` style: `name=value`, an array as `id=3; id=4` (`explode: false`: `id=3,4`), an object as `a=1; b=2` (`explode: false`: `name=a,1,b,2`). Values and object keys are percent-encoded, JSON `content` is encoded then percent-encoded, a `null` optional parameter is left out, and a `Cookie` entry of the `headers` argument wins. Browsers do not let scripts set the `Cookie` header, so they are not sent on Flutter web
 - Header parameters are merged with the caller-supplied `headers` map at runtime
+- `Accept`, `Content-Type` and `Authorization` header parameters (in any case) are optional whatever `required` says, and take no `default`. Omitted, the header is the one of the media type or of the [auth interceptor](/advanced#authentication). A passed value wins over both, and the `headers` argument over the parameter. A multipart body only takes a `multipart/` type without a boundary, to which it adds its own; any other is replaced by `multipart/form-data`. Parameters with these names in `query` or `cookie` are like any other
 - An `array` parameter is typed from its `items` (`List<int>`, `List<Status>`, `List<int?>` for nullable items, ...)
 - A header parameter is typed from its schema (`int?`, an enum, `List<int>?`, ...) and written with the `simple` style: an array as `1,2`, an object as `name,x,min,1` (`explode: true`: `name=x,min=1`). Header values are not percent-encoded
 
@@ -1059,6 +1090,7 @@ ApiRequest(
 | `format: date-time` | Its `toJson()` value — ISO 8601, or milliseconds with `date_time_converter: timestamp` |
 | `format: uuid`, `format: decimal`, `format: uri` | The value as text |
 | `format: date` | `yyyy-MM-dd` (the value itself with `date_type: string`) |
+| [base64 string](#base64-strings) | Base64 text |
 | `enum` | Its wire value |
 | `array` of scalars, `style: form` + `explode: true` (the default) | The field repeated: `tags=a&tags=b` |
 | `array`, `explode: false` / `spaceDelimited` / `pipeDelimited` | One field: `tags=a,b` / `a b` / `a\|b` (an `ApiListParam`) |
@@ -1097,6 +1129,7 @@ ApiRequest(
 |----------|------|
 | `null` | Omitted |
 | scalar (string, number, boolean, date-time, enum) | A text field, formatted as in a url-encoded body |
+| [base64 string](#base64-strings) | A text field holding base64, never a file |
 | `format: binary` (3.0), `contentMediaType` without `contentEncoding` (3.1) | A file part. The model field is an `ApiMultipartFile`, which opens its content each time it is sent, so the same body can be sent twice |
 | `array` | One part per item, all with the property name |
 | `object` | An `application/json` part |
@@ -1266,11 +1299,21 @@ substituted. Further servers of such an entry are ignored. A 3.2 additional oper
 `servers`, else those of its path item, never those of another verb.
 
 An absolute server URL (`https://files.example.com`) is sent there whatever `baseUrl` is. A
-relative one (`/api`) is resolved against the `baseUrl` of the client: the caller's
-`baseUrl` keeps controlling the host and its path prefix is kept, so `/api` with
-`baseUrl: 'https://caller.example.com/v1'` is requested at
-`https://caller.example.com/v1/api/files`. Give `baseUrl` the host (and prefix) the relative
-server is meant for.
+relative one is resolved against the `baseUrl` of the client as a relative reference (RFC 3986),
+and the path of the operation is appended to it. The caller's `baseUrl` keeps controlling the
+scheme, host and port:
+
+| Server | `baseUrl` | `/files` is requested at |
+|--------|-----------|--------------------------|
+| `/api` | `https://caller.example.com/v1` | `https://caller.example.com/api/files` |
+| `api`, `./api` | `https://caller.example.com/v1` | `https://caller.example.com/api/files` |
+| `api`, `./api` | `https://caller.example.com/v1/` | `https://caller.example.com/v1/api/files` |
+| `//other.example.com/api` | `https://caller.example.com/v1` | `https://other.example.com/api/files` |
+
+A path prefix of `baseUrl`, such as that of a reverse proxy, is therefore not kept by a server
+that starts with `/`: an interceptor can restore it, with `request.copyWith(server: ...)`. The
+request carries the server in `ApiRequest.server`, and the transport resolves it when it sends it.
+A relative `baseUrl` is relative to the page in a browser.
 
 A service field, enum type or enum constant whose name would clash with another generated member
 (a tag called `servers`, variables `base-path` and `base_path`, an enum value `value`) gets a

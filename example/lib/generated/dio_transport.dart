@@ -47,11 +47,23 @@ final class DioTransport implements ApiTransport {
   @override
   Future<ApiRawResponse> send(ApiRequest request) async {
     try {
+      final options = _options(request);
+      var sent = _data(request);
+      if (sent is dio_.FormData) {
+        // Dio writes the `multipart/form-data` of a form itself: another
+        // type is sent with the form already encoded.
+        final type = request.multipartContentType(sent.boundary);
+        if (type != 'multipart/form-data; boundary=${sent.boundary}') {
+          options.headers!['content-type'] = type;
+          options.headers!['content-length'] = sent.length;
+          sent = sent.finalize();
+        }
+      }
       final response = await dio.request<dynamic>(
         _path(request),
-        data: _data(request.body),
+        data: sent,
         queryParameters: _values(request.queryParameters),
-        options: _options(request),
+        options: options,
         cancelToken: _cancelToken(request.cancelToken),
         onSendProgress: request.onSendProgress,
         onReceiveProgress: request.onReceiveProgress,
@@ -74,9 +86,12 @@ final class DioTransport implements ApiTransport {
 
   dio_.Options _options(ApiRequest request) => dio_.Options(
         method: request.method,
-        headers: request.headers,
+        headers: {...request.headers},
         extra: request.extra,
-        contentType: request.body?.contentType,
+        // A `Content-Type` of the headers wins, and Dio takes only one.
+        contentType: request.header('content-type') == null
+            ? request.body?.contentType
+            : null,
         responseType: switch (request.responseType) {
           ApiResponseType.json => dio_.ResponseType.json,
           ApiResponseType.text => dio_.ResponseType.plain,
@@ -90,7 +105,7 @@ final class DioTransport implements ApiTransport {
   /// The path of [request]. Dio cleans the `//` of a relative one up, those of
   /// its query included: such a path is made absolute first.
   String _path(ApiRequest request) {
-    final path = request.path;
+    final path = request.pathUnder(dio.options.baseUrl);
     final isHttp = RegExp(r'https?:');
     final start = path.indexOf('?');
     if (start < 0 ||
@@ -122,7 +137,13 @@ final class DioTransport implements ApiTransport {
               : value,
       };
 
-  Object? _data(ApiBody? body) => switch (body) {
+  Object? _data(ApiRequest request) => _encode(
+        request.body,
+        request.header('content-type'),
+      );
+
+  /// [body] as Dio takes it. [header] is the `Content-Type` of the headers.
+  Object? _encode(ApiBody? body, String? header) => switch (body) {
         null => null,
         ApiJsonBody(:final value, :final contentType) => switch (value) {
             Uint8List() || Stream<List<int>>() => value,
@@ -130,13 +151,18 @@ final class DioTransport implements ApiTransport {
             // as JSON only for the media types it knows.
             null || String() => jsonEncode(value),
             _
-                when contentType != null &&
-                    !dio_.Transformer.isJsonMimeType(contentType) =>
+                when (header ?? contentType) != null &&
+                    !dio_.Transformer.isJsonMimeType(header ?? contentType) =>
               jsonEncode(value),
             _ => value,
           },
+        // Dio would write the fields as JSON under a JSON type.
+        ApiFormBody(:final fields)
+            when header != null && dio_.Transformer.isJsonMimeType(header) =>
+          dio_.Transformer.urlEncodeMap(
+              _values(fields), dio.options.listFormat),
         ApiFormBody(:final fields) => _values(fields),
-        ApiRawBody(data: final ApiBody data) => _data(data),
+        ApiRawBody(data: final ApiBody data) => _encode(data, header),
         ApiRawBody(:final data) => data,
         // Dio sends a form once: each request has its own.
         ApiMultipartBody(:final fields, :final files) => dio_.FormData()

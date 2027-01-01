@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import '../date_time_converter.dart';
 import '../layout/one_of_plan.dart';
 import '../model/all_of_flattening.dart';
@@ -574,6 +576,7 @@ final class DefaultDecoder {
         'uri-reference' => json is String && Uri.tryParse(json) != null,
         'decimal' =>
           (type == 'number' || json is String) && _decimal.hasMatch('$json'),
+        base64Format || base64UrlFormat => json is String && _isBase64(json),
         _ => json is String,
       };
     } else {
@@ -719,6 +722,16 @@ final class DefaultDecoder {
             (identical(target, schema) || target.name != null)
         ? target
         : null;
+  }
+
+  /// Whether the generated decoder of bytes takes [text].
+  static bool _isBase64(String text) {
+    try {
+      base64.normalize(text.replaceAll(RegExp(r'\s'), ''));
+      return true;
+    } on FormatException {
+      return false;
+    }
   }
 
   /// What `Decimal.parse` accepts.

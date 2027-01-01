@@ -82,6 +82,14 @@ final class EnumSchema extends SchemaObject {
 /// emit for `int | float`. Dart has that union built in: `num`.
 const numericPrimitiveType = 'integer|number';
 
+/// [PrimitiveSchema.format] of a base64 string: `format: byte`, or
+/// `contentEncoding: base64`.
+const base64Format = 'byte';
+
+/// [PrimitiveSchema.format] of a `contentEncoding: base64url` string, written
+/// with the URL-safe alphabet. Not an OpenAPI format: the parser gives it.
+const base64UrlFormat = 'byte:url';
+
 /// An OpenAPI primitive schema: `string`, `integer`, `number`, or `boolean`,
 /// or the union of `integer` and `number` ([numericPrimitiveType]).
 ///
@@ -106,13 +114,18 @@ final class PrimitiveSchema extends SchemaObject {
     this.contentEncoding,
   });
 
+  /// Whether this is a base64 string, generated as bytes.
+  bool get isBytes =>
+      primitiveType == 'string' &&
+      (format == base64Format || format == base64UrlFormat);
+
   /// Whether this is raw binary content: `format: binary` (OpenAPI 3.0), or a
   /// `contentMediaType` without a `contentEncoding` (OpenAPI 3.1 — with an
   /// encoding such as `base64`, the content is text).
   bool get isBinary =>
       primitiveType == 'string' &&
       (format == 'binary' ||
-          (contentMediaType != null && contentEncoding == null));
+          (contentMediaType != null && contentEncoding == null && !isBytes));
 }
 
 /// An OpenAPI `type: array` schema.
@@ -335,6 +348,13 @@ String cyclicRefTargetName(SchemaObject schema) {
   final s = schema as _CyclicRefSchema;
   return s.targetName ?? s.refPointer.split('/').last;
 }
+
+/// Whether [schema] is a base64 string (see [PrimitiveSchema.isBytes]), or an
+/// alias of one.
+bool isBytesSchema(SchemaObject schema) => switch (aliasTarget(schema)) {
+  PrimitiveSchema(:final isBytes) => isBytes,
+  _ => false,
+};
 
 /// Whether [schema] is raw binary content (see [PrimitiveSchema.isBinary]),
 /// or an array of it.

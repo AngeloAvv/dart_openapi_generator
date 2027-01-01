@@ -1,0 +1,91 @@
+openapi: 3.1.0
+info: {title: Implicit headers, version: "1"}
+security:
+  - bearer: []
+paths:
+  /json:
+    post:
+      operationId: sendJson
+      parameters:
+        - {name: Accept, in: header, required: true, schema: {type: string, default: application/xml}}
+        - {name: content-TYPE, in: header, required: true, schema: {type: string}}
+        - {name: AUTHORIZATION, in: header, required: true, schema: {type: string, default: none}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, properties: {a: {type: string}}}
+      responses:
+        '204': {description: ok}
+  /form:
+    post:
+      operationId: sendForm
+      parameters:
+        - {name: Content-Type, in: header, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: {type: object, properties: {a: {type: string}}}
+      responses:
+        '204': {description: ok}
+  /multipart:
+    post:
+      operationId: sendMultipart
+      parameters:
+        - {name: Content-Type, in: header, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: {type: object, required: [a], properties: {a: {type: string}}}
+      responses:
+        '204': {description: ok}
+  /events:
+    get:
+      operationId: getEvents
+      parameters:
+        - {name: accept, in: header, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: ok
+          content:
+            application/jsonl:
+              itemSchema: {type: string}
+  /basic:
+    get:
+      operationId: getBasic
+      security: [{basic: []}]
+      parameters:
+        - {name: Authorization, in: header, required: true, schema: {type: string}}
+      responses:
+        '204': {description: ok}
+  /oauth:
+    get:
+      operationId: getOauth
+      security: [{oauth: [read]}]
+      responses:
+        '204': {description: ok}
+  /key:
+    get:
+      operationId: getKey
+      security: [{key: []}]
+      responses:
+        '204': {description: ok}
+  /elsewhere:
+    get:
+      operationId: getElsewhere
+      parameters:
+        - {name: Accept, in: query, required: true, schema: {type: string}}
+        - {name: Content-Type, in: query, schema: {type: string, default: a}}
+        - {name: Authorization, in: cookie, required: true, schema: {type: string}}
+      responses:
+        '204': {description: ok}
+components:
+  securitySchemes:
+    bearer: {type: http, scheme: bearer}
+    basic: {type: http, scheme: basic}
+    oauth:
+      type: oauth2
+      flows: {clientCredentials: {tokenUrl: https://example.com/token, scopes: {read: r}}}
+    key: {type: apiKey, in: header, name: X-Api-Key}

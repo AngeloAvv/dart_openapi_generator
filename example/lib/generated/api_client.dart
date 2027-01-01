@@ -49,13 +49,20 @@ class ExampleApiClient {
 
   /// Returns an [ApiInterceptor] that adds an API key header to the requests
   /// of the operations that require the security scheme [scheme].
+  ///
+  /// When [headerName] is `Authorization`, one already on the request is
+  /// kept.
   static ApiInterceptor apiKeyAuth(
     String apiKey, {
     String headerName = 'X-Api-Key',
     String scheme = 'apiKeyHeader',
   }) =>
       ApiInterceptor.from((request, next) {
-        if (!request.requires(scheme)) return next(request);
+        if (!request.requires(scheme) ||
+            headerName.toLowerCase() == 'authorization' &&
+                request.header('Authorization') != null) {
+          return next(request);
+        }
         return next(request.withHeader(headerName, apiKey));
       });
 
@@ -73,25 +80,37 @@ class ExampleApiClient {
 
   /// Returns an [ApiInterceptor] that adds HTTP Basic auth to the requests
   /// of the operations that require the security scheme [scheme].
+  ///
+  /// An `Authorization` header already on the request is kept: the one the
+  /// caller passes, or the one of an interceptor before this one.
   static ApiInterceptor basicAuth(
     String username,
     String password, {
     String scheme = 'basicAuth',
   }) =>
       ApiInterceptor.from((request, next) {
-        if (!request.requires(scheme)) return next(request);
+        if (!request.requires(scheme) ||
+            request.header('Authorization') != null) {
+          return next(request);
+        }
         final credentials = base64.encode(utf8.encode('$username:$password'));
         return next(request.withHeader('Authorization', 'Basic $credentials'));
       });
 
   /// Returns an [ApiInterceptor] that adds a Bearer token to the requests
   /// of the operations that require the security scheme [scheme].
+  ///
+  /// An `Authorization` header already on the request is kept: the one the
+  /// caller passes, or the one of an interceptor before this one.
   static ApiInterceptor bearerAuth(
     String token, {
     String scheme = 'bearerAuth',
   }) =>
       ApiInterceptor.from((request, next) {
-        if (!request.requires(scheme)) return next(request);
+        if (!request.requires(scheme) ||
+            request.header('Authorization') != null) {
+          return next(request);
+        }
         return next(request.withHeader('Authorization', 'Bearer $token'));
       });
 }

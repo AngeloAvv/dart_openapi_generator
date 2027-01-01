@@ -1,0 +1,58 @@
+openapi: 3.0.3
+info: {title: Relative servers, version: "1"}
+servers:
+  - url: https://api.example.com/v1
+paths:
+  /none:
+    get:
+      operationId: none
+      responses: {'204': {description: ok}}
+  /root/{id}:
+    servers:
+      - url: /v2
+    get:
+      operationId: rootRelative
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: q, in: query, schema: {type: string}}
+        - {name: r, in: query, allowReserved: true, schema: {type: string}}
+      responses: {'204': {description: ok}}
+  /bare:
+    get:
+      operationId: bare
+      servers: [{url: v2/}]
+      responses: {'204': {description: ok}}
+  /dot:
+    get:
+      operationId: dot
+      servers: [{url: ./v2}]
+      responses: {'204': {description: ok}}
+  /up:
+    get:
+      operationId: up
+      servers: [{url: ../v2}]
+      responses: {'204': {description: ok}}
+  /slash:
+    get:
+      operationId: slash
+      servers: [{url: /}]
+      responses: {'204': {description: ok}}
+  /variable:
+    get:
+      operationId: variable
+      servers:
+        - url: /{version}
+          variables: {version: {default: v3}}
+      responses: {'204': {description: ok}}
+  /network:
+    get:
+      operationId: network
+      servers: [{url: //other.example.com/api}]
+      responses: {'204': {description: ok}}
+  /absolute:
+    servers:
+      - url: /v2
+    get:
+      operationId: absolute
+      servers: [{url: https://files.example.com/api/}]
+      responses: {'204': {description: ok}}

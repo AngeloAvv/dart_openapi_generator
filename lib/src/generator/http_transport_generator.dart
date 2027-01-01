@@ -45,8 +45,9 @@ final class HttpTransport implements ApiTransport {
   @override
   Uri resolve(ApiRequest request) {
     // The fragment is never sent.
-    var url = request.path.split('#').first;
-    if (!url.startsWith(RegExp(r'https?:'))) {
+    var url = request.pathUnder(baseUrl).split('#').first;
+    // Under a server, the base URL is applied already.
+    if (request.server == null && !url.startsWith(RegExp(r'https?:'))) {
       final start = url.indexOf('?');
       final path = start < 0 ? url : url.substring(0, start);
       final base = '$baseUrl$path';
@@ -288,7 +289,7 @@ final class _Exchange {
               );
 
   Future<http_.StreamedResponse> send(http_.Client client) {
-    final body = _encodeBody(request.body, request.headers);
+    final body = _encodeBody(request.body, request);
     final sent = _Request(
       request.method,
       uri,
@@ -303,10 +304,14 @@ final class _Exchange {
     // The client writes it.
     sent.headers.remove('content-length');
     if (body != null) {
-      if (body.contentType case final type?) {
-        sent.headers['content-type'] = type;
+      // A `Content-Type` of the headers wins over the one of the body.
+      if (body.boundary case final boundary?) {
+        sent.headers['content-type'] = request.multipartContentType(boundary);
       } else {
-        sent.headers.putIfAbsent('content-type', () => 'application/json');
+        sent.headers.putIfAbsent(
+          'content-type',
+          () => body.contentType ?? 'application/json',
+        );
       }
     }
     sent.contentLength = body == null ? 0 : body.length;
@@ -425,11 +430,12 @@ final class _Request extends http_.BaseRequest with http_.Abortable {
 /// The bytes of a body. A null [length] is not known, a null [contentType]
 /// leaves it to the headers of the request.
 final class _EncodedBody {
-  const _EncodedBody(this.open, this.length, this.contentType);
+  const _EncodedBody(this.open, this.length, this.contentType, [this.boundary]);
 
   _EncodedBody.bytes(List<int> bytes, this.contentType)
       : open = (() => Stream.value(bytes)),
-        length = bytes.length;
+        length = bytes.length,
+        boundary = null;
 
   _EncodedBody.text(String text, String? contentType)
       : this.bytes(utf8.encode(text), contentType);
@@ -437,9 +443,13 @@ final class _EncodedBody {
   final Stream<List<int>> Function() open;
   final int? length;
   final String? contentType;
+
+  /// The boundary of a multipart body.
+  final String? boundary;
 }
 
-_EncodedBody? _encodeBody(ApiBody? body, Map<String, dynamic> headers) {
+_EncodedBody? _encodeBody(ApiBody? body, ApiRequest request) {
+  final headers = request.headers;
   _EncodedBody encode(Object? data, String? type) {
     switch (data) {
       case Uint8List():
@@ -463,11 +473,12 @@ _EncodedBody? _encodeBody(ApiBody? body, Map<String, dynamic> headers) {
     ApiFormBody(:final fields, :final contentType) =>
       _EncodedBody.text(_encodeValues(fields), contentType),
     ApiMultipartBody() => _encodeMultipart(body),
-    ApiRawBody(data: final ApiBody data) => _encodeBody(data, headers),
+    ApiRawBody(data: final ApiBody data) => _encodeBody(data, request),
     ApiRawBody(:final data, :final contentType) => switch (data) {
         String() => _EncodedBody.text(data, contentType),
         Uint8List() || Stream<List<int>>() => encode(data, contentType),
-        _ when _isJson(contentType) => encode(data, contentType),
+        _ when _isJson(request.header('content-type') ?? contentType) =>
+          encode(data, contentType),
         Map<String, dynamic>() =>
           _EncodedBody.text(_encodeValues(data), contentType),
         _ => _EncodedBody.text('$data', contentType),
@@ -529,6 +540,7 @@ _EncodedBody _encodeMultipart(ApiMultipartBody body) {
       (sum, part) => sum + part.head.length + part.file.length + 2,
     ),
     'multipart/form-data; boundary=$boundary',
+    boundary,
   );
 }
 

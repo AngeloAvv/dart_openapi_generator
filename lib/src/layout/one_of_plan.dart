@@ -365,6 +365,7 @@ String _typeSuffix(SchemaObject schema, int index, String wrapper) {
         'date-time' => 'DateTime',
         'date' => 'Date',
         'uri' || 'uri-reference' => 'Uri',
+        base64Format || base64UrlFormat => 'Bytes',
         _ => 'String',
       },
       'integer' => 'Int',

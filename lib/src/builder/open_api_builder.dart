@@ -120,6 +120,7 @@ final class OpenApiBuilder implements Builder {
       ).classNames,
       // The strong types are imported without a prefix: a schema class of the
       // same name would shadow them.
+      'Uint8List',
       if (config.uuidType == UuidType.uuidValue) 'UuidValue',
       if (config.decimalType == DecimalType.decimal) 'Decimal',
     };

@@ -302,7 +302,8 @@ void main() {
         expect(
           source.replaceAll(RegExp(r'\s+'), ''),
           contains(
-            'if(!request.requires(scheme))returnnext(request);'
+            'if(!request.requires(scheme)||'
+            'request.header(\'Authorization\')!=null){returnnext(request);}'
             "returnnext(request.withHeader('Authorization','Bearer\$token'));",
           ),
         );
@@ -349,7 +350,8 @@ void main() {
         expect(
           compact,
           contains(
-            'if(!request.requires(scheme))returnnext(request);'
+            'if(!request.requires(scheme)||'
+            'request.header(\'Authorization\')!=null){returnnext(request);}'
             'finaltoken=awaittokenProvider(request.scopesOf(scheme));'
             "returnnext(request.withHeader('Authorization','Bearer\$token'));",
           ),
