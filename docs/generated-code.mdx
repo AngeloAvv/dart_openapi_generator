@@ -1160,7 +1160,8 @@ one warning listing those operations.
 
 A `*/*` or `application/*` response with a schema that is not binary is not one of them: it is read
 as JSON. For a `string`, the text of a body the server does not declare as JSON (`text/plain`) is
-returned as it is.
+returned as it is, unless another successful response of the operation is text or binary: the body is
+then always parsed as JSON.
 
 ## Aggregator: api_client.dart
 

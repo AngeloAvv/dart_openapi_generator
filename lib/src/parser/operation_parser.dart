@@ -275,7 +275,8 @@ final class OperationParser {
       if (schema[key] case final List members) {
         final values = [
           for (final (index, member) in members.indexed)
-            if (member is Map && member['type'] != 'null') (index, member),
+            if (member is Map && !_isRawNull(member, '$source/$key/$index'))
+              (index, member),
         ];
         if (values case [(final index, final member)]) {
           return _isRawBinary(
@@ -308,6 +309,16 @@ final class OperationParser {
           contentMediaType: schema['contentMediaType'] as String?,
           contentEncoding: schema['contentEncoding'] as String?,
         ).isBinary;
+  }
+
+  /// Whether [raw], at [pointer], is a `{type: 'null'}` or a `$ref` to one.
+  bool _isRawNull(Map raw, String pointer) {
+    final (schema, _) = _followRefs(
+      Map<String, dynamic>.from(raw),
+      pointer,
+      'schema',
+    );
+    return schema['type'] == 'null';
   }
 
   /// [suffixes] with the ones whose `<base><suffix>Request` model name is in
@@ -1649,7 +1660,8 @@ final class OperationParser {
       if (target[key] case final List members) {
         final values = [
           for (final (index, member) in members.indexed)
-            if (member is Map && member['type'] != 'null') (index, member),
+            if (member is Map && !_isRawNull(member, '$source/$key/$index'))
+              (index, member),
         ];
         // A lone member beside `null` is that member.
         if (values case [(final index, final member)]) {

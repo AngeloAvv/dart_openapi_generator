@@ -13,10 +13,12 @@ OperationItem _parseOperation({
     '204': {'description': 'ok'},
   },
   String openapi = '3.0.3',
+  Map<String, Object> schemas = const {},
 }) {
   final document = const OpenApiParser().parse({
     'openapi': openapi,
     'info': {'title': 'Test', 'version': '1.0.0'},
+    'components': {'schemas': schemas},
     'paths': {
       '/things': {
         'post': {
@@ -191,9 +193,23 @@ void main() {
           MediaTypeKind.other,
         ),
         ({'type': 'string', 'contentEncoding': 'base64'}, MediaTypeKind.json),
+        (
+          {
+            'anyOf': [
+              {r'$ref': '#/components/schemas/Blob'},
+              {r'$ref': '#/components/schemas/Nil'},
+            ],
+          },
+          MediaTypeKind.other,
+        ),
         (null, MediaTypeKind.other),
       ]) {
         final op = _parseOperation(
+          openapi: '3.1.0',
+          schemas: {
+            'Blob': {'type': 'string', 'format': 'binary'},
+            'Nil': {'type': 'null'},
+          },
           responses: {
             '200': {
               'description': 'ok',
