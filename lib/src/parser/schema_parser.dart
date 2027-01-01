@@ -2078,6 +2078,37 @@ final class SchemaParser {
         );
   }
 
+  /// The array of the items of a streamed response, each described by [raw] at
+  /// [jsonPointer], named like those of a JSON array response of [owner].
+  SchemaObject parseStreamItems(
+    Map<String, dynamic> raw,
+    String jsonPointer,
+    String owner,
+  ) => _nameStreamItems(parseWithName(raw, jsonPointer, null), owner);
+
+  /// The schemas a streamed item is one of, each raw with its pointer, for
+  /// [nameStreamUnion].
+  List<SchemaObject> parseStreamVariants(
+    List<(Map<String, dynamic>, String)> variants,
+  ) => [
+    for (final (raw, pointer) in variants)
+      unwrapInlineUnion(parseWithName(raw, pointer, null)),
+  ];
+
+  /// [parseStreamItems] for items that are one of [variants]. The union keeps
+  /// their order.
+  SchemaObject nameStreamUnion(
+    List<SchemaObject> variants,
+    String owner, {
+    required bool isNullable,
+  }) => _nameStreamItems(
+    OneOfSchema(variants: variants, isNullable: isNullable),
+    owner,
+  );
+
+  SchemaObject _nameStreamItems(SchemaObject item, String owner) =>
+      nameResponseItems(_nameMembers(ArraySchema(items: item), owner), owner);
+
   String _claimName(String base) {
     var candidate = base;
     var counter = 2;

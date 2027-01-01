@@ -56,8 +56,8 @@ String escapeMember(String identifier) =>
         ? '${identifier}_'
         : escapeKeyword(identifier);
 
-/// The classes of the runtime files (`api_response.dart` and
-/// `api_exception.dart`), exported from the barrel with everything else.
+/// The classes of the runtime files (`api_response.dart`, `api_exception.dart`
+/// and `api_server_sent_event.dart`), exported from the barrel with everything else.
 const Set<String> kRuntimeClassNames = {
   'ApiResponse',
   'ApiResponseWithHeaders',
@@ -65,6 +65,7 @@ const Set<String> kRuntimeClassNames = {
   'ApiResponseException',
   'ApiTransportException',
   'ApiTransportErrorKind',
+  'ApiServerSentEvent',
 };
 
 /// Names the generated code refers to without a prefix and that a schema
@@ -87,6 +88,9 @@ const Set<String> kReservedClassNames = {
   'MapEntry', 'Never', 'Null', 'Object', 'RegExp', 'Set', 'StateError',
   'Stream', 'String', 'StringBuffer', 'Type', 'TypeError', 'Uint8List', 'Uri',
   'bool', 'double', 'dynamic', 'int', 'num', 'void',
+  // The same and dart:async, as used by the functions reading streams.
+  'BytesBuilder', 'EventSink', 'LineSplitter', 'StackTrace',
+  'StreamController', 'StreamTransformer', 'Utf8Decoder',
 };
 
 /// Members an enum has (or that `Object` has) and that the generated enum

@@ -84,4 +84,20 @@ void main() {
       );
     });
   });
+
+  test('streamFormatOf tells the sequential media types', () {
+    for (final (mediaType, format) in const [
+      ('text/event-stream', StreamFormat.serverSentEvents),
+      ('Text/Event-Stream; charset=utf-8', StreamFormat.serverSentEvents),
+      ('application/jsonl', StreamFormat.lines),
+      ('application/x-ndjson', StreamFormat.lines),
+      ('application/ndjson', StreamFormat.lines),
+      ('application/json-seq', StreamFormat.jsonSequence),
+      ('application/geo+json-seq', StreamFormat.jsonSequence),
+      ('application/json', null),
+      ('text/plain', null),
+    ]) {
+      expect(streamFormatOf(mediaType), format, reason: mediaType);
+    }
+  });
 }

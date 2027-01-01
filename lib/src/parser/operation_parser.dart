@@ -24,6 +24,29 @@ const _kStandardMethods = {
 /// Methods whose request body is never sent: they get no alternative bodies.
 const _kBodylessMethods = {'get', 'head', 'options'};
 
+/// The fields of a server-sent event: an item schema with only these describes
+/// the event, any other one its `data`.
+const _kEventFields = {'data', 'event', 'id', 'retry'};
+
+/// A schema of the `data` of an event; [isJson] when it is the one of the JSON
+/// value the text holds. [orNull] is the schema around it, if that one adds
+/// `null`.
+typedef _EventData =
+    ({
+      Map<String, dynamic> schema,
+      String pointer,
+      bool isJson,
+      (Map<String, dynamic>, String)? orNull,
+    });
+
+/// The names an event can have (null for any) and its `data`, if declared.
+typedef _EventVariant = ({Set<String>? names, _EventData? data});
+
+/// A traversal can be reused when the same references would close cycles.
+/// [cuts] were already on the path on entry, [expanded] were visited below it.
+typedef _EventTraversal =
+    ({Set<_EventVariant> variants, Set<String> cuts, Set<String> expanded});
+
 typedef _Parameters = Map<(String, String), ParameterObject Function()>;
 
 /// Parses the `paths` object from a raw spec map into a list of [OperationItem]s.
@@ -234,6 +257,8 @@ final class OperationParser {
     // one request body never takes the name of another.
     final scanned = _scanInlineNames(paths, specVersion);
     final modelNames = {...scanned.primary, ..._componentNames};
+    final takenBases = {for (final n in baseNames.values) toPascalCase(n)};
+    final streamOwners = <String>{};
 
     paths.forEach((pathKey, pathItemRaw) {
       if (pathItemRaw is! Map) return;
@@ -268,6 +293,8 @@ final class OperationParser {
             baseNames[(pathKey.toString(), opPointer)]!,
             modelNames,
             scanned.created[baseNames[(pathKey.toString(), opPointer)]!],
+            takenBases: takenBases,
+            streamOwners: streamOwners,
             withAlternatives: !_kBodylessMethods.contains(method),
           ),
         );
@@ -373,6 +400,7 @@ final class OperationParser {
       _schemaParser.reserveClassNames(unionBranchNames());
     }
     final takenBases = {for (final name in baseNames) toPascalCase(name)};
+    final streamOwners = <String>{};
     final result = <OperationItem>[];
     for (final (natural, method, op, pointer) in found) {
       final suffixes = _inlineModelSuffixes(op, pointer);
@@ -403,6 +431,8 @@ final class OperationParser {
           base,
           {'${base}Request'},
           'Status201Response',
+          takenBases: takenBases,
+          streamOwners: streamOwners,
           // Nothing is sent: a GET has the models of all its media types too.
           withAlternatives: true,
         )(),
@@ -550,6 +580,8 @@ final class OperationParser {
     String baseName,
     Set<String> modelNames,
     String? createdSuffix, {
+    required Set<String> takenBases,
+    required Set<String> streamOwners,
     required bool withAlternatives,
   }) {
     final operationId = op['operationId'] as String?;
@@ -617,7 +649,10 @@ final class OperationParser {
         code,
         responsePointer,
         '$baseName${modelSuffix ?? responseSuffix(code)}',
+        baseName,
         modelSuffix,
+        takenBases,
+        streamOwners,
       );
     }
 
@@ -1061,7 +1096,10 @@ final class OperationParser {
     String statusCode,
     String pointer,
     String owner,
+    String baseName,
     String? modelSuffix,
+    Set<String> takenBases,
+    Set<String> streamOwners,
   ) {
     final description = raw['description'] as String?;
     final headers = _parseHeaders(raw['headers'], '$pointer/headers');
@@ -1070,9 +1108,18 @@ final class OperationParser {
     final mediaType = selectMediaType(content.keys.map((k) => k.toString()));
     final isJson =
         mediaType != null && classifyMediaType(mediaType) == MediaTypeKind.json;
+    final streamed =
+        mediaType == null
+            ? null
+            : _parseStream(
+              content[mediaType],
+              mediaType,
+              '$pointer/content/${_encodePointerSegment(mediaType)}',
+              owner,
+            );
 
     final schema =
-        isJson
+        isJson && streamed == null
             ? _parseContentSchema(
               content[mediaType] as Map?,
               mediaType,
@@ -1080,18 +1127,464 @@ final class OperationParser {
               owner,
             )
             : null;
+    final links = _parseLinks(raw['links'], '$pointer/links');
+    // Only a successful response has methods to stream it with.
+    final isSuccess = statusCode.startsWith('2') || statusCode == 'default';
+    final suffixes = requestMediaTypeSuffixes(
+      content.keys.map((k) => k.toString()),
+      mediaType,
+    );
+    final streams = <String, ResponseObject>{};
+    for (final MapEntry(key: other, value: suffix) in suffixes.entries) {
+      if (!isSuccess) break;
+      // `<Base>Response` → `<Base><Suffix>Response`. The models of an operation
+      // or of another stream of this name are not those of the stream.
+      final ownerSuffix = owner.substring(baseName.length);
+      var base = '$baseName$suffix';
+      var n = 1;
+      while (takenBases.contains(toPascalCase(base)) ||
+          streamOwners.contains(toPascalCase('$base$ownerSuffix'))) {
+        n++;
+        base = '$baseName${suffix}_${n}_';
+      }
+      final alternative = _parseStream(
+        content[other],
+        other,
+        '$pointer/content/${_encodePointerSegment(other)}',
+        '$base$ownerSuffix',
+      );
+      if (alternative == null) continue;
+      streamOwners.add(toPascalCase('$base$ownerSuffix'));
+      streams[suffix] = ResponseObject(
+        statusCode: statusCode,
+        description: description,
+        mediaType: other,
+        schema: alternative.$2,
+        stream: alternative.$1,
+        headers: headers,
+        links: links,
+        modelSuffix: modelSuffix,
+      );
+    }
     return ResponseObject(
       statusCode: statusCode,
       description: description,
       mediaType: mediaType,
       schema:
           schema == null
-              ? null
+              ? streamed?.$2
               : _schemaParser.nameResponseItems(schema, owner),
+      stream: streamed?.$1,
+      streams: streams,
+      unusedStreams: [
+        for (final MapEntry(:key, :value) in content.entries)
+          if (value is Map &&
+              value.containsKey('itemSchema') &&
+              mediaTypeEssence(key.toString()).startsWith('multipart/'))
+            key.toString(),
+      ],
       headers: headers,
-      links: _parseLinks(raw['links'], '$pointer/links'),
+      links: links,
       modelSuffix: modelSuffix,
     );
+  }
+
+  /// How the body described by the Media Type Object [media] at [pointer] is
+  /// streamed, with the array of its items; null when it is not: [mediaType]
+  /// is not a sequential one and there is no `itemSchema`.
+  ///
+  /// Without an `itemSchema`, `schema` stands for the whole sequence, as an
+  /// array. One that is not an array can only describe an item, which is how
+  /// documents older than OpenAPI 3.2 type a stream.
+  (StreamObject, SchemaObject)? _parseStream(
+    Object? media,
+    String mediaType,
+    String pointer,
+    String owner,
+  ) {
+    // The parts of a multipart body are not lines.
+    if (mediaTypeEssence(mediaType).startsWith('multipart/')) return null;
+    final declaresItems = media is Map && media.containsKey('itemSchema');
+    final format =
+        streamFormatOf(mediaType) ??
+        (declaresItems ? StreamFormat.lines : null);
+    if (format == null) return null;
+    final isEvents = format == StreamFormat.serverSentEvents;
+
+    var raw = <String, dynamic>{};
+    var source = '$pointer/itemSchema';
+    if (declaresItems) {
+      if (media['itemSchema'] case final Map item) raw = Map.from(item);
+    } else if (media is Map && media['schema'] is Map) {
+      raw = Map.from(media['schema'] as Map);
+      source = '$pointer/schema';
+      var (target, targetPointer) = _followRefs(raw, source, 'schema');
+      // An `allOf` of one member is that member.
+      final visited = <String>{};
+      while (visited.add(targetPointer) &&
+          !target.containsKey('type') &&
+          !target.containsKey('items')) {
+        final members = target['allOf'];
+        if (members is! List || members.length != 1) break;
+        final member = members.single;
+        if (member is! Map) break;
+        (target, targetPointer) = _followRefs(
+          Map.from(member),
+          '$targetPointer/allOf/0',
+          'schema',
+        );
+      }
+      final type = target['type'];
+      if (type == 'array' ||
+          type is List && type.contains('array') ||
+          type == null && target.containsKey('items')) {
+        final items = target['items'];
+        raw = items is Map ? Map.from(items) : {};
+        source = '$targetPointer/items';
+      } else if (!isEvents && type == 'string') {
+        // The text of the whole body says nothing of its items.
+        raw = {};
+      }
+    }
+
+    var isJson = !isEvents;
+    var mixedData = false;
+    if (isEvents) {
+      final (fields, variants) = _eventVariants(raw, source);
+      if (fields.isNotEmpty && fields.every(_kEventFields.contains)) {
+        final data = <_EventData>[];
+        final types = <(Set<String>?, int)>[
+          for (final v in variants)
+            if (v.data case final found?) (v.names, _indexOfData(data, found)),
+        ];
+        if (data.length > 1) {
+          if (_parseEventUnion(data, types, owner) case final union?) {
+            return union;
+          }
+          mixedData = true;
+        }
+        final only = data.length == 1 ? data.single : null;
+        raw = only?.schema ?? {};
+        source = only?.pointer ?? source;
+        isJson = only?.isJson ?? false;
+        final orNull = only?.orNull;
+        if (orNull != null &&
+            !_isTextual(
+              _schemaParser.parseStreamVariants([(raw, source)]).single,
+            )) {
+          (raw, source) = orNull;
+        }
+      }
+      // Nothing says that untyped data is JSON.
+      if (raw.isEmpty && !isJson) raw = {'type': 'string'};
+    }
+    final items = _schemaParser.parseStreamItems(raw, source, owner);
+    final isText =
+        (isEvents
+            ? !isJson
+            : classifyMediaType(mediaType) == MediaTypeKind.text) &&
+        _isTextual((items as ArraySchema).items);
+    return (
+      StreamObject(format: format, isText: isText, mixedData: mixedData),
+      items,
+    );
+  }
+
+  static bool _isTextual(SchemaObject schema) => switch (aliasTarget(schema)) {
+    PrimitiveSchema(:final primitiveType) => primitiveType == 'string',
+    EnumSchema(:final enumType) =>
+      !const {'integer', 'number', 'boolean'}.contains(enumType),
+    _ => false,
+  };
+
+  /// The index in [data] of the schema equal to [found], added when missing.
+  int _indexOfData(List<_EventData> data, _EventData found) {
+    final known = data.indexWhere(
+      (d) =>
+          d.isJson == found.isJson &&
+          _sameSchema(
+            _schemaWithCanonicalRefs(d.schema, d.pointer),
+            _schemaWithCanonicalRefs(found.schema, found.pointer),
+          ),
+    );
+    if (known >= 0) {
+      if (data[known].orNull == null) data[known] = found;
+      return known;
+    }
+    data.add(found);
+    return data.length - 1;
+  }
+
+  /// The stream of events whose data is one of [data]. [types] pairs the names
+  /// of an event, null for any, with the index of its data.
+  ///
+  /// Null when nothing tells whether the data of an event is text or JSON.
+  (StreamObject, SchemaObject)? _parseEventUnion(
+    List<_EventData> data,
+    List<(Set<String>?, int)> types,
+    String owner,
+  ) {
+    final candidates = <String?, Set<int>>{};
+    for (final (names, index) in types) {
+      for (final name in names ?? const {null}) {
+        candidates.putIfAbsent(name, () => {}).add(index);
+      }
+    }
+    final variants = _schemaParser.parseStreamVariants([
+      for (final (:schema, :pointer, :isJson, orNull: _) in data)
+        (
+          schema.isEmpty && !isJson
+              ? <String, dynamic>{'type': 'string'}
+              : schema,
+          pointer,
+        ),
+    ]);
+    final texts = {
+      for (final (index, d) in data.indexed)
+        if (!d.isJson && _isTextual(variants[index])) index,
+    };
+    final isGuessed = candidates.values.any((indexes) => indexes.length > 1);
+    if (isGuessed && texts.isNotEmpty) return null;
+    final nullables = {
+      for (final (index, variant) in variants.indexed)
+        // The text of an event is never null.
+        if (!texts.contains(index) &&
+            (data[index].orNull != null || isNullableThroughAliases(variant)))
+          index,
+    };
+    return (
+      StreamObject(
+        format: StreamFormat.serverSentEvents,
+        events: EventTypes(
+          byName: {
+            for (final MapEntry(:key, :value) in candidates.entries)
+              if (key != null && value.length == 1) key: value.single,
+          },
+          other: switch (candidates[null]) {
+            Set(length: 1, single: final index) => index,
+            _ => null,
+          },
+          texts: texts,
+          nullables: nullables,
+          isGuessed: isGuessed,
+        ),
+      ),
+      _schemaParser.nameStreamUnion(
+        variants,
+        owner,
+        isNullable: nullables.isNotEmpty,
+      ),
+    );
+  }
+
+  /// The fields of the event and the forms it can take. Only the union of
+  /// all fields matters. Keeping it separate lets repeated paths to the same
+  /// names and data collapse at each composition, before the next product.
+  (Set<String>, Set<_EventVariant>) _eventVariants(
+    Map<String, dynamic> raw,
+    String pointer,
+  ) {
+    final fields = <String>{};
+    final completed = <String, List<_EventTraversal>>{};
+    final parents = <String>{};
+
+    Set<_EventVariant> combine(
+      Set<_EventVariant> outer,
+      Set<_EventVariant> inner,
+    ) =>
+        inner.isEmpty
+            ? outer
+            : {
+              for (final a in outer)
+                for (final b in inner)
+                  (names: b.names ?? a.names, data: b.data ?? a.data),
+            };
+
+    _EventTraversal visit(Map<String, dynamic> raw, String pointer) {
+      final (schema, source) = _followRefs(raw, pointer, 'schema');
+      if (parents.contains(source)) {
+        return (variants: const {}, cuts: {source}, expanded: const {});
+      }
+      final results = completed.putIfAbsent(source, () => []);
+      for (final result in results) {
+        if (parents.containsAll(result.cuts) &&
+            !result.expanded.any(parents.contains)) {
+          return result;
+        }
+      }
+
+      parents.add(source);
+      final cuts = <String>{};
+      final expanded = <String>{};
+      Set<_EventVariant> memberVariants(Map member, String child) {
+        final result = visit(Map.from(member), child);
+        cuts.addAll(result.cuts);
+        expanded.addAll(result.expanded);
+        return result.variants;
+      }
+
+      final properties = schema['properties'];
+      if (properties is Map) fields.addAll(properties.keys.map((k) => '$k'));
+      var variants = <_EventVariant>{
+        (
+          names: switch (properties) {
+            {'event': final Map event} => _eventNames(
+              Map.from(event),
+              '$source/properties/event',
+            ),
+            _ => null,
+          },
+          data: switch (properties) {
+            {'data': final Map data} => _eventContent(
+              Map.from(data),
+              '$source/properties/data',
+              <String>{},
+            ),
+            _ => null,
+          },
+        ),
+      };
+      if (schema['allOf'] case final List members) {
+        for (final (index, member) in members.indexed) {
+          if (member is! Map) continue;
+          final found = memberVariants(member, '$source/allOf/$index');
+          variants = combine(variants, found);
+        }
+      }
+      for (final key in const ['oneOf', 'anyOf']) {
+        if (schema[key] case final List members) {
+          final found = <_EventVariant>{};
+          for (final (index, member) in members.indexed) {
+            if (member is! Map || member['type'] == 'null') continue;
+            final child = '$source/$key/$index';
+            final choices = memberVariants(member, child);
+            if (choices.isEmpty) continue;
+            final names = _discriminatorNames(
+              schema['discriminator'],
+              '$source/discriminator',
+              member,
+              child,
+            );
+            for (final variant in choices) {
+              found.add((names: variant.names ?? names, data: variant.data));
+            }
+          }
+          variants = combine(variants, found);
+        }
+      }
+      parents.remove(source);
+      // A back edge to this schema is internal to this traversal. A subtree
+      // without any cycles cannot reach an ancestor on a later visit, so
+      // it needs no path checks and contributes no dependencies.
+      if (cuts.isNotEmpty || expanded.isNotEmpty) {
+        cuts.remove(source);
+        expanded.add(source);
+      }
+      final result = (variants: variants, cuts: cuts, expanded: expanded);
+      results.add(result);
+      return result;
+    }
+
+    final result = visit(raw, pointer);
+    return (fields, result.variants);
+  }
+
+  /// The values the `event` property [raw] is limited to, if it is.
+  Set<String>? _eventNames(Map<String, dynamic> raw, String pointer) {
+    final (schema, _) = _followRefs(raw, pointer, 'schema');
+    if (schema['const'] case final String name) return {name};
+    if (schema['enum'] case final List values) {
+      return {...values.whereType<String>()};
+    }
+    return null;
+  }
+
+  /// The names a [discriminator] on `event` gives the `$ref` [member], each
+  /// with its pointer.
+  Set<String>? _discriminatorNames(
+    Object? discriminator,
+    String discriminatorPointer,
+    Map member,
+    String memberPointer,
+  ) {
+    if (discriminator is! Map || discriminator['propertyName'] != 'event') {
+      return null;
+    }
+    final ref = member[r'$ref'];
+    if (ref is! String) return null;
+    final target = _refResolver.referenceForComparison(ref, memberPointer);
+    final name = (target.$1 ?? ref)
+        .split('/')
+        .last
+        .replaceAll('~1', '/')
+        .replaceAll('~0', '~');
+    final mapped = {
+      if (discriminator['mapping'] case final Map mapping)
+        for (final MapEntry(:key, :value) in mapping.entries)
+          if (value == name ||
+              value is String &&
+                  _refResolver.referenceForComparison(
+                        value,
+                        '$discriminatorPointer/mapping/'
+                        '${_encodePointerSegment('$key')}',
+                      ) ==
+                      target)
+            key.toString(),
+    };
+    return mapped.isEmpty ? {name} : mapped;
+  }
+
+  /// What the `data` property [raw] of an event holds: the `contentSchema` of
+  /// a string of JSON, else the property itself.
+  _EventData _eventContent(
+    Map<String, dynamic> raw,
+    String pointer,
+    Set<String> visited,
+  ) {
+    final (target, source) = _followRefs(raw, pointer, 'schema');
+    if (!visited.add(source)) {
+      throw OpenApiParseException(
+        'Circular event data schema while resolving "$source".',
+        jsonPointer: pointer,
+        sourceSpan: _sourceMap.spanAt(pointer),
+      );
+    }
+    final mediaType = target['contentMediaType'];
+    if (mediaType is String &&
+        classifyMediaType(mediaType) == MediaTypeKind.json) {
+      final content = target['contentSchema'];
+      return (
+        schema: content is Map ? Map.from(content) : {},
+        pointer: '$source/contentSchema',
+        isJson: true,
+        orNull: null,
+      );
+    }
+    for (final key in const ['anyOf', 'oneOf']) {
+      if (target[key] case final List members) {
+        final values = [
+          for (final (index, member) in members.indexed)
+            if (member is Map && member['type'] != 'null') (index, member),
+        ];
+        // A lone member beside `null` is that member.
+        if (values case [(final index, final member)]) {
+          final content = _eventContent(
+            Map.from(member),
+            '$source/$key/$index',
+            visited,
+          );
+          // Beside a string of JSON, `null` is an event without data.
+          if (content.isJson || members.length == 1) return content;
+          return (
+            schema: content.schema,
+            pointer: content.pointer,
+            isJson: false,
+            orNull: (target, source),
+          );
+        }
+      }
+    }
+    return (schema: raw, pointer: pointer, isJson: false, orNull: null);
   }
 
   List<LinkObject> _parseLinks(Object? links, String pointer) {

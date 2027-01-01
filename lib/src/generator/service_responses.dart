@@ -264,6 +264,16 @@ extension _ResponseGeneration on ServiceGenerator {
         dioType: 'void',
       );
     }
+    if (_streamOf(op) case final stream?) {
+      return _SuccessPlan(
+        primary: primary,
+        bodies: const [],
+        dataType: 'Stream<${_streamItemType(op, stream)}>',
+        requested: _ResponseKind.stream,
+        dioType: dioRef('ResponseBody'),
+        primaryShape: dioRef('ResponseBody'),
+      );
+    }
     final declared = [
       for (final response in _successResponses(op))
         (response, _returnTypeOf(op, response)),
@@ -367,6 +377,7 @@ extension _ResponseGeneration on ServiceGenerator {
   String? _responseTypeOf(_SuccessPlan plan) => switch (plan.requested) {
     _ResponseKind.text => 'plain',
     _ResponseKind.bytes => 'bytes',
+    _ResponseKind.stream => 'stream',
     // Without a type argument Dio no longer sets `json` by itself, over the
     // one of the `BaseOptions`.
     _ when plan.isWidened => 'json',
@@ -703,7 +714,10 @@ dynamic _errorJson(${dio('RequestOptions')} request, dynamic data) =>
 dynamic _emptyAsNull(dynamic data) => data == '' ? null : data;
 
 '''),
-      if (calls('_readBody'))
+      if (calls('_readBody') ||
+          calls('_jsonItems') ||
+          calls('_jsonSequence') ||
+          calls('_jsonData'))
         Code('''
 /// What [read] returns, failing as the cast of Dio does when the body of
 /// [response] has another shape.

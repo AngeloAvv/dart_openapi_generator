@@ -1,0 +1,466 @@
+openapi: 3.2.0
+info: {title: Streams, version: '1'}
+servers: [{url: https://api.example.com}]
+paths:
+  /events:
+    get:
+      operationId: watchEvents
+      tags: [stream]
+      parameters:
+        - {name: token, in: query, schema: {type: string}}
+        - {name: receiveTimeout, in: query, schema: {type: integer}}
+        - {name: X-Trace, in: header, schema: {type: string}}
+      responses:
+        '200':
+          description: Events
+          headers:
+            X-Channel: {required: true, schema: {type: string}}
+          content:
+            text/event-stream:
+              itemSchema:
+                type: object
+                required: [data]
+                properties:
+                  event: {type: string}
+                  id: {type: string}
+                  retry: {type: integer}
+                  data:
+                    type: string
+                    contentMediaType: application/json
+                    contentSchema: {$ref: '#/components/schemas/Message'}
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Problem'}
+  /payloads:
+    post:
+      operationId: watchPayloads
+      tags: [stream]
+      requestBody:
+        required: true
+        content:
+          application/json: {schema: {$ref: '#/components/schemas/Message'}}
+      responses:
+        '200':
+          description: The item schema is the data itself
+          content:
+            text/event-stream:
+              itemSchema: {$ref: '#/components/schemas/Message'}
+  /texts:
+    get:
+      operationId: watchTexts
+      tags: [stream]
+      responses:
+        '200':
+          description: Untyped events
+          content:
+            text/event-stream: {}
+  /mixed:
+    get:
+      operationId: watchMixed
+      tags: [stream]
+      responses:
+        '200':
+          description: The data depends on the event
+          content:
+            text/event-stream:
+              itemSchema:
+                type: object
+                properties:
+                  event: {type: string}
+                  data: {type: string}
+                required: [event]
+                oneOf:
+                  - properties:
+                      event: {const: text}
+                  - properties:
+                      event: {const: message}
+                      data:
+                        contentMediaType: application/json
+                        contentSchema: {$ref: '#/components/schemas/Message'}
+  /pets:
+    get:
+      operationId: watchPets
+      tags: [stream]
+      responses:
+        '200':
+          description: One type of data per event
+          content:
+            text/event-stream:
+              itemSchema:
+                oneOf:
+                  - {$ref: '#/components/schemas/CatEvent'}
+                  - properties:
+                      event: {enum: [dog, puppy]}
+                      data:
+                        contentMediaType: application/json
+                        contentSchema: {$ref: '#/components/schemas/Dog'}
+                  - properties:
+                      event: {const: count}
+                      data: {type: integer}
+                  - properties:
+                      event: {const: born}
+                      data:
+                        contentMediaType: application/json
+                        contentSchema: {type: object, required: [at], properties: {at: {type: string}}}
+                  - properties:
+                      event: {const: done}
+  /pets-mapped:
+    get:
+      operationId: watchMappedPets
+      tags: [stream]
+      responses:
+        '200':
+          description: References to one schema can be spelled differently
+          content:
+            text/event-stream:
+              itemSchema:
+                oneOf:
+                  - {$ref: '#/components/schemas/Kitty%45vent'}
+                  - {$ref: '#/components/schemas/Puppy%45vent'}
+                discriminator:
+                  propertyName: event
+                  mapping: {kitty: '#/components/schemas/KittyEvent'}
+  /pets-unnamed:
+    get:
+      operationId: watchUnnamedPets
+      tags: [stream]
+      responses:
+        '200':
+          description: Nothing but the data tells the type
+          content:
+            text/event-stream:
+              itemSchema:
+                anyOf:
+                  - properties:
+                      data:
+                        contentMediaType: application/json
+                        contentSchema: {$ref: '#/components/schemas/Cat'}
+                  - properties:
+                      data:
+                        contentMediaType: application/json
+                        contentSchema: {$ref: '#/components/schemas/Dog'}
+  /unclear:
+    get:
+      operationId: watchUnclear
+      tags: [stream]
+      responses:
+        '200':
+          description: Text or JSON
+          content:
+            text/event-stream:
+              itemSchema:
+                anyOf:
+                  - properties: {data: {type: string}}
+                  - properties:
+                      data:
+                        contentMediaType: application/json
+                        contentSchema: {$ref: '#/components/schemas/Dog'}
+  /levels:
+    get:
+      operationId: watchLevels
+      tags: [stream]
+      responses:
+        '200':
+          description: Text data with a type
+          content:
+            text/event-stream:
+              itemSchema:
+                properties:
+                  data: {$ref: '#/components/schemas/Level'}
+  /lines:
+    get:
+      operationId: exportLines
+      tags: [stream]
+      responses:
+        '200':
+          description: Inline items
+          content:
+            application/jsonl:
+              itemSchema:
+                type: object
+                required: [id]
+                properties:
+                  id: {type: integer}
+                  kind: {type: string, enum: [a, b]}
+  /ndjson:
+    get:
+      operationId: exportNdjson
+      tags: [stream]
+      responses:
+        '200':
+          description: The schema is the one of the whole sequence
+          content:
+            application/x-ndjson:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Message'}
+  /untyped:
+    get:
+      operationId: exportUntyped
+      tags: [stream]
+      responses:
+        '200':
+          description: Any JSON
+          content:
+            application/x-ndjson:
+              schema: {type: string}
+  /seq:
+    get:
+      operationId: exportSequence
+      tags: [stream]
+      responses:
+        '200':
+          description: JSON text sequence
+          content:
+            application/json-seq:
+              itemSchema: {$ref: '#/components/schemas/Message'}
+  /json-items:
+    get:
+      operationId: exportJsonItems
+      tags: [stream]
+      responses:
+        '200':
+          description: Another media type with an item schema
+          content:
+            application/json:
+              itemSchema: {type: integer}
+  /log:
+    get:
+      operationId: readLog
+      tags: [stream]
+      responses:
+        '200':
+          description: Lines of text
+          content:
+            text/plain:
+              itemSchema: {type: string}
+  /both:
+    get:
+      operationId: readBoth
+      tags: [stream]
+      responses:
+        '409':
+          description: Conflict
+          content:
+            application/json: {schema: {$ref: '#/components/schemas/Problem'}}
+        '200':
+          description: JSON and streams
+          content:
+            application/json: {schema: {$ref: '#/components/schemas/Message'}}
+            text/event-stream: {itemSchema: {$ref: '#/components/schemas/Message'}}
+            application/jsonl:
+              itemSchema: {type: object, properties: {id: {type: integer}}}
+  /pets-direct:
+    get:
+      operationId: watchDirectPets
+      tags: [stream]
+      responses:
+        '200':
+          description: The data is declared as the object it holds
+          content:
+            text/event-stream:
+              itemSchema:
+                anyOf:
+                  - properties: {data: {$ref: '#/components/schemas/Cat'}}
+                  - properties: {data: {$ref: '#/components/schemas/Dog'}}
+  /pets-nullable:
+    get:
+      operationId: watchNullablePets
+      tags: [stream]
+      responses:
+        '200':
+          description: The data of an event can be the JSON null
+          content:
+            text/event-stream:
+              itemSchema:
+                oneOf:
+                  - properties:
+                      event: {const: cat}
+                      data:
+                        contentMediaType: application/json
+                        contentSchema: {$ref: '#/components/schemas/Cat'}
+                  - properties:
+                      event: {const: gone}
+                      data:
+                        contentMediaType: application/json
+                        contentSchema: {type: [object, 'null'], properties: {at: {type: string}}}
+  /wrapped:
+    get:
+      operationId: exportWrapped
+      tags: [stream]
+      responses:
+        '200':
+          description: An allOf around the array of the items
+          content:
+            application/x-ndjson:
+              schema: {allOf: [{type: array, items: {type: integer}}]}
+  /seq-scalars:
+    get:
+      operationId: exportScalars
+      tags: [stream]
+      responses:
+        '200':
+          description: A scalar cut short is still JSON
+          content:
+            application/json-seq:
+              itemSchema: {}
+  /clash:
+    get:
+      operationId: clash
+      tags: [stream]
+      responses:
+        '200':
+          description: The stream and the next operation have the same name
+          content:
+            application/json: {schema: {$ref: '#/components/schemas/Message'}}
+            application/jsonl:
+              itemSchema: {type: object, properties: {id: {type: integer}}}
+  /clash-jsonl:
+    get:
+      operationId: clashJsonl
+      tags: [stream]
+      responses:
+        '200':
+          description: Items of another type
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {type: object, properties: {id: {type: string}}}
+  /cross:
+    get:
+      operationId: cross
+      tags: [stream]
+      responses:
+        '200':
+          description: Its stream and the one of the next operation have the same name
+          content:
+            application/json: {schema: {$ref: '#/components/schemas/Message'}}
+            application/foo-bar:
+              itemSchema: {type: object, properties: {id: {type: integer}}}
+  /cross-foo:
+    get:
+      operationId: crossFoo
+      tags: [stream]
+      responses:
+        '200':
+          description: Items of another type
+          content:
+            application/json: {schema: {$ref: '#/components/schemas/Message'}}
+            application/bar:
+              itemSchema: {type: object, properties: {id: {type: string}}}
+  /parts:
+    get:
+      operationId: readParts
+      tags: [stream]
+      responses:
+        '200':
+          description: Parts are not a JSON text sequence
+          content:
+            multipart/example+json-seq:
+              itemSchema: {type: integer}
+  /cat-or-null:
+    get:
+      operationId: watchCatOrNull
+      tags: [stream]
+      responses:
+        '200':
+          description: The JSON null beside the object
+          content:
+            text/event-stream:
+              itemSchema:
+                properties:
+                  data: {anyOf: [{$ref: '#/components/schemas/Cat'}, {type: 'null'}]}
+  /text-or-null:
+    get:
+      operationId: watchTextOrNull
+      tags: [stream]
+      responses:
+        '200':
+          description: Text is never the JSON null
+          content:
+            text/event-stream:
+              itemSchema:
+                properties:
+                  data: {anyOf: [{type: string}, {type: 'null'}]}
+  /pets-or-null:
+    get:
+      operationId: watchPetsOrNull
+      tags: [stream]
+      responses:
+        '200':
+          description: The same data with and without null is one type
+          content:
+            text/event-stream:
+              itemSchema:
+                oneOf:
+                  - properties:
+                      event: {const: cat}
+                      data: {$ref: '#/components/schemas/Cat'}
+                  - properties:
+                      event: {const: gone}
+                      data: {anyOf: [{$ref: '#/components/schemas/Cat'}, {type: 'null'}]}
+                  - properties:
+                      event: {const: dog}
+                      data: {anyOf: [{$ref: '#/components/schemas/Dog'}, {type: 'null'}]}
+  /sdk-names:
+    post:
+      operationId: exportSdkNames
+      tags: [stream]
+      requestBody:
+        content:
+          application/json: {schema: {$ref: '#/components/schemas/EventSink'}}
+      responses:
+        '200':
+          description: Models named like the classes the helpers use
+          content:
+            application/jsonl:
+              itemSchema: {$ref: '#/components/schemas/StackTrace'}
+        '409':
+          description: Conflict
+          content:
+            application/json: {schema: {$ref: '#/components/schemas/StreamController'}}
+components:
+  schemas:
+    EventSink: {type: object, properties: {id: {type: integer}}}
+    StackTrace: {type: object, properties: {id: {type: integer}}}
+    StreamController: {type: object, properties: {id: {type: integer}}}
+    Message:
+      type: object
+      required: [text]
+      properties:
+        text: {type: string}
+    Cat:
+      type: object
+      required: [meows]
+      properties: {meows: {type: boolean}}
+    Dog:
+      type: object
+      required: [barks]
+      properties: {barks: {type: boolean}}
+    CatEvent:
+      type: object
+      properties:
+        event: {const: cat}
+        data:
+          type: string
+          contentMediaType: application/json
+          contentSchema: {$ref: '#/components/schemas/Cat'}
+    KittyEvent:
+      type: object
+      properties:
+        event: {type: string}
+        data: {$ref: '#/components/schemas/Cat'}
+    PuppyEvent:
+      type: object
+      properties:
+        event: {type: string}
+        data: {$ref: '#/components/schemas/Dog'}
+    Level: {type: string, enum: [low, high]}
+    Problem:
+      type: object
+      required: [reason]
+      properties:
+        reason: {type: string}

@@ -17,7 +17,11 @@ void main() {
   });
 
   test('the runtime files are exported and keep Dio out', () {
-    for (final name in ['api_response.dart', 'api_exception.dart']) {
+    for (final name in [
+      'api_response.dart',
+      'api_exception.dart',
+      'api_server_sent_event.dart',
+    ]) {
       expect(files['generated.dart'], contains("export '$name';"));
       expect(files[name], isNot(contains('package:dio')));
       expect(files[name], isNot(contains('Dio')));
