@@ -114,6 +114,66 @@ void main() {
     expect(flat.additionalProperties, isA<PrimitiveSchema>());
   });
 
+  test('a nullable reference to an in-progress base stays nullable', () {
+    final components = {
+      'Root': {
+        'type': 'object',
+        'properties': {'base': _ref('Base')},
+      },
+      'Base': {
+        'type': 'object',
+        'properties': {'child': _ref('Child')},
+      },
+      'Child': {
+        'allOf': [
+          {..._ref('Base'), 'nullable': true},
+        ],
+      },
+    };
+    for (final first in components.keys) {
+      final document = const OpenApiParser().parse({
+        'openapi': '3.0.3',
+        'info': {'title': 't', 'version': '1'},
+        'paths': {
+          for (final name in ['Base', 'Child'])
+            '/$name': {
+              'post': {
+                'operationId': 'post$name',
+                'requestBody': {
+                  'required': true,
+                  'content': {
+                    'application/json': {'schema': _ref(name)},
+                  },
+                },
+                'responses': {
+                  '204': {'description': 'ok'},
+                },
+              },
+            },
+        },
+        'components': {
+          'schemas': {first: components[first], ...components},
+        },
+      }, const SourceMap.empty());
+      // Operations read the resolver's cache, not the component map.
+      final [base, child] = [
+        for (final operation in document.operations)
+          operation.requestBody!.schema!,
+      ];
+      expect(
+        (child as AllOfSchema).schemas.single,
+        isA<ObjectSchema>(),
+        reason: first,
+      );
+      expect(
+        isNullableThroughAliases(child, document.schemas),
+        isTrue,
+        reason: first,
+      );
+      expect(base.isNullable, isFalse, reason: first);
+    }
+  });
+
   test('a cycle of inheritance alone still terminates', () {
     final schemas = _parse({
       'A': {

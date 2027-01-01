@@ -1017,6 +1017,38 @@ void main() {
           expect(result.isNullable, isFalse);
         });
 
+        test('a sibling integer type keeps a decimal union an integer', () {
+          SchemaObject parse(String keyword, Object? type) =>
+              _makeParser().parse({
+                if (type != null) 'type': type,
+                keyword: [
+                  {'type': 'integer'},
+                  {'type': 'number', 'format': 'decimal'},
+                ],
+              }, '#');
+          for (final keyword in ['anyOf', 'oneOf']) {
+            for (final type in [
+              'integer',
+              ['integer', 'null'],
+            ]) {
+              final result = parse(keyword, type);
+              expect(result, isA<PrimitiveSchema>(), reason: '$keyword $type');
+              expect((result as PrimitiveSchema).primitiveType, 'integer');
+            }
+            for (final type in [
+              null,
+              'number',
+              ['integer', 'number'],
+            ]) {
+              expect(
+                parse(keyword, type),
+                isA<OneOfSchema>(),
+                reason: '$keyword $type',
+              );
+            }
+          }
+        });
+
         test('a named component is a named num', () {
           final result = _makeParser().parse(
             {

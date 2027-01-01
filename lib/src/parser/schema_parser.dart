@@ -684,13 +684,13 @@ final class SchemaParser {
     // `int | float`: a union of `integer` and `number` branches is a `num`,
     // whichever keyword spells it. Dart has the union built in, so it needs no
     // sealed wrapper (see [numericPrimitiveType]).
-    if (raw['discriminator'] == null && _isIntegerOrNumber(variants)) {
-      final type = raw['type'];
-      final integerOnly =
-          type == 'integer' ||
-          (type is List &&
-              type.contains('integer') &&
-              !type.contains('number'));
+    // A sibling `type: integer` leaves only integers, whatever the branches.
+    final type = raw['type'];
+    final integerOnly =
+        type == 'integer' ||
+        (type is List && type.contains('integer') && !type.contains('number'));
+    if (raw['discriminator'] == null &&
+        _isIntegerOrNumber(variants, integerOnly: integerOnly)) {
       return PrimitiveSchema(
         name: name,
         description: raw['description'] as String?,
@@ -812,7 +812,13 @@ final class SchemaParser {
   /// Whether [variants] are primitives that are each an `integer`, a
   /// `number`, or already both ([numericPrimitiveType]), covering both
   /// `integer` and `number` between them.
-  bool _isIntegerOrNumber(List<SchemaObject> variants) {
+  ///
+  /// A decimal branch keeps the union apart, unless [integerOnly] rules its
+  /// fractional values out.
+  bool _isIntegerOrNumber(
+    List<SchemaObject> variants, {
+    bool integerOnly = false,
+  }) {
     const numeric = {'integer', 'number', numericPrimitiveType};
     final types = <String>{};
     for (final v in variants) {
@@ -821,7 +827,8 @@ final class SchemaParser {
       }
       // Decimal is not a subtype of num. With the opt-out a number
       // still decodes as a double, so the numeric shortcut applies.
-      if (v.primitiveType == 'number' &&
+      if (!integerOnly &&
+          v.primitiveType == 'number' &&
           v.format == 'decimal' &&
           decimalType == DecimalType.decimal) {
         return false;
@@ -869,6 +876,10 @@ final class SchemaParser {
       isNullable: nullable,
     );
   }
+
+  /// [schema] accepting `null`: a copy, unless it already does.
+  SchemaObject asNullable(SchemaObject schema) =>
+      _rebuild(schema, description: schema.description, isNullable: true);
 
   /// Copy a schema without mutating shared component instances.
   SchemaObject _rebuild(

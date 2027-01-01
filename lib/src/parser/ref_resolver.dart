@@ -174,7 +174,11 @@ final class RefResolver {
       for (final (i, member) in schema.schemas.indexed) {
         final target = _resolved[cyclicRefPointer(member)] ?? member;
         if (visiting.contains(target)) continue;
-        final resolved = complete(target);
+        // `nullable` beside the reference belongs to this use of the base.
+        final resolved =
+            member.isNullable
+                ? _schemaParser.asNullable(complete(target))
+                : complete(target);
         if (!identical(resolved, member)) {
           (updated ??= [...schema.schemas])[i] = resolved;
         }
