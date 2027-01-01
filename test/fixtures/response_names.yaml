@@ -1,6 +1,18 @@
 openapi: 3.0.3
 info: {title: Response names, version: 1.0.0}
 paths:
+  /rows:
+    get:
+      operationId: rows
+      responses:
+        '200': {description: ok, content: {application/json: {schema: {type: array, items: {type: object, properties: {id: {type: integer}}}}}}}
+  /clash:
+    get:
+      operationId: clash
+      responses:
+        '200': {description: ok, content: {application/json: {schema: {type: object, properties: {url: {type: string}}}}}}
+        '201': {description: created, content: {application/json: {schema: {type: object, properties: {url: {type: string}}}}}}
+        '404': {description: missing, content: {application/json: {schema: {type: object, properties: {reason: {type: string}}}}}}
   /shape:
     get:
       operationId: getShape
@@ -50,6 +62,10 @@ paths:
         '201': {description: created, content: {application/json: {schema: {type: array, items: {type: string}}}}}
 components:
   schemas:
+    RowsResponse: {type: object, properties: {code: {type: integer}}}
+    ClashResponse: {type: object, properties: {code: {type: integer}}}
+    clash_response_2: {type: object, properties: {code: {type: integer}}}
+    ClashStatus404Response: {type: object, properties: {code: {type: integer}}}
     Link: {type: object, properties: {url: {type: string}}}
     TakenNameStatus201Response: {type: object, properties: {code: {type: integer}}}
     GetShape:

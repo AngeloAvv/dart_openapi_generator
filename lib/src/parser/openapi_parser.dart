@@ -1,3 +1,4 @@
+import '../decimal_type.dart';
 import '../layout/one_of_plan.dart';
 import '../model/schema_object.dart';
 import '../model/spec_document.dart';
@@ -35,6 +36,7 @@ final class OpenApiParser {
     Map<String, dynamic> rawMap,
     SourceMap sourceMap, {
     LocalDocuments? documents,
+    DecimalType decimalType = DecimalType.decimal,
   }) {
     // --- (0) Validate spec version before doing anything else ---
     validateVersion(rawMap['openapi'] as String?, sourceMap);
@@ -60,6 +62,7 @@ final class OpenApiParser {
       sourceMap,
       refResolver,
       reservedNames: componentNames,
+      decimalType: decimalType,
       specVersion: specVersion,
     );
     final operationParser = OperationParser(
@@ -107,6 +110,8 @@ final class OpenApiParser {
         }
       }
     }
+
+    schemaParser.completeAllOf(resolvedSchemas);
 
     // A discriminated base extended through allOf is a union of its subtypes.
     final promoted = promoteDiscriminatedBases(
@@ -273,8 +278,14 @@ ParseResult parseSpec(
   Map<String, dynamic> rawMap,
   SourceMap sourceMap, {
   LocalDocuments? documents,
+  DecimalType decimalType = DecimalType.decimal,
 }) {
   final parser = const OpenApiParser();
-  final document = parser.parse(rawMap, sourceMap, documents: documents);
+  final document = parser.parse(
+    rawMap,
+    sourceMap,
+    documents: documents,
+    decimalType: decimalType,
+  );
   return ParseResult(document, sourceMap);
 }

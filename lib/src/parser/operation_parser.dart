@@ -80,7 +80,7 @@ final class OperationParser {
   ///
   /// Errors are left to [parseOperations], which reports them.
   Set<String> inlineModelNames(Map<String, dynamic> paths, String specVersion) {
-    final (:primary, :variants, created: _) = _scanInlineNames(
+    final (:primary, :variants, responses: _) = _scanInlineNames(
       paths,
       specVersion,
     );
@@ -91,16 +91,21 @@ final class OperationParser {
   /// request bodies and responses, and those of the request bodies of the
   /// further media types, which are numbered around the first ones.
   ///
-  /// [created] maps the base name of an operation to the model suffix of its
-  /// `201` (see [_ownModelSuffix]), numbered around the classes of the
-  /// components and of the other responses.
-  ({Set<String> primary, Set<String> variants, Map<String, String> created})
+  /// [responses] maps each operation base and natural response suffix to
+  /// its numbered replacement when the class name was already taken.
+  ({
+    Set<String> primary,
+    Set<String> variants,
+    Map<(String, String), String> responses,
+  })
   _scanInlineNames(Map<String, dynamic> paths, String specVersion) {
     final names = <String>{};
     final variantNames = <String>{};
     final pending = <(String, Map)>[];
-    final pendingCreated = <(String, String)>[];
-    final created = <String, String>{};
+    final pendingResponses = <(String, String)>{};
+    final responsePrefixes = <String>{};
+    final pendingCreated = <(String, String)>{};
+    final responseNames = <(String, String), String>{};
 
     try {
       final baseNames = _allocateBaseNames(paths, specVersion);
@@ -152,8 +157,15 @@ final class OperationParser {
                 );
                 if (suffix != null) {
                   pendingCreated.add((base, suffix));
+                } else if (_mayNameModel(
+                  _rawSchema(response, source).$1,
+                  includeItems: false,
+                )) {
+                  pendingResponses.add((base, responseSuffix(code)));
                 } else {
-                  names.add('$base${responseSuffix(code)}');
+                  // Arrays use the response name only as a prefix. A component
+                  // named RowsResponse leaves RowsResponseItem free.
+                  responsePrefixes.add('$base${responseSuffix(code)}');
                 }
               }
             }
@@ -164,16 +176,19 @@ final class OperationParser {
         for (final name in {...names, ..._componentNames})
           toClassIdentifier(name),
       };
-      for (final (base, own) in pendingCreated) {
+      // A matching 200 and 201 share one slot. Give the usual names
+      // priority over the extra model of a distinct 201.
+      for (final (base, own) in [...pendingResponses, ...pendingCreated]) {
         var suffix = own;
         var n = 1;
         while (!classes.add(toClassIdentifier('$base$suffix'))) {
           n++;
           suffix = '${own}_${n}_';
         }
-        created[base] = suffix;
+        if (suffix != own) responseNames[(base, own)] = suffix;
         names.add('$base$suffix');
       }
+      names.addAll(responsePrefixes);
       // The further media types come after every primary name, in the order
       // the operations are parsed: the same suffixes are handed out there.
       final taken = {...names, ..._componentNames};
@@ -196,7 +211,7 @@ final class OperationParser {
     } on OpenApiParseException {
       // Reported by parseOperations.
     }
-    return (primary: names, variants: variantNames, created: created);
+    return (primary: names, variants: variantNames, responses: responseNames);
   }
 
   /// Whether the media type of [content] that would be typed carries an
@@ -292,7 +307,7 @@ final class OperationParser {
             documentSecurity,
             baseNames[(pathKey.toString(), opPointer)]!,
             modelNames,
-            scanned.created[baseNames[(pathKey.toString(), opPointer)]!],
+            scanned.responses,
             takenBases: takenBases,
             streamOwners: streamOwners,
             withAlternatives: !_kBodylessMethods.contains(method),
@@ -430,7 +445,7 @@ final class OperationParser {
           const [],
           base,
           {'${base}Request'},
-          'Status201Response',
+          const {},
           takenBases: takenBases,
           streamOwners: streamOwners,
           // Nothing is sent: a GET has the models of all its media types too.
@@ -579,7 +594,7 @@ final class OperationParser {
     List<SecurityRequirement> documentSecurity,
     String baseName,
     Set<String> modelNames,
-    String? createdSuffix, {
+    Map<(String, String), String> responseNames, {
     required Set<String> takenBases,
     required Set<String> streamOwners,
     required bool withAlternatives,
@@ -640,10 +655,9 @@ final class OperationParser {
         'response',
       );
       if (code == '200') response200 = (response, responsePointer);
+      final own = _ownModelSuffix(code, response, responsePointer, response200);
       final modelSuffix =
-          _ownModelSuffix(code, response, responsePointer, response200) == null
-              ? null
-              : createdSuffix;
+          responseNames[(baseName, own ?? responseSuffix(code))] ?? own;
       responses[code] = _parseResponse(
         response,
         code,
@@ -1003,7 +1017,7 @@ final class OperationParser {
   /// Whether the raw [schema] of a response may give the response's name to a
   /// model, its own or the one of its items: not a `$ref`, which has the name
   /// of its target, nor a scalar or a value of any type.
-  static bool _mayNameModel(Object? schema) {
+  static bool _mayNameModel(Object? schema, {bool includeItems = true}) {
     if (schema is! Map || schema.containsKey(r'$ref')) return false;
     if (['enum', 'allOf'].any(schema.containsKey)) return true;
     if (schema['anyOf'] ?? schema['oneOf'] case final List members) {
@@ -1012,7 +1026,8 @@ final class OperationParser {
           if (m is! Map || m['type'] != 'null') m,
       ];
       // A lone member beside `null` is that member, made nullable.
-      return values.length != 1 || _mayNameModel(values.single);
+      return values.length != 1 ||
+          _mayNameModel(values.single, includeItems: includeItems);
     }
     var type = schema['type'];
     if (type is List) {
@@ -1022,8 +1037,9 @@ final class OperationParser {
     }
     return switch (type) {
       'string' || 'integer' || 'number' || 'boolean' || 'null' => false,
-      'array' => _mayNameModel(schema['items']),
-      null when schema.containsKey('items') => _mayNameModel(schema['items']),
+      'array' => includeItems && _mayNameModel(schema['items']),
+      null when schema.containsKey('items') =>
+        includeItems && _mayNameModel(schema['items']),
       null => [
         'properties',
         'additionalProperties',

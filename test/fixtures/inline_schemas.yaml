@@ -88,6 +88,22 @@ components:
           allOf:
             - {$ref: '#/components/schemas/Base'}
             - {type: object, properties: {extra: {type: string}}}
+        extended:
+          allOf: [{$ref: '#/components/schemas/Base'}]
+          additionalProperties: {type: integer}
+        entries:
+          type: array
+          items:
+            allOf: [{$ref: '#/components/schemas/Base'}]
+            additionalProperties: {type: integer}
+        lookup:
+          type: object
+          additionalProperties:
+            allOf: [{$ref: '#/components/schemas/Base'}]
+            additionalProperties: {type: integer}
+        original:
+          allOf: [{$ref: '#/components/schemas/Base'}]
+          additionalProperties: true
         free: {type: object}
         plainMap: {type: object, additionalProperties: {type: string}}
         clash: {type: object, properties: {own: {type: string}}}

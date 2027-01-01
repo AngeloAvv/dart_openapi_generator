@@ -722,7 +722,9 @@ has the same effect as a `{type: 'null'}` branch, and so does a branch that acce
 A union of `integer` and `number` (with `anyOf`, `oneOf` or `type: [integer, number]`),
 which Pydantic and FastAPI emit for `int | float`, is Dart's own union of the two: `num`.
 A `1` on the wire stays an `int` and a `1.5` a `double`, and both are sent back as
-received.
+received. If the `number` branch of an `anyOf` or `oneOf` declares `format: decimal`,
+the generator keeps both branches in a sealed union of `int` and `Decimal`.
+With [`decimal_type: string`](/options-reference#uuid_type-and-decimal_type) the union stays `num`.
 
 ```yaml
 value:

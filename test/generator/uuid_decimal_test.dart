@@ -125,6 +125,10 @@ void main() {
       expect(invoice, contains('final String id;'));
       expect(invoice, contains('final String amount;'));
       expect(invoice, contains('final double? tax;'));
+      final amounts = files['models/amounts.dart']!;
+      expect(amounts, contains('final num? amount;'));
+      expect(amounts, contains('final num? tax;'));
+      expect(amounts, isNot(contains('package:decimal')));
       expect(invoice, isNot(contains('package:uuid')));
       expect(invoice, isNot(contains('package:decimal')));
       expect(

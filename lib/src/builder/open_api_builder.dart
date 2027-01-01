@@ -80,6 +80,7 @@ final class OpenApiBuilder implements Builder {
       sniffResult.map,
       sniffSourceMap,
       documents: documents,
+      decimalType: config.decimalType,
     );
 
     checkStrongTypeDependencies(config, [

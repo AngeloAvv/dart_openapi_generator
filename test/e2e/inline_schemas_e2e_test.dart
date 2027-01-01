@@ -11,6 +11,14 @@ void main() {
   const order = {
     'clash': {'own': 'o'},
     'composed': {'extra': 'e', 'id': 'i'},
+    'extended': {'id': 'e', 'n': 1},
+    'entries': [
+      {'id': 'a', 'n': 2},
+    ],
+    'lookup': {
+      'key': {'id': 'm', 'n': 3},
+    },
+    'original': {'id': 'o'},
     'free': {'any': 1},
     'grid': [
       [
@@ -97,6 +105,7 @@ void main() {
   });
 
   test('items, map values and unions are typed', () {
+    expect(results['extras'], [1, 2, 3, 'o']);
     expect(results['sku'], 's');
     expect(results['stock'], 4);
     expect(results['payment'], isTrue);

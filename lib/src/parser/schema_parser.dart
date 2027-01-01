@@ -1,6 +1,7 @@
 import 'dart:collection';
 import 'dart:convert';
 
+import '../decimal_type.dart';
 import '../model/all_of_flattening.dart';
 import '../model/openapi_parse_exception.dart';
 import '../model/schema_object.dart';
@@ -61,6 +62,7 @@ final class SchemaParser {
   final Set<String> _takenClassNames;
 
   final String specVersion;
+  final DecimalType decimalType;
 
   /// [reservedNames] are the component names a hoisted schema must avoid.
   SchemaParser(
@@ -68,6 +70,7 @@ final class SchemaParser {
     this._refResolver, {
     Set<String> reservedNames = const {},
     this.specVersion = '3.0',
+    this.decimalType = DecimalType.decimal,
   }) : _takenClassNames = {...reservedNames.map(toPascalCase)} {
     // Wire the mutual dependency
     _refResolver.bindParser(this);
@@ -91,6 +94,13 @@ final class SchemaParser {
 
   /// The inline schemas given a name so far, by spec name.
   Map<String, SchemaObject> get hoistedSchemas => Map.unmodifiable(_hoisted);
+
+  /// Complete inheritance in named components and the inline models they
+  /// contributed together, before operations start looking them up.
+  void completeAllOf(Map<String, SchemaObject> components) {
+    _refResolver.completeAllOf(components, _hoisted);
+    _hoistedByKey.updateAll((_, schema) => _hoisted[schema.name] ?? schema);
+  }
 
   /// Parses [raw] at [jsonPointer] into a [SchemaObject].
   ///
@@ -404,11 +414,12 @@ final class SchemaParser {
     // the schema it references.
     final siblingProperties = raw['properties'];
     final siblingRequired = raw['required'];
-    final addsMembers =
+    final addsFields =
         (siblingProperties is Map && siblingProperties.isNotEmpty) ||
-        (siblingRequired is List && siblingRequired.isNotEmpty) ||
         raw['additionalProperties'] is Map ||
         _patternsOf(raw) != null;
+    final addsMembers =
+        addsFields || (siblingRequired is List && siblingRequired.isNotEmpty);
     // Siblings that only declare the schema an object (`type: object`, a
     // boolean `additionalProperties`, an empty `properties`) add no member of
     // their own, but keep an `allOf` of only untyped members an object class
@@ -431,11 +442,7 @@ final class SchemaParser {
         allOfList.single is Map &&
         (allOfList.single as Map)[r'$ref'] is String;
     final hasSiblings =
-        (name != null ||
-            !wrapsReference ||
-            (!isParameter &&
-                ((siblingProperties is Map && siblingProperties.isNotEmpty) ||
-                    _patternsOf(raw) != null))) &&
+        (name != null || !wrapsReference || (!isParameter && addsFields)) &&
         (addsMembers || definesObject);
     final sibling =
         hasSiblings
@@ -471,6 +478,8 @@ final class SchemaParser {
     final composesObject = schemas.any(
       (schema) =>
           schema is ObjectSchema ||
+          // Keep the siblings until the in-progress base is complete.
+          isCyclicRef(schema) ||
           (schema is AllOfSchema && !isUntypedSchema(schema)),
     );
     if (sibling != null &&
@@ -808,6 +817,13 @@ final class SchemaParser {
     final types = <String>{};
     for (final v in variants) {
       if (v is! PrimitiveSchema || !numeric.contains(v.primitiveType)) {
+        return false;
+      }
+      // Decimal is not a subtype of num. With the opt-out a number
+      // still decodes as a double, so the numeric shortcut applies.
+      if (v.primitiveType == 'number' &&
+          v.format == 'decimal' &&
+          decimalType == DecimalType.decimal) {
         return false;
       }
       types.add(v.primitiveType);

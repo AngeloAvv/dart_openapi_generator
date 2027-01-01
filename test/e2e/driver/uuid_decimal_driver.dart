@@ -77,7 +77,17 @@ Future<void> main(List<String> args, SendPort port) async {
     ),
   );
 
+  final amounts = Amounts.fromJson({'amount': 1.25, 'tax': 2, 'plain': 3});
+  final Decimal amount = (amounts.amount as AmountsAmountDouble).value;
+  final int tax = (amounts.tax as AmountsTaxInt).value;
+  final num? plain = amounts.plain;
   port.send({
+    'amounts': [
+      amount == Decimal.parse('1.25'),
+      tax,
+      plain,
+      jsonEncode(amounts.toJson()),
+    ],
     'id': invoice.id.uuid,
     'owner': invoice.owner?.uuid,
     // 0.1 + 0.2 is not 0.3 as doubles: the decimals add up exactly.

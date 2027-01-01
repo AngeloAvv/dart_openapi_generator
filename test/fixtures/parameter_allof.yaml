@@ -30,6 +30,7 @@ paths:
           in: query
           explode: false
           schema:
+            additionalProperties: {type: integer}
             allOf:
               - $ref: '#/components/schemas/Item'
         - name: term
