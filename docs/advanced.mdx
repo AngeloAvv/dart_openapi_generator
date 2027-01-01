@@ -239,13 +239,15 @@ try {
   print(e.body.message); // the typed body of the declared 404
 } on ApiResponseException catch (e) {
   print('API error ${e.statusCode}: ${e.rawBody}');
+} on ApiDecodingException catch (e) {
+  print('Unexpected body of a ${e.statusCode}: ${e.cause}');
 } on ApiTransportException catch (e) {
   print('No usable response: ${e.kind.name}'); // also one that cannot be read
 }
 ```
 
-- What failed is kept as `cause`: a `DioException`, or the error met reading the response or thrown
-  by an interceptor. The public API of a client does not need it
+- What failed is kept as `cause`: a `DioException`, or the error met reading or decoding the
+  response or thrown by an interceptor. The public API of a client does not need it
 - `toString()` leaves out the query, the fragment and the user info of the URL, which may hold
   credentials, and the message of the `cause`, which may quote the URL. `uri`, `rawBody` and
   `cause` keep everything
@@ -561,11 +563,14 @@ does not accept, after the `validateStatus` of the request.
 | `requestBody` with a JSON media type (`application/json`, `; charset=…`, `*/*+json`) | Supported — typed `body` |
 | `requestBody` with `application/x-www-form-urlencoded` content | Supported — typed `body`, url-encoded (see [Generated Code](/generated-code#request-bodies)) |
 | `requestBody` with `multipart/form-data` content | Supported — typed `body`, encoded into an `ApiMultipartBody`; binary properties are `ApiMultipartFile`s |
+| `requestBody` with a `*/*` or `application/*` range and a schema that is not binary | Typed `body`, sent as `application/json`; beside a JSON media type, as any other media type |
 | `requestBody` with any other media type | `Object body` sent as-is with a `contentType` parameter; a warning is logged |
-| Several media types on one body | The preferred one (JSON → url-encoded → multipart → first declared) keeps the method name; every other one gets a suffixed variant (`createItemMultipart`, `createItemForm`, ...) |
-| Several media types on one response | JSON → url-encoded → multipart → first declared; every other one that is streamed gets a suffixed method (`chatEventStream`) |
+| JSON media type without a `schema` (request, response or error) | Any value, as with `schema: {}` |
+| Several media types on one body | The preferred one (JSON → url-encoded → multipart → first declared, a range only when nothing else is declared) keeps the method name; every other one gets a suffixed variant (`createItemMultipart`, `createItemForm`, ...) |
+| Several media types on one response | JSON → url-encoded → multipart → first declared, a range last; every other one that is streamed gets a suffixed method (`chatEventStream`) |
 | `text/*` and XML responses | Returned as `String` |
 | `text/event-stream`, JSON Lines, JSON text sequences and responses with an `itemSchema` (OpenAPI 3.2, except `multipart/*`) | Returned as a `Stream` (see [Generated Code](/generated-code#streamed-responses)) |
+| `*/*` and `application/*` responses with a schema that is not binary | Decoded as JSON |
 | Other non-JSON responses (`application/octet-stream`, `image/png`, ...) | Returned as `Uint8List` |
 | `requestBody` on GET/HEAD/OPTIONS | Not sent (HTTP semantics); a warning is logged |
 | Inline request body schemas | Supported — named `<OperationId>Request` |

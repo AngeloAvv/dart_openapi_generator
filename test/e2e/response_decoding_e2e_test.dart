@@ -23,7 +23,7 @@ void main() {
     }
   }
 
-  test('an empty body of a value is null or a StateError', () {
+  test('an empty body of a value is null or does not decode', () {
     for (final name in [
       'int',
       'num',
@@ -35,7 +35,7 @@ void main() {
       'uuid',
       'decimal',
     ]) {
-      expectBoth(name, 'StateError');
+      expectBoth(name, 'decoding StateError');
     }
     for (final name in ['nint', 'nenum', 'nuuid']) {
       expectBoth(name, '[null]');
@@ -48,14 +48,14 @@ void main() {
     expect(result['blankEnum plain empty'], '[BlankEnumOpResponse.enumEmpty]');
     expect(result['uri plain empty'], '[]');
     // Dio delivers this one as null.
-    expect(result['string plain emptyJson'], 'StateError');
-    expect(result['string twin emptyJson'], 'StateError');
+    expect(result['string plain emptyJson'], 'decoding StateError');
+    expect(result['string twin emptyJson'], 'decoding StateError');
   });
 
   test('a secondary string body keeps an empty string', () {
     for (final body in ['quotes', 'empty', 'emptyJson']) {
       expect(result['second 201 $body'], '[]', reason: body);
-      expect(result['second 203 $body'], 'StateError', reason: body);
+      expect(result['second 203 $body'], 'decoding StateError', reason: body);
     }
     expect(result['second 202 quotes'], '[]');
     expect(result['second 202 empty'], '[]');
@@ -73,8 +73,7 @@ void main() {
       expect(result['anyError $method emptyJson'], '[null]', reason: method);
       expect(result['splitError $method quotes'], '[]', reason: method);
       expect(result['splitError $method emptyJson'], '[null]', reason: method);
-      // The plain method cannot tell it from an empty body.
-      expect(result['any $method quotes'], '[null]', reason: method);
+      expect(result['any $method quotes'], '[]', reason: method);
     }
     for (final status in [201, 202]) {
       expect(result['bytesSecondAny $status quotes'], '[]');
@@ -84,14 +83,14 @@ void main() {
 
   test('a body that is no JSON fails alike in both methods', () {
     for (final name in ['int', 'any']) {
-      expect(result['$name malformed plain'], 'transport unknown');
-      expect(result['$name malformed twin'], 'transport unknown');
+      expect(result['$name malformed plain'], 'decoding FormatException');
+      expect(result['$name malformed twin'], 'decoding FormatException');
       expect(result['$name latin twin'], result['$name latin plain']);
     }
-    expect(result['int quotes plain'], 'StateError');
-    expect(result['int quotes twin'], 'StateError');
-    expect(result['wrong plain'], '_TypeError');
-    expect(result['wrong twin'], '_TypeError');
+    expect(result['int quotes plain'], 'decoding StateError');
+    expect(result['int quotes twin'], 'decoding StateError');
+    expect(result['wrong plain'], 'decoding _TypeError');
+    expect(result['wrong twin'], 'decoding _TypeError');
     expect(result['text latin twin'], result['text latin plain']);
   });
 

@@ -130,6 +130,8 @@ Future<void> main(List<String> args, SendPort port) async {
       return 'decoded';
     } on DioException catch (e) {
       return e.error.runtimeType.toString();
+    } on ApiDecodingException catch (e) {
+      return 'decoding ${e.cause.runtimeType}';
     } catch (e) {
       return e.runtimeType.toString();
     }

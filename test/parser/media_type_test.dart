@@ -77,6 +77,28 @@ void main() {
       );
     });
 
+    test('a concrete media type wins over a range', () {
+      expect(selectMediaType(const ['*/*', 'image/png']), 'image/png');
+      expect(
+        selectMediaType(const ['application/*', 'text/plain']),
+        'text/plain',
+      );
+      expect(selectMediaType(const ['image/*', '*/*']), 'image/*');
+      expect(
+        selectMediaType(const ['*/*', 'application/*+json']),
+        'application/*+json',
+      );
+    });
+
+    test('a range that includes JSON is */* or application/*', () {
+      for (final range in const ['*/*', 'Application/*; charset=utf-8']) {
+        expect(isJsonRange(range), isTrue, reason: range);
+      }
+      for (final other in const ['image/*', 'text/*', 'application/json']) {
+        expect(isJsonRange(other), isFalse, reason: other);
+      }
+    });
+
     test('otherwise the first declared media type, in spec order', () {
       expect(
         selectMediaType(const ['text/plain', 'application/octet-stream']),

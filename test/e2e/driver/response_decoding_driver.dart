@@ -62,6 +62,9 @@ Future<void> main(List<String> args, SendPort port) async {
       out[key] = show(value is ApiResponse ? value.data : value);
     } on ApiTransportException catch (e) {
       out[key] = 'transport ${e.kind.name}';
+    } on ApiDecodingException catch (e) {
+      out[key] =
+          'decoding ${e.cause is StateError ? 'StateError' : e.cause.runtimeType}';
     } catch (e) {
       out[key] = e is StateError ? 'StateError' : '${e.runtimeType}';
     }

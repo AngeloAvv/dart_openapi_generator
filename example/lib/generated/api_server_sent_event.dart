@@ -21,7 +21,7 @@ final class ApiServerSentEvent<T> {
   ///
   /// It is decoded when first read, so that an event holding something else,
   /// such as an end marker, can be told by [event] or [rawData] before. Reading
-  /// it throws when [rawData] does not decode.
+  /// it throws an `ApiDecodingException` when [rawData] does not decode.
   late final T data = _decode(rawData);
 
   /// The type of the event; `message` when the server names none.

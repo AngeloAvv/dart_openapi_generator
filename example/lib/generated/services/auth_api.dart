@@ -39,12 +39,17 @@ class AuthApi {
       onSendProgress: onSendProgress,
       onReceiveProgress: onReceiveProgress,
     );
-    final data = _readBody(
-        response, () => _emptyAsNull(response.data) as Map<String, dynamic>?);
-    if (data == null) {
-      throw StateError('Expected JSON response body but received null.');
-    }
-    return TokenResponse.fromJson(data);
+    return _decodeBody<TokenResponse>(
+      response,
+      response.data,
+      () {
+        final data = _emptyAsNull(response.data) as Map<String, dynamic>?;
+        if (data == null) {
+          throw StateError('Expected JSON response body but received null.');
+        }
+        return TokenResponse.fromJson(data);
+      },
+    );
   }
 
   /// Sign in with a login form
@@ -73,14 +78,19 @@ class AuthApi {
       onSendProgress: onSendProgress,
       onReceiveProgress: onReceiveProgress,
     );
-    final data = _readBody(
-        response, () => _emptyAsNull(response.data) as Map<String, dynamic>?);
-    if (data == null) {
-      throw StateError('Expected JSON response body but received null.');
-    }
-    return _apiResponse<TokenResponse>(
+    return _decodeBody<ApiResponse<TokenResponse>>(
       response,
-      TokenResponse.fromJson(data),
+      response.data,
+      () {
+        final data = _emptyAsNull(response.data) as Map<String, dynamic>?;
+        if (data == null) {
+          throw StateError('Expected JSON response body but received null.');
+        }
+        return _apiResponse<TokenResponse>(
+          response,
+          TokenResponse.fromJson(data),
+        );
+      },
     );
   }
 
@@ -130,12 +140,17 @@ class AuthApi {
       onSendProgress: onSendProgress,
       onReceiveProgress: onReceiveProgress,
     );
-    final data = _readBody(
-        response, () => _emptyAsNull(response.data) as Map<String, dynamic>?);
-    if (data == null) {
-      throw StateError('Expected JSON response body but received null.');
-    }
-    return TokenResponse.fromJson(data);
+    return _decodeBody<TokenResponse>(
+      response,
+      response.data,
+      () {
+        final data = _emptyAsNull(response.data) as Map<String, dynamic>?;
+        if (data == null) {
+          throw StateError('Expected JSON response body but received null.');
+        }
+        return TokenResponse.fromJson(data);
+      },
+    );
   }
 
   /// Obtain a bearer token
@@ -162,14 +177,19 @@ class AuthApi {
       onSendProgress: onSendProgress,
       onReceiveProgress: onReceiveProgress,
     );
-    final data = _readBody(
-        response, () => _emptyAsNull(response.data) as Map<String, dynamic>?);
-    if (data == null) {
-      throw StateError('Expected JSON response body but received null.');
-    }
-    return _apiResponse<TokenResponse>(
+    return _decodeBody<ApiResponse<TokenResponse>>(
       response,
-      TokenResponse.fromJson(data),
+      response.data,
+      () {
+        final data = _emptyAsNull(response.data) as Map<String, dynamic>?;
+        if (data == null) {
+          throw StateError('Expected JSON response body but received null.');
+        }
+        return _apiResponse<TokenResponse>(
+          response,
+          TokenResponse.fromJson(data),
+        );
+      },
     );
   }
 
@@ -213,19 +233,23 @@ ApiResponse<T> _apiResponse<T>(ApiRawResponse response, T data) =>
 /// [data], with an empty body as null.
 dynamic _emptyAsNull(dynamic data) => data == '' ? null : data;
 
-/// What [read] returns, failing as the transport does on a body it cannot read
-/// when the one of [response] has another shape.
-T _readBody<T>(ApiRawResponse response, T Function() read) {
+/// What [decode] returns, failing with an [ApiDecodingException] when [body],
+/// received in [response], does not fit.
+T _decodeBody<T>(ApiRawResponse response, Object? body, T Function() decode) {
   try {
-    return read();
+    return decode();
+  } on ApiException {
+    rethrow;
   } catch (error, stackTrace) {
     Error.throwWithStackTrace(
-      ApiTransportException(
+      ApiDecodingException(
         cause: error,
         stackTrace: stackTrace,
         method: response.request.method,
         uri: response.uri,
-        kind: ApiTransportErrorKind.unknown,
+        statusCode: response.statusCode!,
+        headers: response.headers,
+        rawBody: body,
       ),
       stackTrace,
     );

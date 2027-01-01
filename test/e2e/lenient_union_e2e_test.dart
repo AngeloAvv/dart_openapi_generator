@@ -165,7 +165,7 @@ void main() {
   });
 
   test('a missing or null discriminator is still rejected', () {
-    expect(found['missingDiscriminator'], 'ArgumentError');
-    expect(found['nullDiscriminator'], 'ArgumentError');
+    expect(found['missingDiscriminator'], 'decoding ArgumentError');
+    expect(found['nullDiscriminator'], 'decoding ArgumentError');
   });
 }

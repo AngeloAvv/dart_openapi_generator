@@ -65,6 +65,13 @@ MediaTypeKind classifyMediaType(String mediaType) {
   return MediaTypeKind.other;
 }
 
+/// Whether [mediaType] is a range that includes JSON: `*/*` or
+/// `application/*`. With a schema that is not binary, its body is JSON.
+bool isJsonRange(String mediaType) {
+  final essence = mediaTypeEssence(mediaType);
+  return essence == '*/*' || essence == 'application/*';
+}
+
 /// [mediaType] without its parameters, trimmed and lowercased:
 /// `Application/JSON; charset=utf-8` → `application/json`.
 String mediaTypeEssence(String mediaType) =>
@@ -76,7 +83,8 @@ String mediaTypeEssence(String mediaType) =>
 /// The first JSON media type wins, then `application/x-www-form-urlencoded`,
 /// then `multipart/form-data`. When none of those is declared, the first
 /// media type in spec order is returned: the generated method then exchanges
-/// the body untyped. Returns null for an empty map.
+/// the body untyped. A range (`*/*`, `image/*`) is only picked when no
+/// concrete media type is declared. Returns null for an empty map.
 ///
 /// Request bodies and responses share the rule; a response never reaches the
 /// form kinds in practice.
@@ -86,12 +94,18 @@ String? selectMediaType(Iterable<String> mediaTypes) {
     MediaTypeKind.formUrlEncoded,
     MediaTypeKind.multipart,
   ];
-  for (final kind in preference) {
-    for (final mediaType in mediaTypes) {
-      if (classifyMediaType(mediaType) == kind) return mediaType;
+  for (final ranges in const [false, true]) {
+    final candidates = mediaTypes.where(
+      (m) => mediaTypeEssence(m).endsWith('/*') == ranges,
+    );
+    for (final kind in preference) {
+      for (final mediaType in candidates) {
+        if (classifyMediaType(mediaType) == kind) return mediaType;
+      }
     }
+    if (candidates.isNotEmpty) return candidates.first;
   }
-  return mediaTypes.firstOrNull;
+  return null;
 }
 
 /// The method-name suffix of each media type of a request body, keyed by

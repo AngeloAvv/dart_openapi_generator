@@ -72,8 +72,13 @@ extension _StreamGeneration on ServiceGenerator {
     _SuccessPlan success,
     _Responses responses,
   ) {
-    final decode = '(dynamic e) => ${items.itemDecoder}';
     final type = items.decodedClass;
+    final item = items.itemDecoder!;
+    // A line of text, or an item of any type, is returned as it is.
+    final decode =
+        item == 'e' || stream.isText && item == 'e as String'
+            ? '(dynamic e) => $item'
+            : '(dynamic e) => _decodeBody<$type>(response, e, () => $item)';
     final events = stream.events;
     final source = switch (stream.format) {
       StreamFormat.serverSentEvents when events != null =>
@@ -81,7 +86,7 @@ extension _StreamGeneration on ServiceGenerator {
             '(event, text) { ${_eventSwitch(success.primary!, events)} })',
       StreamFormat.serverSentEvents =>
         '_serverSentEvents<$type>(response, (event, text) { '
-            'final dynamic e = ${stream.isText ? 'text' : '_jsonData(response, text)'}; '
+            'final dynamic e = ${stream.isText ? 'text' : 'jsonDecode(text)'}; '
             'return ${items.itemDecoder}; })',
       StreamFormat.lines when stream.isText =>
         '_bodyLines(response).map<$type>($decode)',
@@ -166,9 +171,9 @@ extension _StreamGeneration on ServiceGenerator {
   }) {
     final cast = isMap ? ' as Map<String, dynamic>' : '';
     return isNullable
-        ? 'final Object? e = _jsonData(response, text); '
+        ? 'final Object? e = jsonDecode(text); '
             'return e == null ? null : $cls.fromJson(e$cast);'
-        : 'return $cls.fromJson(_jsonData(response, text)$cast);';
+        : 'return $cls.fromJson(jsonDecode(text)$cast);';
   }
 
   /// The `return` of the plain method: the data of the twin [twinName], called
@@ -259,7 +264,8 @@ Stream<dynamic> _jsonItems(ApiRawResponse response) =>
     _bodyLines(response)
         .where((line) => line.trim().isNotEmpty)
         .map<dynamic>(
-          (line) => _readBody<dynamic>(response, () => jsonDecode(line)),
+          (line) =>
+              _decodeBody<dynamic>(response, line, () => jsonDecode(line)),
         );
 
 '''),
@@ -278,7 +284,7 @@ Stream<dynamic> _jsonSequence(
     if (rest.trim().isEmpty) return;
     try {
       sink.add(
-        _readBody<dynamic>(response, () {
+        _decodeBody<dynamic>(response, rest, () {
           final Object? value = jsonDecode(rest);
           if ((value == null || value is num || value is bool) &&
               rest == rest.trimRight()) {
@@ -328,13 +334,6 @@ Stream<dynamic> _jsonSequence(
 }
 
 '''),
-      if (calls('_jsonData'))
-        Code('''
-/// The JSON value of the [text] of an event of [response].
-dynamic _jsonData(ApiRawResponse response, String text) =>
-    _readBody<dynamic>(response, () => jsonDecode(text));
-
-'''),
       if (events)
         Code('''
 /// The server-sent events of the body of [response]. An event without `data`
@@ -356,7 +355,8 @@ Stream<ApiServerSentEvent<T>> _serverSentEvents<T>(
             sink.add(
               ApiServerSentEvent<T>(
                 rawData: data.join('\\n'),
-                decode: (text) => decode(name, text),
+                decode: (text) =>
+                    _decodeBody<T>(response, text, () => decode(name, text)),
                 event: name,
                 id: id,
                 retry: retry,

@@ -56,7 +56,7 @@ void main() {
         'missing':
             'Respond404Exception 404 GET /v1/respond/missing {reason: gone}',
         'malformed': 'unknown GET /v1/respond/malformed',
-        'empty': 'StateError',
+        'empty': 'ApiDecodingException',
         'redirect': 'ok {id: target}',
         // Dio does not tell a connection lost in the middle of a body.
         'partial':

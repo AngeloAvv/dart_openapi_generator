@@ -659,7 +659,7 @@ void main() {
       );
     });
 
-    test('a JSON body without a schema warns and takes no body', () {
+    test('a JSON body without a schema is any value', () {
       final warnings = <String>[];
       final src = _source(
         _doc([
@@ -672,8 +672,9 @@ void main() {
         ]),
         warnings: warnings,
       );
-      expect(src, isNot(contains('body')));
-      expect(warnings, contains(contains('declares no schema')));
+      expect(src, contains('Object body, {'));
+      expect(src, contains('ApiJsonBody(body'));
+      expect(warnings, isNot(contains(contains('schema'))));
     });
   });
 
@@ -708,11 +709,11 @@ void main() {
       expect(src, contains('responseType: ApiResponseType.bytes,'));
     });
 
-    test('a JSON response without a schema warns and returns void', () {
+    test('a JSON response without a schema is any value', () {
       final warnings = <String>[];
       final src = responseSource('application/json', warnings: warnings);
-      expect(src, contains('Future<void> sendThing('));
-      expect(warnings, contains(contains('without a schema')));
+      expect(src, contains('Future<Object?> sendThing('));
+      expect(warnings, isEmpty);
     });
   });
 
@@ -869,12 +870,6 @@ void main() {
         allOf([
           contains(
             'Operation "importPets": the "application/x-www-form-urlencoded" request body schema is not an object',
-          ),
-          contains(
-            'Operation "pingPets": the "application/json" request body declares no schema',
-          ),
-          contains(
-            'Operation "pingPets": the 200 response is "application/json" without a schema',
           ),
           contains(
             'Operation "putNotes": the request body media type "text/plain" is not typed',

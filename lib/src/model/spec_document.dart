@@ -264,8 +264,9 @@ final class ParameterObject {
 /// when `content` is empty — or when the object is built in code with a
 /// [schema] only, which then stands for JSON.
 /// [schema] is the schema of [mediaType]. It is only parsed for the kinds the
-/// generator types (JSON and the two form kinds); null otherwise, and null
-/// when the media type declares no schema or an empty one.
+/// generator types (JSON, including a range such as `*/*` whose schema is not
+/// binary, and the two form kinds); null otherwise. A JSON media type without
+/// a schema has the schema of any value, a form one without it null.
 /// [encoding] is the Encoding Object map of [mediaType], keyed by property
 /// name; only meaningful for the two form kinds.
 /// [alternatives] are the other media types of `content`, each as a body of
@@ -277,7 +278,8 @@ final class RequestBodyObject {
   final String? description;
   final bool required;
   final String? mediaType;
-  final SchemaObject? schema;
+  final SchemaObject? _schema;
+  SchemaObject? get schema => _schema ?? _anyJson(mediaType);
   final Map<String, EncodingObject> encoding;
   final List<RequestBodyObject> alternatives;
   final String suffix;
@@ -286,11 +288,11 @@ final class RequestBodyObject {
     this.description,
     required this.required,
     this.mediaType,
-    this.schema,
+    SchemaObject? schema,
     this.encoding = const {},
     this.alternatives = const [],
     this.suffix = '',
-  });
+  }) : _schema = schema;
 
   /// How [mediaType] is encoded; null when the body declares no content.
   MediaTypeKind? get kind => _kind(mediaType, schema);
@@ -430,9 +432,10 @@ final class EventTypes {
 ///   [selectMediaType]; null for a response without content (a 204), or
 ///   when the object is built in code with a [schema] only, which then
 ///   stands for JSON.
-/// [schema] is the schema of [mediaType] when it is a JSON media type; null
-///   for other media types and for JSON without a schema. For a streamed body
-///   it is always an array, of the items of the [stream].
+/// [schema] is the schema of [mediaType] when it is a JSON media type, or a
+///   range such as `*/*` whose schema is not binary; null for other media
+///   types. A JSON media type without a schema has the schema of any value. For
+///   a streamed body it is always an array, of the items of the [stream].
 /// [stream] is set when the media type is a sequential one or declares an
 ///   `itemSchema`.
 /// [streams] are the other media types of `content` that are streamed, each as
@@ -444,7 +447,8 @@ final class ResponseObject {
   final String statusCode;
   final String? description;
   final String? mediaType;
-  final SchemaObject? schema;
+  final SchemaObject? _schema;
+  SchemaObject? get schema => _schema ?? _anyJson(mediaType);
   final StreamObject? stream;
   final Map<String, ResponseObject> streams;
   final List<String> unusedStreams;
@@ -463,14 +467,14 @@ final class ResponseObject {
     required this.statusCode,
     this.description,
     this.mediaType,
-    this.schema,
+    SchemaObject? schema,
     this.stream,
     this.streams = const {},
     this.unusedStreams = const [],
     this.headers = const [],
     this.links = const [],
     this.modelSuffix,
-  });
+  }) : _schema = schema;
 
   /// How [mediaType] is decoded; null when the response has no content.
   MediaTypeKind? get kind => _kind(mediaType, schema);
@@ -515,9 +519,18 @@ final class SecurityScheme {
   });
 }
 
+/// The schema of a JSON media type that declares none: any value.
+SchemaObject? _anyJson(String? mediaType) =>
+    mediaType != null && classifyMediaType(mediaType) == MediaTypeKind.json
+        ? const AnySchema()
+        : null;
+
 MediaTypeKind? _kind(String? mediaType, SchemaObject? schema) =>
     mediaType != null
-        ? classifyMediaType(mediaType)
+        // The parser only keeps the schema of a range that is JSON.
+        ? isJsonRange(mediaType) && schema != null
+            ? MediaTypeKind.json
+            : classifyMediaType(mediaType)
         : schema != null
         ? MediaTypeKind.json
         : null;

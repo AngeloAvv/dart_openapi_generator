@@ -170,6 +170,57 @@ void main() {
       expect(response.schema, isNull);
     });
 
+    test('a range is JSON when its schema is not binary', () {
+      for (final (schema, kind) in <(Map<String, Object>?, MediaTypeKind)>[
+        ({'type': 'string'}, MediaTypeKind.json),
+        (<String, Object>{}, MediaTypeKind.json),
+        ({'type': 'string', 'format': 'binary'}, MediaTypeKind.other),
+        ({'contentMediaType': 'image/png'}, MediaTypeKind.other),
+        (
+          {
+            'type': ['string', 'null'],
+            'contentMediaType': 'image/png',
+          },
+          MediaTypeKind.other,
+        ),
+        (
+          {
+            'type': 'array',
+            'items': {'type': 'string', 'format': 'binary'},
+          },
+          MediaTypeKind.other,
+        ),
+        ({'type': 'string', 'contentEncoding': 'base64'}, MediaTypeKind.json),
+        (null, MediaTypeKind.other),
+      ]) {
+        final op = _parseOperation(
+          responses: {
+            '200': {
+              'description': 'ok',
+              'content': {
+                '*/*': {if (schema != null) 'schema': schema},
+              },
+            },
+          },
+        );
+        expect(op.responses['200']!.kind, kind, reason: '$schema');
+      }
+    });
+
+    test('a JSON media type without a schema has one of any value', () {
+      for (final mediaType in ['application/json', 'application/x+json']) {
+        final op = _parseOperation(
+          responses: {
+            '200': {
+              'description': 'ok',
+              'content': {mediaType: <String, Object>{}},
+            },
+          },
+        );
+        expect(op.responses['200']!.schema, isA<AnySchema>());
+      }
+    });
+
     test('an application/problem+json response is parsed as JSON', () {
       final op = _parseOperation(
         responses: {

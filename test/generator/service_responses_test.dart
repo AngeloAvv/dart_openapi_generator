@@ -61,14 +61,10 @@ void main() {
   });
 
   test('the request asks for what reads every 2xx response', () {
+    // Both methods decode them all: they send the one request.
     expect(
-      methodSource(api, 'getMixedWithResponse'),
+      requestSource(api, 'getMixed'),
       contains('responseType: ApiResponseType.bytes'),
-    );
-    // The plain method asks for its own body.
-    expect(
-      methodSource(api, 'getMixed'),
-      contains('responseType: ApiResponseType.json'),
     );
     expect(
       requestSource(api, 'getTextMix'),
