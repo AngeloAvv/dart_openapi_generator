@@ -42,6 +42,11 @@ typedef _EventData =
 /// The names an event can have (null for any) and its `data`, if declared.
 typedef _EventVariant = ({Set<String>? names, _EventData? data});
 
+/// A traversal can be reused when the same references would close cycles.
+/// [cuts] were already on the path on entry, [expanded] were visited below it.
+typedef _EventTraversal =
+    ({Set<_EventVariant> variants, Set<String> cuts, Set<String> expanded});
+
 typedef _Parameters = Map<(String, String), ParameterObject Function()>;
 
 /// Parses the `paths` object from a raw spec map into a list of [OperationItem]s.
@@ -1380,9 +1385,8 @@ final class OperationParser {
     String pointer,
   ) {
     final fields = <String>{};
-    final completed = <String, Set<_EventVariant>>{};
+    final completed = <String, List<_EventTraversal>>{};
     final parents = <String>{};
-    final cyclic = <String>{};
 
     Set<_EventVariant> combine(
       Set<_EventVariant> outer,
@@ -1396,18 +1400,27 @@ final class OperationParser {
                   (names: b.names ?? a.names, data: b.data ?? a.data),
             };
 
-    Set<_EventVariant> visit(
-      Map<String, dynamic> raw,
-      String pointer,
-      Map<String, Set<_EventVariant>> siblings,
-    ) {
+    _EventTraversal visit(Map<String, dynamic> raw, String pointer) {
       final (schema, source) = _followRefs(raw, pointer, 'schema');
-      if (completed[source] ?? siblings[source] case final known?) return known;
-      if (!parents.add(source)) {
-        // Cutting a cycle gives a different result depending on where we
-        // entered it. Only siblings with the same parents can share it.
-        cyclic.addAll(parents.skipWhile((parent) => parent != source));
-        return const {};
+      if (parents.contains(source)) {
+        return (variants: const {}, cuts: {source}, expanded: const {});
+      }
+      final results = completed.putIfAbsent(source, () => []);
+      for (final result in results) {
+        if (parents.containsAll(result.cuts) &&
+            !result.expanded.any(parents.contains)) {
+          return result;
+        }
+      }
+
+      parents.add(source);
+      final cuts = <String>{};
+      final expanded = <String>{};
+      Set<_EventVariant> memberVariants(Map member, String child) {
+        final result = visit(Map.from(member), child);
+        cuts.addAll(result.cuts);
+        expanded.addAll(result.expanded);
+        return result.variants;
       }
 
       final properties = schema['properties'];
@@ -1431,15 +1444,10 @@ final class OperationParser {
           },
         ),
       };
-      final children = <String, Set<_EventVariant>>{};
       if (schema['allOf'] case final List members) {
         for (final (index, member) in members.indexed) {
           if (member is! Map) continue;
-          final found = visit(
-            Map.from(member),
-            '$source/allOf/$index',
-            children,
-          );
+          final found = memberVariants(member, '$source/allOf/$index');
           variants = combine(variants, found);
         }
       }
@@ -1449,7 +1457,7 @@ final class OperationParser {
           for (final (index, member) in members.indexed) {
             if (member is! Map || member['type'] == 'null') continue;
             final child = '$source/$key/$index';
-            final choices = visit(Map.from(member), child, children);
+            final choices = memberVariants(member, child);
             if (choices.isEmpty) continue;
             final names = _discriminatorNames(
               schema['discriminator'],
@@ -1465,13 +1473,20 @@ final class OperationParser {
         }
       }
       parents.remove(source);
-      final cache = cyclic.contains(source) ? siblings : completed;
-      cache[source] = variants;
-      return variants;
+      // A back edge to this schema is internal to this traversal. A subtree
+      // without any cycles cannot reach an ancestor on a later visit, so
+      // it needs no path checks and contributes no dependencies.
+      if (cuts.isNotEmpty || expanded.isNotEmpty) {
+        cuts.remove(source);
+        expanded.add(source);
+      }
+      final result = (variants: variants, cuts: cuts, expanded: expanded);
+      results.add(result);
+      return result;
     }
 
-    final variants = visit(raw, pointer, {});
-    return (fields, variants);
+    final result = visit(raw, pointer);
+    return (fields, result.variants);
   }
 
   /// The values the `event` property [raw] is limited to, if it is.

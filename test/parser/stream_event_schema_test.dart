@@ -6,15 +6,16 @@ import 'package:dart_openapi_generator/src/parser/openapi_parser.dart';
 import 'package:dart_openapi_generator/src/parser/source_map.dart';
 import 'package:test/test.dart';
 
-/// Count pointer lookups so a regression fails without a timing threshold.
+/// Stop at two lookups per level so a regression fails before expanding
+/// the entire tree. The extra lookup at the root allows for a back edge.
 class _Definitions extends MapView<String, dynamic> {
   _Definitions(super.map);
 
-  int reads = 0;
+  int _reads = 0;
 
   @override
   dynamic operator [](Object? key) {
-    reads++;
+    if (++_reads > 2 * length) fail('Too many lookups for $length schemas');
     return super[key];
   }
 }
@@ -46,33 +47,36 @@ ResponseObject _parse(Map<String, dynamic> definitions, String root) {
 
 void main() {
   for (final keyword in ['allOf', 'oneOf', 'anyOf']) {
-    test('shared $keyword event schemas take linear work', () {
-      const depth = 8;
-      final definitions = _Definitions({
-        'L0': {
-          'properties': {
-            'data': {'type': 'string'},
+    for (final cyclic in [false, true]) {
+      final graph = cyclic ? 'cyclic' : 'acyclic';
+      test('shared $graph $keyword through a wrapper stays bounded', () {
+        const depth = 40;
+        final definitions = _Definitions({
+          'L0': {
+            if (cyclic) 'allOf': [_ref('L$depth')],
+            'properties': {
+              'data': {'type': 'string'},
+            },
           },
-        },
-        for (var i = 1; i <= depth; i++)
-          'L$i': {
-            keyword: [
-              _ref('L${i - 1}'),
-              // Reach the same target through a different parent and spelling.
-              {
-                'allOf': [_ref('%4C${i - 1}')],
-              },
-            ],
-          },
+          for (var i = 1; i <= depth; i++)
+            'L$i': {
+              keyword: [
+                _ref('L${i - 1}'),
+                // Reach the same target through a different parent and spelling.
+                {
+                  'allOf': [_ref('%4C${i - 1}')],
+                },
+              ],
+            },
+        });
+        final response = _parse(definitions, 'L$depth');
+        expect(response.stream!.isText, isTrue);
       });
-      final response = _parse(definitions, 'L$depth');
-      expect(response.stream!.isText, isTrue);
-      expect(definitions.reads, lessThanOrEqualTo(2 * definitions.length));
-    });
+    }
   }
 
   test('repeated siblings stay bounded even with a back edge', () {
-    const depth = 8;
+    const depth = 40;
     final definitions = _Definitions({
       'L0': {
         'properties': {
@@ -87,7 +91,6 @@ void main() {
     });
     final response = _parse(definitions, 'L$depth');
     expect(response.stream!.isText, isTrue);
-    expect(definitions.reads, lessThanOrEqualTo(2 * definitions.length));
   });
 
   test('a shared variant keeps the discriminator of each union', () {
@@ -144,6 +147,26 @@ void main() {
       },
     }, 'Root');
     expect(response.stream!.events!.byName, {'A': 0, 'B': 0, 'count': 1});
+  });
+
+  test('entering a cycle at another schema changes the inherited data', () {
+    Map<String, dynamic> event(String type, String parent) => {
+      'properties': {
+        'data': {'type': type},
+      },
+      'allOf': [_ref(parent)],
+    };
+    final response = _parse({
+      'Root': {
+        'anyOf': [_ref('A'), _ref('B')],
+        'discriminator': {'propertyName': 'event'},
+      },
+      'A': event('string', 'B'),
+      'B': event('integer', 'A'),
+    }, 'Root');
+    final events = response.stream!.events!;
+    expect(events.byName, {'A': 0, 'B': 1});
+    expect(events.texts, {1});
   });
 
   test('a circular chain of data wrappers reports the offending branch', () {
