@@ -309,6 +309,7 @@ final class DefaultDecoder {
         variants
             .where(
               (v) =>
+                  tag != null &&
                   _variants[v] is! InlineObjectBranch &&
                   _variants[v] is! ValueBranch &&
                   union.implicitNameOf(v) == tag,

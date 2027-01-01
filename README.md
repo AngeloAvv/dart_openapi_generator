@@ -395,7 +395,7 @@ final client = MyApiClient(
 | `array` without `items` (3.1+) | `List<Object?>`; OpenAPI 3.0 requires `items` |
 | `prefixItems` tuple (3.1+) | `List<T>` when every element it allows (positions, plus `items` or a `maxItems` that rules out trailing ones) has the same type, otherwise `List<Object?>`; position types are documented, not validated |
 | `allOf` | Flat merge of all `object` members, recursively through members that are `allOf` themselves; a member that is not an object (e.g. a `oneOf`) is reported as a warning |
-| `discriminator` on an `allOf` base | The base becomes a sealed class over every subtype extending it; `fromJson` dispatches on the discriminator (schema names, plus the `mapping` values) |
+| `discriminator` on an `allOf` base | The base becomes a sealed class over every subtype extending it; `fromJson` dispatches on the discriminator (schema names, plus the `mapping` keys) |
 | Boolean schemas | `true` is `Object?`; a `false` property or union branch is left out, and `false` where a value is needed fails the build |
 | `description` / `title` | Doc comments on classes, enums, typedefs, unions and fields |
 | `default` | A property that is not `required` and whose default can be written as a Dart constant (`String`, `bool`, numbers, enums, lists and maps) is non-nullable and takes it in the constructor and in `fromJson`; other defaults are applied by `fromJson` only. Optional query, header and cookie parameters take a constant default |

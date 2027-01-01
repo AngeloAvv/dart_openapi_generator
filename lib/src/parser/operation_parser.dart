@@ -281,7 +281,9 @@ final class OperationParser {
       if (schema[key] case final List members) {
         final values = [
           for (final (index, member) in members.indexed)
-            if (member is Map && !_isRawNull(member, '$source/$key/$index'))
+            if (member is Map &&
+                !_refResolver.isNever(member, '$source/$key/$index') &&
+                !_isRawNull(member, '$source/$key/$index'))
               (index, member),
         ];
         if (values case [(final index, final member)]) {
@@ -914,6 +916,9 @@ final class OperationParser {
   /// errors are reported at its true location. [what] names the object in the
   /// circular-chain error.
   ///
+  /// A schema may be a boolean: `true` is read as `{}` and `false` as a schema
+  /// that matches nothing, for the parse of the schema itself to report.
+  ///
   /// A Reference Object may carry its own `summary` and `description`; they
   /// override the target's (OpenAPI 3.1). Along a chain, the one closest to
   /// the use site wins.
@@ -943,7 +948,7 @@ final class OperationParser {
         if (value is String) overrides.putIfAbsent(key, () => value);
       }
       if (map['deprecated'] == true) overrides['deprecated'] = true;
-      map = _refResolver.objectAt(ref, current);
+      map = _refResolver.objectAt(ref, current, booleans: what == 'schema');
       current = ref;
     }
     if (overrides.isNotEmpty) map = {...map, ...overrides};
@@ -1545,18 +1550,19 @@ final class OperationParser {
       var variants = <_EventVariant>{
         (
           names: switch (properties) {
-            {'event': final Map event} => _eventNames(
-              Map.from(event),
-              '$source/properties/event',
-            ),
+            {'event': final Map event}
+                when !_refResolver.isNever(event, '$source/properties/event') =>
+              _eventNames(Map.from(event), '$source/properties/event'),
             _ => null,
           },
           data: switch (properties) {
-            {'data': final Map data} => _eventContent(
-              Map.from(data),
-              '$source/properties/data',
-              <String>{},
-            ),
+            {'data': final Map data}
+                when !_refResolver.isNever(data, '$source/properties/data') =>
+              _eventContent(
+                Map.from(data),
+                '$source/properties/data',
+                <String>{},
+              ),
             _ => null,
           },
         ),
@@ -1681,7 +1687,9 @@ final class OperationParser {
       if (target[key] case final List members) {
         final values = [
           for (final (index, member) in members.indexed)
-            if (member is Map && !_isRawNull(member, '$source/$key/$index'))
+            if (member is Map &&
+                !_refResolver.isNever(member, '$source/$key/$index') &&
+                !_isRawNull(member, '$source/$key/$index'))
               (index, member),
         ];
         // A lone member beside `null` is that member.

@@ -203,7 +203,9 @@ final class SchemaParser {
   ) {
     final schema = _parse(raw, jsonPointer, name);
     // The name of an alias is the one of its target, which named its own.
-    return name == null || schema.name != name || raw[r'$ref'] is String
+    return name == null ||
+            schema.name != name ||
+            raw[r'$ref'] is String && !extendsRef(raw)
         ? schema
         : _nameMembers(schema, name);
   }
@@ -505,6 +507,7 @@ final class SchemaParser {
           schema is ObjectSchema ||
           // Keep the siblings until the in-progress base is complete.
           isCyclicRef(schema) ||
+          (schema is OneOfSchema && schema.shared.isNotEmpty) ||
           (schema is AllOfSchema && !isUntypedSchema(schema)),
     );
     if (sibling != null &&
@@ -578,6 +581,9 @@ final class SchemaParser {
       }
       final owner = union.name ?? key;
       final done = applied[owner] ??= _applyShared(union, owner, result);
+      _hoisted.forEach(
+        (name, schema) => result.putIfAbsent(name, () => schema),
+      );
       result[key] = OneOfSchema(
         name: union.name,
         description: union.description,
@@ -624,7 +630,13 @@ final class SchemaParser {
         variants.add(variant);
         continue;
       }
-      if (_addsNothing(target, union.shared, union.discriminatorPropertyName)) {
+      final at = '#/components/schemas/$owner';
+      if (_addsNothing(
+        target,
+        union.shared,
+        union.discriminatorPropertyName,
+        at,
+      )) {
         variants.add(target);
         continue;
       }
@@ -639,8 +651,7 @@ final class SchemaParser {
         name: composed,
         description: target.description,
         isNullable: target.isNullable,
-        // An untyped branch adds no member.
-        schemas: [if (!isUntypedSchema(target)) target, ...union.shared],
+        schemas: _compose(target, union.shared, at, composed),
       );
       schemas[composed] = composite;
       variants.add(composite);
@@ -677,32 +688,66 @@ final class SchemaParser {
             _extends(member, name),
       );
 
-  /// Whether [variant] already has everything [shared] declares, with the same
-  /// type and at least as required. The [discriminator] property only has to be
-  /// there: a variant often narrows it.
+  /// The `allOf` members of [variant] composed with [shared]. The type of the
+  /// keys their patterns add, if new, is named after [composed], if given.
+  List<SchemaObject> _compose(
+    SchemaObject variant,
+    List<SchemaObject> shared,
+    String pointer, [
+    String? composed,
+  ]) {
+    // An untyped branch adds no member.
+    final members = [if (!isUntypedSchema(variant)) variant, ...shared];
+    final count = members.length;
+    _combinePatterns(members, pointer);
+    if (composed != null && members.length > count) {
+      members[0] = _nameMembers(members[0], composed);
+    }
+    return members;
+  }
+
+  /// Whether composing the union branch [variant] with the [shared] keywords
+  /// would change nothing in its class: the same properties, types,
+  /// requiredness, flags, defaults and undeclared keys. The type of the
+  /// discriminator property does not count: a variant often narrows it.
   bool _addsNothing(
     SchemaObject variant,
     List<SchemaObject> shared,
     String? discriminator,
+    String pointer,
   ) {
     if (isCyclicRef(variant)) return false;
     final own = flattenAllOf(AllOfSchema(schemas: [variant]));
     final extra = flattenAllOf(AllOfSchema(schemas: shared));
-    return extra.properties.values.every((property) {
-          final mine = own.properties[property.specName];
+    final composed = flattenAllOf(
+      AllOfSchema(schemas: _compose(variant, shared, pointer)),
+    );
+    String type(SchemaObject schema) => jsonEncode(_typeKey(schema));
+    String extraKeys(FlattenedAllOf flat) => switch (flat
+        .additionalProperties) {
+      final SchemaObject value => type(value),
+      true => 'open',
+      null when flat.properties.isEmpty => 'open',
+      _ => 'closed',
+    };
+    return composed.properties.values.every((property) {
+          final name = property.specName;
+          final mine = own.properties[name];
+          final theirs = extra.properties[name];
           return mine != null &&
-              (property.specName == discriminator ||
-                  jsonEncode(_typeKey(mine.schema)) ==
-                      jsonEncode(_typeKey(property.schema)));
+              mine.isReadOnly == property.isReadOnly &&
+              mine.isWriteOnly == property.isWriteOnly &&
+              own.required.contains(name) == composed.required.contains(name) &&
+              const ['default', 'nullDefault'].every(
+                (key) =>
+                    jsonEncode(mine.constraints[key]) ==
+                    jsonEncode(property.constraints[key]),
+              ) &&
+              (theirs == null ||
+                  name == discriminator ||
+                  type(mine.schema) == type(theirs.schema));
         }) &&
-        extra.required.every(
-          (name) =>
-              own.required.contains(name) ||
-              !own.properties.containsKey(name) &&
-                  !extra.properties.containsKey(name),
-        ) &&
-        (extra.additionalProperties is! SchemaObject ||
-            own.additionalProperties is SchemaObject);
+        extraKeys(own) == extraKeys(composed);
   }
 
   static String _notMerged(String subject) =>
@@ -737,6 +782,12 @@ final class SchemaParser {
         sourceSpan: _sourceMap.spanAt('$pointer/$keyword'),
       );
     }
+    if (keyword == 'anyOf' && raw.containsKey('oneOf')) {
+      warnings.add(
+        '${_describe(name, pointer)} has both "anyOf" and "oneOf": "oneOf" '
+        'is not part of the generated code.',
+      );
+    }
     final hasData =
         _addsFields(raw) || raw.containsKey('allOf') || raw[r'$ref'] is String;
     // Branches that only constrain what is beside them add no data.
@@ -750,12 +801,6 @@ final class SchemaParser {
         name,
         inherit: false,
         isParameter: false,
-      );
-    }
-    if (keyword == 'anyOf' && raw.containsKey('oneOf')) {
-      warnings.add(
-        '${_describe(name, pointer)} has both "anyOf" and "oneOf": "oneOf" '
-        'is not part of the generated code.',
       );
     }
     final type = raw['type'];
@@ -772,7 +817,7 @@ final class SchemaParser {
     }
     if (type == 'null' ||
         (type is List && type.isNotEmpty && type.every((t) => t == 'null'))) {
-      if (all.any(
+      if (parsed.nonNulls.any(
         (v) =>
             aliasTarget(v) is NullSchema ||
             isNullableThroughAliases(v) ||
@@ -976,11 +1021,11 @@ final class SchemaParser {
       if (shared.isNotEmpty) {
         if (!isCyclicRef(branch) && !_isObjectLike(branch)) {
           warnings.add(_notMerged(_describe(name, pointer)));
-        } else if (!_addsNothing(branch, shared, null)) {
+        } else if (!_addsNothing(branch, shared, null, pointer)) {
           return AllOfSchema(
             name: name,
             description: _descriptionOf(raw, name),
-            schemas: [branch, ...shared],
+            schemas: _compose(branch, shared, pointer),
             isNullable: isNullable,
           );
         }
@@ -1836,6 +1881,7 @@ final class SchemaParser {
     Iterable<ObjectSchema> objects(SchemaObject member) => switch (member) {
       ObjectSchema() => [member],
       AllOfSchema() when seen.add(member) => member.schemas.expand(objects),
+      OneOfSchema(:final shared) => shared.expand(objects),
       _ => const [],
     };
     final all = objects(schema).toList();

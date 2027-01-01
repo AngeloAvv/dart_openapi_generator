@@ -604,8 +604,9 @@ stay as they are and do not implement `Pet`. The sealed class has a getter for e
 property that has one name and type in all variants, so `pet.petId` needs no `switch`; a
 [lenient](#unknown-variants) union has none, since its unknown variant only holds the payload.
 
-- A branch that already has every shared property, with the same type and at least as
-  required (the discriminator property repeated, typically), is reused as it is.
+- A branch that the shared keywords would not change (the same properties, types,
+  requiredness, `readOnly` and `writeOnly` flags, defaults and extra keys), typically one
+  that only repeats the discriminator property, is reused as it is.
 - So is a branch that extends the union (`Cat: {allOf: [{$ref: Pet}, ...]}`).
 - An inline branch keeps its name (`PetVariant0`).
 - When no branch declares data of its own (`anyOf: [{required: [a]}, {required: [b]}]`),

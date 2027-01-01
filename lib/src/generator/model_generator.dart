@@ -204,21 +204,19 @@ final class ModelGenerator {
     SpecDocument document,
     Set<String> multipartBodies,
   ) {
-    bool hasFiles(SchemaObject? schema, Set<SchemaObject> visited) {
-      if (schema == null || !visited.add(schema)) return false;
-      return switch (schema) {
-        ObjectSchema(:final properties) => properties.any(
-          (p) => isBinarySchema(p.schema),
-        ),
-        AllOfSchema(:final schemas) => schemas.any((s) => hasFiles(s, visited)),
-        _ => false,
-      };
-    }
+    bool hasFiles(SchemaObject? schema) => switch (schema) {
+      ObjectSchema(:final properties) => properties.any(
+        (p) => isBinarySchema(p.schema),
+      ),
+      AllOfSchema() => flattenAllOf(
+        schema,
+      ).properties.values.any((p) => isBinarySchema(p.schema)),
+      _ => false,
+    };
 
     final withFiles = {
       for (final name in multipartBodies)
-        if (hasFiles(document.schemas[name], Set<SchemaObject>.identity()))
-          name,
+        if (hasFiles(document.schemas[name])) name,
     };
     final uses = nonMultipartUses([
       ...document.operations,
@@ -1258,6 +1256,7 @@ final class ModelGenerator {
       // A variant of the union it extends drops nothing.
       final extendsShared = member is OneOfSchema && member.shared.isNotEmpty;
       if (extendsShared &&
+          member.name != null &&
           _layout
               .unionsImplementedBy(specName)
               .contains(_registry.dartClassName(member.name!))) {

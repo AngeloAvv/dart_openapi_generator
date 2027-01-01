@@ -181,8 +181,13 @@ Map<String, Object?> _nearestDefaults(AllOfSchema schema) {
             found.putIfAbsent(specName, () => value);
           }
         }
-      } else if (declaration is AllOfSchema) {
-        for (final member in declaration.schemas) {
+      } else {
+        final members = switch (declaration) {
+          AllOfSchema(:final schemas) => schemas,
+          OneOfSchema(:final shared) => shared,
+          _ => const <SchemaObject>[],
+        };
+        for (final member in members) {
           if (member.name == null || _isTransparent(member)) {
             collect(member);
           } else {

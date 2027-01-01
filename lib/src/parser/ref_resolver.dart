@@ -447,17 +447,19 @@ final class RefResolver {
     if (raw[flag] == true) return true;
     final ref = raw[r'$ref'];
     if (ref is String) {
-      // Schema parsing follows the reference and ignores its `allOf`
-      // siblings, so they must not add a flag either.
       try {
         final pointer = location(ref, caller);
-        if (!seen.add(pointer)) return false;
-        final target = objectAt(pointer, caller);
-        return _declaresFlag(target, flag, pointer, seen);
+        if (seen.add(pointer) &&
+            _declaresFlag(objectAt(pointer, caller), flag, pointer, seen)) {
+          return true;
+        }
       } on OpenApiParseException {
         // Reported by the parse of the schema itself.
         return false;
       }
+      // Where the parser ignores the `allOf` beside a reference (3.0), it
+      // must not add a flag either.
+      if (!_schemaParser.extendsRef(raw)) return false;
     }
     final allOf = raw['allOf'];
     if (allOf is List) {
@@ -482,12 +484,15 @@ final class RefResolver {
     if (ref is String) {
       try {
         final pointer = location(ref, caller);
-        if (!seen.add(pointer)) return null;
-        return _defaultOf(objectAt(pointer, caller), pointer, seen);
+        if (seen.add(pointer)) {
+          final found = _defaultOf(objectAt(pointer, caller), pointer, seen);
+          if (found != null) return found;
+        }
       } on OpenApiParseException {
         // Reported by the parse of the schema itself.
         return null;
       }
+      if (!_schemaParser.extendsRef(raw)) return null;
     }
     if (raw['allOf'] case final List allOf) {
       for (final member in allOf.whereType<Map>()) {
@@ -515,12 +520,15 @@ final class RefResolver {
       if (ref is String) {
         try {
           final pointer = location(ref, caller);
-          if (!seen.add(pointer)) return null;
-          return reasonOf(objectAt(pointer, caller), pointer);
+          if (seen.add(pointer)) {
+            final reason = reasonOf(objectAt(pointer, caller), pointer);
+            if (reason != null) return reason;
+          }
         } on OpenApiParseException {
           // Reported by the parse of the schema itself.
           return null;
         }
+        if (!_schemaParser.extendsRef(raw)) return null;
       }
       if (throughAllOf) {
         if (raw['allOf'] case final List allOf) {
@@ -617,8 +625,17 @@ final class RefResolver {
     return value == false;
   }
 
-  Map<String, dynamic> objectAt(String pointer, String callerPointer) {
+  /// With [booleans], a boolean schema is read too: `true` as `{}`, `false` as
+  /// a schema that matches nothing.
+  Map<String, dynamic> objectAt(
+    String pointer,
+    String callerPointer, {
+    bool booleans = false,
+  }) {
     final current = valueAt(pointer, callerPointer);
+    if (booleans && current is bool) {
+      return {if (!current) 'not': <String, dynamic>{}};
+    }
     if (current is! Map) {
       throw OpenApiParseException(
         '\$ref target "$pointer" must be an object (map), '

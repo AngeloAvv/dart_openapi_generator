@@ -441,8 +441,11 @@ Set<String> _collectInlineMapValueModels(
         walk(items);
       case AllOfSchema(schemas: final members):
         members.forEach(walk);
-      case OneOfSchema(:final variants):
+      // A schema extending the union takes what is beside it, even when no
+      // variant does.
+      case OneOfSchema(:final variants, :final shared):
         variants.forEach(walk);
+        shared.forEach(walk);
       default:
         break;
     }

@@ -121,6 +121,7 @@ final class OpenApiParser {
       resolvedSchemas,
       refResolver.componentDefinitions(schemas),
       sourceMap,
+      schemaParser.extendsRef,
     );
     for (final MapEntry(key: name, value: schema) in promoted.entries) {
       // Operations resolve `$ref`s through the cache: they must get the

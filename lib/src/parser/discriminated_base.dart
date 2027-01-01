@@ -15,11 +15,16 @@ import 'source_map.dart';
 ///
 /// [rawSchemas] are the component schemas as written in the spec, where the
 /// `discriminator` is read from. A base nobody extends stays an object.
+/// [extendsRef] tells a `$ref` with keywords beside it from an alias.
 Map<String, SchemaObject> promoteDiscriminatedBases(
   Map<String, SchemaObject> schemas,
   Map<String, dynamic> rawSchemas, [
   SourceMap? sourceMap,
+  bool Function(Map raw)? extendsRef,
 ]) {
+  // Whether the component [raw] is only another name for the one it references.
+  bool isAlias(Object? raw) =>
+      raw is Map && raw[r'$ref'] is String && !(extendsRef?.call(raw) ?? false);
   final promoted = <String, SchemaObject>{};
   // A composition that wraps a single schema takes that schema's name (the
   // nullable `$ref` wrapper), so `Dog: {allOf: [{$ref: Animal}]}` is parsed as
@@ -66,7 +71,7 @@ Map<String, SchemaObject> promoteDiscriminatedBases(
       // the default and a mapping entry for the subtype share one variant.
       final seen = <String>{defaultName};
       var hop = rawSchemas[defaultName];
-      while (hop is Map && hop[r'$ref'] is String) {
+      while (hop is Map && isAlias(hop)) {
         final next = _specName(hop[r'$ref'] as String);
         if (!seen.add(next) || !extending.contains(next)) break;
         defaultName = next;
@@ -82,7 +87,7 @@ Map<String, SchemaObject> promoteDiscriminatedBases(
       // The default already carries the name of what it is an alias of.
       if (defaultName != null) defaultName,
       for (final other in extending)
-        if (mapping == null || !_isAlias(rawSchemas[other])) other,
+        if (mapping == null || !isAlias(rawSchemas[other])) other,
     ];
     final variants = <SchemaObject>[];
     final named = <String, SchemaObject>{};
@@ -137,12 +142,6 @@ bool _extends(AllOfSchema schema, String base, Set<SchemaObject> visited) {
     },
   );
 }
-
-/// Whether the component [raw] is only another name for the one it references.
-bool _isAlias(Object? raw) =>
-    raw is Map &&
-    raw[r'$ref'] is String &&
-    !const ['allOf', 'properties', 'required'].any(raw.containsKey);
 
 /// The mapping without the entries that point back at [base].
 Map<String, String>? _mapping(Object? raw, String base) {

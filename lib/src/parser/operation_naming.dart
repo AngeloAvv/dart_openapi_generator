@@ -1,3 +1,4 @@
+import '../model/all_of_flattening.dart';
 import '../model/media_type.dart';
 import '../model/schema_object.dart';
 import '../model/spec_document.dart';
@@ -118,8 +119,9 @@ Map<String, List<String>> nonMultipartUses(
           walk(items);
         case AllOfSchema(:final schemas):
           schemas.forEach(walk);
-        case OneOfSchema(:final variants):
+        case OneOfSchema(:final variants, :final shared):
           variants.forEach(walk);
+          shared.forEach(walk);
         default:
       }
     }
@@ -138,6 +140,8 @@ Map<String, List<String>> nonMultipartUses(
               }
             case AllOfSchema(:final schemas):
               schemas.forEach(parts);
+            case OneOfSchema(:final shared):
+              shared.forEach(parts);
             default:
           }
         }
@@ -176,22 +180,22 @@ List<OperationItem> withOwnMultipartModels(
   List<OperationItem> operations, {
   List<OperationItem> received = const [],
 }) {
-  bool hasFiles(SchemaObject schema, Set<SchemaObject> visited) {
-    if (!visited.add(schema)) return false;
-    return switch (schema) {
-      ObjectSchema(:final properties) => properties.any(
-        (p) => isBinarySchema(p.schema),
-      ),
-      AllOfSchema(:final schemas) => schemas.any((s) => hasFiles(s, visited)),
-      _ => false,
-    };
-  }
+  bool hasFiles(SchemaObject schema) => switch (schema) {
+    ObjectSchema(:final properties) => properties.any(
+      (p) => isBinarySchema(p.schema),
+    ),
+    // Keywords beside a union it extends are part of it too.
+    AllOfSchema() => flattenAllOf(
+      schema,
+    ).properties.values.any((p) => isBinarySchema(p.schema)),
+    _ => false,
+  };
 
   bool isFileModel(RequestBodyObject body) =>
       body.kind == MediaTypeKind.multipart &&
       body.schema != null &&
       body.schema!.name != null &&
-      hasFiles(body.schema!, Set<SchemaObject>.identity());
+      hasFiles(body.schema!);
 
   final candidates = <String>{
     for (final op in operations)
