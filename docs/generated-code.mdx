@@ -471,9 +471,9 @@ Cat:
 
 `Animal` becomes a `sealed class` that `Cat` and `Dog` implement, so a response typed as
 `Animal` decodes into the matching subtype, and each subtype keeps the properties it
-inherits and stays usable on its own. The variants are the schemas of `mapping`; without a
-`mapping`, they are the schemas extending the base and the discriminator value is the schema
-name. A base that no schema extends stays a plain class. The `Animal` payload itself, with
+inherits and stays usable on its own. Every schema extending the base is a variant, and the
+discriminator value is matched as described in [Discriminator values](#discriminator-values).
+A base that no schema extends stays a plain class. The `Animal` payload itself, with
 no subtype, is not a variant: an unknown value is an error, or an `Unknown<Name>` variant
 with [`unknown_discriminator`](/options-reference#unknown_discriminator) / `lenient_unions`
 (see [Unknown variants](#unknown-variants)).
@@ -513,6 +513,8 @@ sealed class Notification {
     return switch (json['type']!.toString()) {
       'email' => EmailNotification.fromJson(json),
       'push' => PushNotification.fromJson(json),
+      'EmailNotification' => EmailNotification.fromJson(json),
+      'PushNotification' => PushNotification.fromJson(json),
       final t => throw ArgumentError(
           'Unknown Notification discriminator value: $t (key: type)'),
     };
@@ -572,6 +574,57 @@ unions — the request and the response of one endpoint, typically:
 final class Customer implements RegisterRequest, RegisterResponse { ... }
 ```
 
+### Discriminator values
+
+A variant that is a `$ref` is matched by its schema name (the name in the spec, not the Dart
+one). `discriminator.mapping` only adds values: with `mapping: {kitty: '#/components/schemas/Cat'}`,
+`kitty` and `Cat` both decode as `Cat`, and a `Dog` that is not listed still decodes as `Dog`.
+A mapping key wins over a schema name: `{Dog: '#/components/schemas/Cat'}` decodes `Dog` as `Cat`.
+An inline branch has no name. `toJson` writes the value the object holds.
+
+### Keywords beside a union
+
+`properties`, `required`, `additionalProperties`, `patternProperties` and `allOf` declared
+next to `oneOf` or `anyOf` apply to every variant:
+
+```yaml
+Pet:
+  type: object
+  required: [petId]
+  properties: {petId: {type: integer}}
+  oneOf:
+    - $ref: '#/components/schemas/Cat'
+    - $ref: '#/components/schemas/Dog'
+  discriminator: {propertyName: kind}
+```
+
+`Pet` is a sealed class over `PetCat` and `PetDog`, which have the properties of `Cat` or
+`Dog` and of `Pet`; on a property both declare, the one of the branch wins. `Cat` and `Dog`
+stay as they are and do not implement `Pet`. The sealed class has a getter for every shared
+property that has one name and type in all variants, so `pet.petId` needs no `switch`; a
+[lenient](#unknown-variants) union has none, since its unknown variant only holds the payload.
+
+- A branch that already has every shared property, with the same type and at least as
+  required (the discriminator property repeated, typically), is reused as it is.
+- So is a branch that extends the union (`Cat: {allOf: [{$ref: Pet}, ...]}`).
+- An inline branch keeps its name (`PetVariant0`).
+- When no branch declares data of its own (`anyOf: [{required: [a]}, {required: [b]}]`),
+  there is no union: the class is the one of the shared properties.
+- A branch that is not an object (a string, an array, another union) is generated without
+  them, with a build warning. With both `oneOf` and `anyOf`, only `anyOf` is generated, with a
+  warning.
+
+From OpenAPI 3.1, these keywords beside a `$ref` (`properties`, `required`, `allOf`, ...)
+apply together with the referenced schema, as with `allOf: [{$ref: ...}]`. OpenAPI 3.0
+ignores them.
+
+### Boolean schemas
+
+`true` is the same as `{}`: an `Object?`. `false` matches no value: a property with it is left
+out of the model (the build fails if it is `required`), a `oneOf` or `anyOf` branch with it is
+dropped, and `items: false` is a `List<Object?>`. Anywhere else a value is needed (`allOf`, a
+parameter, a header, a media type, a union of only `false`) the build fails.
+
 ### Unknown variants
 
 By default a discriminator value the union has no variant for is an error. A client that is
@@ -595,6 +648,8 @@ sealed class Market {
     return switch (discriminator.toString()) {
       'football' => Football.fromJson(json),
       'tennis' => Tennis.fromJson(json),
+      'Football' => Football.fromJson(json),
+      'Tennis' => Tennis.fromJson(json),
       _ => UnknownMarket(json),
     };
   }

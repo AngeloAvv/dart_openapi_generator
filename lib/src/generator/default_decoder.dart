@@ -302,12 +302,18 @@ final class DefaultDecoder {
     final fallback = union.discriminatorDefaultMapping;
     if (tag == null && fallback == null) return null;
     final mapping = union.discriminatorMapping;
+    // Like the generated `fromJson`: a `mapping` entry, else the component
+    // name of a variant.
     final name =
-        mapping != null
-            ? mapping[tag]?.split('/').last
-            : variants.contains(tag)
-            ? tag
-            : null;
+        mapping?[tag]?.split('/').last ??
+        variants
+            .where(
+              (v) =>
+                  _variants[v] is! InlineObjectBranch &&
+                  _variants[v] is! ValueBranch &&
+                  union.implicitNameOf(v) == tag,
+            )
+            .firstOrNull;
     if (name ?? fallback case final target?) return variant(target);
     return _plan.unknownVariantOf(specName) == null
         ? null

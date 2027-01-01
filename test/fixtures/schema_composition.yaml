@@ -1,0 +1,270 @@
+openapi: 3.1.0
+info: {title: Schema composition, version: '1'}
+paths:
+  /pets:
+    get:
+      operationId: getPet
+      responses:
+        '200':
+          description: A pet declared inline.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [petId]
+                properties: {petId: {type: integer}}
+                oneOf:
+                  - $ref: '#/components/schemas/Cat'
+                  - $ref: '#/components/schemas/Dog'
+    put:
+      operationId: putPet
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Base'
+              properties: {extra: {type: string}}
+      responses:
+        '204': {description: Done}
+  /booleans:
+    post:
+      operationId: sendBooleans
+      parameters:
+        - {name: q, in: query, schema: true}
+        - name: filter
+          in: query
+          content: {application/json: {schema: true}}
+      requestBody:
+        content: {application/json: {schema: true}}
+      responses:
+        '200':
+          description: Anything.
+          headers:
+            X-Any: {schema: true}
+          content: {application/json: {schema: true}}
+components:
+  schemas:
+    Cat:
+      type: object
+      required: [kind]
+      properties: {kind: {type: string}, meows: {type: boolean}}
+    Dog:
+      type: object
+      required: [kind]
+      properties: {kind: {type: string}, barks: {type: boolean}}
+    Base:
+      type: object
+      properties: {b: {type: string}}
+
+    # Properties beside a union.
+    Pet:
+      type: object
+      required: [petId]
+      properties:
+        petId: {type: integer}
+        status: {type: string, enum: [sold, available]}
+      oneOf:
+        - $ref: '#/components/schemas/Cat'
+        - $ref: '#/components/schemas/Dog'
+      discriminator: {propertyName: kind}
+    AnyPet:
+      type: object
+      required: [petId]
+      properties: {petId: {type: integer}}
+      anyOf:
+        - $ref: '#/components/schemas/Cat'
+        - $ref: '#/components/schemas/Dog'
+    MappedPet:
+      type: object
+      properties: {petId: {type: integer}}
+      oneOf:
+        - $ref: '#/components/schemas/Cat'
+        - $ref: '#/components/schemas/Dog'
+      discriminator:
+        propertyName: kind
+        mapping: {kitty: '#/components/schemas/Cat'}
+    # Only the discriminator is repeated: the components are reused.
+    RepeatedPet:
+      type: object
+      required: [kind]
+      properties: {kind: {type: string}}
+      oneOf:
+        - $ref: '#/components/schemas/Cat'
+        - $ref: '#/components/schemas/Dog'
+      discriminator: {propertyName: kind}
+    NullablePet:
+      type: object
+      properties: {petId: {type: integer}}
+      oneOf:
+        - $ref: '#/components/schemas/Cat'
+        - $ref: '#/components/schemas/Dog'
+        - {type: 'null'}
+    InlinePet:
+      type: object
+      required: [petId]
+      properties: {petId: {type: integer}}
+      oneOf:
+        - type: object
+          required: [wings]
+          properties: {wings: {type: integer}}
+        - type: object
+          required: [fins]
+          properties: {fins: {type: integer}}
+
+    # Both branches match a large payload: the wider one is tried first.
+    Small:
+      required: [size]
+      properties: {size: {type: string}}
+    Large:
+      required: [size, weight]
+      properties: {size: {type: string}, weight: {type: string}}
+    Ordered:
+      required: [id]
+      properties: {id: {type: string}}
+      oneOf:
+        - $ref: '#/components/schemas/Small'
+        - $ref: '#/components/schemas/Large'
+
+    # Subtypes that extend the union they are branches of.
+    Shape:
+      type: object
+      required: [kind, id]
+      properties: {kind: {type: string}, id: {type: string}}
+      oneOf:
+        - $ref: '#/components/schemas/Circle'
+        - $ref: '#/components/schemas/Square'
+      discriminator: {propertyName: kind}
+    Circle:
+      allOf:
+        - $ref: '#/components/schemas/Shape'
+        - type: object
+          properties: {radius: {type: number}}
+    Square:
+      allOf:
+        - $ref: '#/components/schemas/Shape'
+
+    # allOf beside a union.
+    BasePet:
+      allOf:
+        - $ref: '#/components/schemas/Base'
+      oneOf:
+        - $ref: '#/components/schemas/Cat'
+        - $ref: '#/components/schemas/Dog'
+    BaseAnyPet:
+      allOf:
+        - $ref: '#/components/schemas/Base'
+      anyOf:
+        - $ref: '#/components/schemas/Cat'
+        - $ref: '#/components/schemas/Dog'
+    FullPet:
+      allOf:
+        - $ref: '#/components/schemas/Base'
+      properties: {petId: {type: integer}}
+      oneOf:
+        - $ref: '#/components/schemas/Cat'
+        - $ref: '#/components/schemas/Dog'
+    # Branches that only constrain.
+    Contact:
+      type: object
+      properties: {email: {type: string}, phone: {type: string}}
+      anyOf:
+        - required: [email]
+        - required: [phone]
+    # Not representable.
+    Text:
+      properties: {b: {type: string}}
+      oneOf:
+        - {type: string}
+        - $ref: '#/components/schemas/Cat'
+    Both:
+      anyOf: [$ref: '#/components/schemas/Cat']
+      oneOf: [$ref: '#/components/schemas/Dog']
+
+    # Keywords beside a $ref.
+    Extended:
+      $ref: '#/components/schemas/Base'
+      required: [extra]
+      properties: {extra: {type: string}}
+    Composed:
+      $ref: '#/components/schemas/Base'
+      allOf: [$ref: '#/components/schemas/Cat']
+    RefPet:
+      $ref: '#/components/schemas/Base'
+      oneOf:
+        - $ref: '#/components/schemas/Cat'
+        - $ref: '#/components/schemas/Dog'
+    Holder:
+      type: object
+      properties:
+        pet:
+          properties: {petId: {type: integer}}
+          oneOf:
+            - $ref: '#/components/schemas/Cat'
+            - $ref: '#/components/schemas/Dog'
+        same: {$ref: '#/components/schemas/Base', description: Only annotated}
+        more:
+          $ref: '#/components/schemas/Base'
+          properties: {c: {type: integer}}
+        list:
+          type: array
+          items:
+            $ref: '#/components/schemas/Base'
+            properties: {d: {type: integer}}
+
+    # Partial mappings.
+    Partial:
+      oneOf:
+        - $ref: '#/components/schemas/Cat'
+        - $ref: '#/components/schemas/Dog'
+      discriminator:
+        propertyName: kind
+        mapping: {kitty: '#/components/schemas/Cat'}
+    AnyPartial:
+      anyOf:
+        - $ref: '#/components/schemas/Cat'
+        - $ref: '#/components/schemas/Dog'
+      discriminator:
+        propertyName: kind
+        # The explicit key wins over the name of Dog.
+        mapping: {Dog: '#/components/schemas/Cat'}
+    Animal:
+      type: object
+      required: [kind]
+      properties: {kind: {type: string}}
+      discriminator:
+        propertyName: kind
+        mapping: {kitty: '#/components/schemas/Lion'}
+    Lion:
+      allOf: [$ref: '#/components/schemas/Animal']
+    Bear:
+      allOf:
+        - $ref: '#/components/schemas/Animal'
+        - type: object
+          properties: {honey: {type: boolean}}
+
+    # Boolean schemas.
+    Anything: true
+    Never: false
+    Unused: false
+    Booleans:
+      type: object
+      properties:
+        x: true
+        y: {$ref: '#/components/schemas/Anything'}
+        gone: false
+        goneToo: {$ref: '#/components/schemas/Never'}
+        list: {type: array, items: true}
+        nothing: {type: array, items: false}
+        map: {type: object, additionalProperties: true}
+    Choice:
+      oneOf:
+        - $ref: '#/components/schemas/Cat'
+        - false
+        - $ref: '#/components/schemas/Never'
+        - $ref: '#/components/schemas/Dog'
+    Loose:
+      anyOf: [{type: string}, true]
+    AllTrue:
+      allOf:
+        - true
+        - $ref: '#/components/schemas/Base'

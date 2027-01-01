@@ -74,16 +74,15 @@ Map<String, SchemaObject> promoteDiscriminatedBases(
       }
     }
 
-    // The mapped schemas decide when there is a mapping, otherwise every
-    // schema extending the base is a variant named after itself.
+    // Every schema extending the base is a variant, and `mapping` only adds
+    // values to their names. An alias of a variant is no other one.
     final targets = [
       if (mapping != null)
-        for (final target in mapping.values) _specName(target)
-      else
-        ...extending,
-      // The default extends the base, so it is a variant even when the
-      // mapping does not list it.
+        for (final target in mapping.values) _specName(target),
+      // The default already carries the name of what it is an alias of.
       if (defaultName != null) defaultName,
+      for (final other in extending)
+        if (mapping == null || !_isAlias(rawSchemas[other])) other,
     ];
     final variants = <SchemaObject>[];
     final named = <String, SchemaObject>{};
@@ -138,6 +137,12 @@ bool _extends(AllOfSchema schema, String base, Set<SchemaObject> visited) {
     },
   );
 }
+
+/// Whether the component [raw] is only another name for the one it references.
+bool _isAlias(Object? raw) =>
+    raw is Map &&
+    raw[r'$ref'] is String &&
+    !const ['allOf', 'properties', 'required'].any(raw.containsKey);
 
 /// The mapping without the entries that point back at [base].
 Map<String, String>? _mapping(Object? raw, String base) {

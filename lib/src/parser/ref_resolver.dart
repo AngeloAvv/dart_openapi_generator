@@ -92,7 +92,11 @@ final class RefResolver {
       final raw = entry.value;
       if (raw is! Map) continue;
       final ref = raw[r'$ref'];
-      if (ref is! String || ref.startsWith('#')) continue;
+      if (ref is! String ||
+          ref.startsWith('#') ||
+          _schemaParser.extendsRef(raw)) {
+        continue;
+      }
       var caller = '#/components/schemas/${_encode(entry.key)}';
       var target = location(ref, caller);
       // Stop at an existing binding, including a cycle. Resolution below
@@ -100,7 +104,9 @@ final class RefResolver {
       while (!target.startsWith('#') && !_pointerNames.containsKey(target)) {
         _pointerNames[target] = entry.key;
         (_imports[entry.key] ??= []).add(target);
-        final next = objectAt(target, caller)[r'$ref'];
+        final value = valueAt(target, caller);
+        if (value is! Map || _schemaParser.extendsRef(value)) break;
+        final next = value[r'$ref'];
         if (next is! String) break;
         caller = target;
         target = location(next, caller);
@@ -117,7 +123,7 @@ final class RefResolver {
     for (final entry in schemas.entries) {
       final imported = _imports[entry.key]?.last;
       final pointer = imported ?? '#/components/schemas/${_encode(entry.key)}';
-      final raw = imported == null ? entry.value : objectAt(pointer, pointer);
+      final raw = imported == null ? entry.value : valueAt(pointer, pointer);
       if (raw is! Map) continue;
       final discriminator = raw['discriminator'];
       if (discriminator is! Map) continue;
@@ -258,7 +264,11 @@ final class RefResolver {
 
     _inProgress.add(pointer);
     try {
-      final rawSchema = objectAt(pointer, callerPointer);
+      final value = valueAt(pointer, callerPointer);
+      final rawSchema =
+          value is bool
+              ? _schemaParser.schemaMap(value, callerPointer)
+              : objectAt(pointer, callerPointer);
       final hash = pointer.indexOf('#');
       final segments = pointer.substring(hash + 1).split('/');
       // A component schema keeps its key as its name, e.g.
@@ -537,10 +547,13 @@ final class RefResolver {
     while (true) {
       deprecated |= schema['deprecated'] == true;
       final ref = schema[r'$ref'];
-      if (ref is! String) break;
+      // What extends a schema is not an alias of it.
+      if (ref is! String || _schemaParser.extendsRef(schema)) break;
       final target = location(ref, pointer);
       if (!seen.add(target)) break;
-      schema = objectAt(target, pointer);
+      final next = valueAt(target, pointer);
+      if (next is! Map) break;
+      schema = next;
       pointer = target;
     }
     if (!deprecated) return null;
@@ -588,7 +601,38 @@ final class RefResolver {
     }
   }
 
+  /// Whether the schema [raw], itself or through its `$ref`s, is the boolean
+  /// `false`, which no value matches.
+  bool isNever(Object? raw, String callerPointer) {
+    var value = raw;
+    var pointer = callerPointer;
+    final seen = <String>{};
+    while (value is Map && value[r'$ref'] is String) {
+      // What is beside the reference can only narrow it further.
+      final target = location(value[r'$ref'] as String, pointer);
+      if (!seen.add(target)) return false;
+      value = valueAt(target, pointer);
+      pointer = target;
+    }
+    return value == false;
+  }
+
   Map<String, dynamic> objectAt(String pointer, String callerPointer) {
+    final current = valueAt(pointer, callerPointer);
+    if (current is! Map) {
+      throw OpenApiParseException(
+        '\$ref target "$pointer" must be an object (map), '
+        'but found ${current.runtimeType}.',
+        jsonPointer: callerPointer,
+        sourceSpan: _sourceMap.spanAt(callerPointer),
+      );
+    }
+    if (!pointer.startsWith('#')) documents!.targets.add(current);
+    return Map<String, dynamic>.from(current);
+  }
+
+  /// The value at [pointer], of any type.
+  Object? valueAt(String pointer, String callerPointer) {
     final hash = pointer.indexOf('#');
     final file = pointer.substring(0, hash);
     final segments = pointer.substring(hash + 1).split('/').skip(1);
@@ -648,15 +692,6 @@ final class RefResolver {
       current = current[unescaped];
     }
 
-    if (current is! Map) {
-      throw OpenApiParseException(
-        '\$ref target "$pointer" must be an object (map), '
-        'but found ${current.runtimeType}.',
-        jsonPointer: callerPointer,
-        sourceSpan: _sourceMap.spanAt(callerPointer),
-      );
-    }
-    if (file.isNotEmpty) documents!.targets.add(current);
-    return Map<String, dynamic>.from(current);
+    return current;
   }
 }

@@ -34,6 +34,9 @@ final class SpecDocument {
   /// `description`.
   final Map<String, String?> deprecatedSchemas;
 
+  /// What the parser could not represent, for the build log.
+  final List<String> warnings;
+
   const SpecDocument({
     required this.specVersion,
     required this.title,
@@ -44,6 +47,7 @@ final class SpecDocument {
     this.receivedOperations = const [],
     required this.securitySchemes,
     this.deprecatedSchemas = const {},
+    this.warnings = const [],
   });
 }
 

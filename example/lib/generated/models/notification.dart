@@ -14,6 +14,8 @@ sealed class Notification {
     return switch (discriminator.toString()) {
       'email' => EmailNotification.fromJson(json),
       'push' => PushNotification.fromJson(json),
+      'EmailNotification' => EmailNotification.fromJson(json),
+      'PushNotification' => PushNotification.fromJson(json),
       final t => throw ArgumentError(
           'Unknown Notification discriminator value: $t (key: type)'),
     };
