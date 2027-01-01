@@ -39,10 +39,8 @@ typedef _EventData =
       (Map<String, dynamic>, String)? orNull,
     });
 
-/// One form of an event: its properties, the names it can have (null for any)
-/// and its `data`, if declared.
-typedef _EventVariant =
-    ({Set<String> fields, Set<String>? names, _EventData? data});
+/// The names an event can have (null for any) and its `data`, if declared.
+typedef _EventVariant = ({Set<String>? names, _EventData? data});
 
 typedef _Parameters = Map<(String, String), ParameterObject Function()>;
 
@@ -1247,8 +1245,7 @@ final class OperationParser {
     var isJson = !isEvents;
     var mixedData = false;
     if (isEvents) {
-      final variants = _eventVariants(raw, source, const {});
-      final fields = {for (final v in variants) ...v.fields};
+      final (fields, variants) = _eventVariants(raw, source);
       if (fields.isNotEmpty && fields.every(_kEventFields.contains)) {
         final data = <_EventData>[];
         final types = <(Set<String>?, int)>[
@@ -1375,90 +1372,106 @@ final class OperationParser {
     );
   }
 
-  /// The forms an event of the schema [raw] can take: one, or one per member
-  /// of its `oneOf` or `anyOf`. What a member does not declare is taken from
-  /// the schema around it.
-  List<_EventVariant> _eventVariants(
+  /// The fields of the event and the forms it can take. Only the union of
+  /// all fields matters. Keeping it separate lets repeated paths to the same
+  /// names and data collapse at each composition, before the next product.
+  (Set<String>, Set<_EventVariant>) _eventVariants(
     Map<String, dynamic> raw,
     String pointer,
-    Set<String> parents,
   ) {
-    _EventVariant merge(_EventVariant outer, _EventVariant inner) => (
-      fields: {...outer.fields, ...inner.fields},
-      names: inner.names ?? outer.names,
-      data: inner.data ?? outer.data,
-    );
+    final fields = <String>{};
+    final completed = <String, Set<_EventVariant>>{};
+    final parents = <String>{};
+    final cyclic = <String>{};
 
-    final (schema, source) = _followRefs(raw, pointer, 'schema');
-    if (parents.contains(source)) return const [];
-    final visited = {...parents, source};
+    Set<_EventVariant> combine(
+      Set<_EventVariant> outer,
+      Set<_EventVariant> inner,
+    ) =>
+        inner.isEmpty
+            ? outer
+            : {
+              for (final a in outer)
+                for (final b in inner)
+                  (names: b.names ?? a.names, data: b.data ?? a.data),
+            };
 
-    final properties = schema['properties'];
-    var variants = <_EventVariant>[
-      (
-        fields: {
-          if (properties is Map) ...properties.keys.map((k) => k.toString()),
-        },
-        names: switch (properties) {
-          {'event': final Map event} => _eventNames(
-            Map.from(event),
-            '$source/properties/event',
-          ),
-          _ => null,
-        },
-        data: switch (properties) {
-          {'data': final Map data} => _eventContent(
-            Map.from(data),
-            '$source/properties/data',
-          ),
-          _ => null,
-        },
-      ),
-    ];
-    if (schema['allOf'] case final List members) {
-      for (final (index, member) in members.indexed) {
-        if (member is! Map) continue;
-        final found = _eventVariants(
-          Map.from(member),
-          '$source/allOf/$index',
-          visited,
-        );
-        if (found.isEmpty) continue;
-        variants = [
-          for (final outer in variants)
-            for (final inner in found) merge(outer, inner),
-        ];
+    Set<_EventVariant> visit(
+      Map<String, dynamic> raw,
+      String pointer,
+      Map<String, Set<_EventVariant>> siblings,
+    ) {
+      final (schema, source) = _followRefs(raw, pointer, 'schema');
+      if (completed[source] ?? siblings[source] case final known?) return known;
+      if (!parents.add(source)) {
+        // Cutting a cycle gives a different result depending on where we
+        // entered it. Only siblings with the same parents can share it.
+        cyclic.addAll(parents.skipWhile((parent) => parent != source));
+        return const {};
       }
-    }
-    for (final key in const ['oneOf', 'anyOf']) {
-      if (schema[key] case final List members) {
-        final found = [
-          for (final (index, member) in members.indexed)
-            if (member is Map && member['type'] != 'null')
-              for (final variant in _eventVariants(
-                Map.from(member),
-                '$source/$key/$index',
-                visited,
-              ))
-                merge((
-                  fields: const {},
-                  names: _discriminatorNames(
-                    schema['discriminator'],
-                    '$source/discriminator',
-                    member,
-                    '$source/$key/$index',
-                  ),
-                  data: null,
-                ), variant),
-        ];
-        if (found.isEmpty) continue;
-        variants = [
-          for (final outer in variants)
-            for (final inner in found) merge(outer, inner),
-        ];
+
+      final properties = schema['properties'];
+      if (properties is Map) fields.addAll(properties.keys.map((k) => '$k'));
+      var variants = <_EventVariant>{
+        (
+          names: switch (properties) {
+            {'event': final Map event} => _eventNames(
+              Map.from(event),
+              '$source/properties/event',
+            ),
+            _ => null,
+          },
+          data: switch (properties) {
+            {'data': final Map data} => _eventContent(
+              Map.from(data),
+              '$source/properties/data',
+              <String>{},
+            ),
+            _ => null,
+          },
+        ),
+      };
+      final children = <String, Set<_EventVariant>>{};
+      if (schema['allOf'] case final List members) {
+        for (final (index, member) in members.indexed) {
+          if (member is! Map) continue;
+          final found = visit(
+            Map.from(member),
+            '$source/allOf/$index',
+            children,
+          );
+          variants = combine(variants, found);
+        }
       }
+      for (final key in const ['oneOf', 'anyOf']) {
+        if (schema[key] case final List members) {
+          final found = <_EventVariant>{};
+          for (final (index, member) in members.indexed) {
+            if (member is! Map || member['type'] == 'null') continue;
+            final child = '$source/$key/$index';
+            final choices = visit(Map.from(member), child, children);
+            if (choices.isEmpty) continue;
+            final names = _discriminatorNames(
+              schema['discriminator'],
+              '$source/discriminator',
+              member,
+              child,
+            );
+            for (final variant in choices) {
+              found.add((names: variant.names ?? names, data: variant.data));
+            }
+          }
+          variants = combine(variants, found);
+        }
+      }
+      parents.remove(source);
+      final cache = cyclic.contains(source) ? siblings : completed;
+      cache[source] = variants;
+      return variants;
     }
-    return variants;
+
+    final variants = visit(raw, pointer, {});
+    return (fields, variants);
   }
 
   /// The values the `event` property [raw] is limited to, if it is.
@@ -1508,8 +1521,19 @@ final class OperationParser {
 
   /// What the `data` property [raw] of an event holds: the `contentSchema` of
   /// a string of JSON, else the property itself.
-  _EventData _eventContent(Map<String, dynamic> raw, String pointer) {
+  _EventData _eventContent(
+    Map<String, dynamic> raw,
+    String pointer,
+    Set<String> visited,
+  ) {
     final (target, source) = _followRefs(raw, pointer, 'schema');
+    if (!visited.add(source)) {
+      throw OpenApiParseException(
+        'Circular event data schema while resolving "$source".',
+        jsonPointer: pointer,
+        sourceSpan: _sourceMap.spanAt(pointer),
+      );
+    }
     final mediaType = target['contentMediaType'];
     if (mediaType is String &&
         classifyMediaType(mediaType) == MediaTypeKind.json) {
@@ -1532,6 +1556,7 @@ final class OperationParser {
           final content = _eventContent(
             Map.from(member),
             '$source/$key/$index',
+            visited,
           );
           // Beside a string of JSON, `null` is an event without data.
           if (content.isJson || members.length == 1) return content;
