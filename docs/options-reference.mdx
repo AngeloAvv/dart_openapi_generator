@@ -40,6 +40,11 @@ targets:
   `'PetstoreClient'`.
 </Property>
 
+<Property name="http_client" type="String">
+  What the generated client sends its requests through — `'dio'` (default) or `'http'`, for
+  `package:http`. See [http_client](#http_client-1) below.
+</Property>
+
 <Property name="date_time_converter" type="String">
   Strategy for serializing `string` + `format: date-time` schema fields — `'iso8601'` (default) or
   `'timestamp'`. See [DateTimeConverter](#date_time_converter-1) below.
@@ -177,6 +182,30 @@ targets:
 ```
 
 Header parameters stay `String`.
+
+## http_client
+
+Selects the package the generated [transport](/advanced#http-transport) uses. Only the adapter of that
+package is generated; services and models are the same for both.
+
+| Value | Generates | Package to add |
+|-------|-----------|----------------|
+| `dio` (default) | `dio_transport.dart` | [`dio`](https://pub.dev/packages/dio) `^5.5.0` |
+| `http` | `http_transport.dart` | [`http`](https://pub.dev/packages/http) `^1.5.0` |
+
+```yaml title="build.yaml"
+targets:
+  $default:
+    builders:
+      dart_openapi_generator:
+        options:
+          input_spec: "openapi/api.yaml"
+          output_dir: "lib/generated"
+          http_client: "http"
+```
+
+The package has to be in the `pubspec.yaml` of your project: the build fails when it is not, even if
+another package brings it along. See [Dio or http](/advanced#dio-or-http) for the differences.
 
 ## model_class_modifier
 

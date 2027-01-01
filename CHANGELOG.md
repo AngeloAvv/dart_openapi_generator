@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Streamed responses.** `itemSchema` (OpenAPI 3.2) types the items of a response, and `ApiServerSentEvent<T>` exposes `data`, `event`, `id` and `retry` of a server-sent event. Items are decoded as they arrive. Cancelling the subscription closes the connection, and the existing `cancelToken` works too. A `receiveTimeout` argument, without a limit by default, keeps a quiet stream open. A response that also declares JSON keeps its method, and each stream gets one of its own (`chatEventStream`). Events with a type of `data` each are a sealed union, decoded by the name of the event. ([#62](https://github.com/AngeloAvv/dart_openapi_generator/issues/62))
 
 - **A transport between the generated code and Dio.** The services send an `ApiRequest` through an `ApiTransport`, and `dio_transport.dart` is the only generated file that imports Dio. A client takes any `ApiTransport`, a fake one in a test for example. An `ApiInterceptor` wraps the whole exchange, so it can also retry a request, multipart ones included, or answer it. ([#151](https://github.com/AngeloAvv/dart_openapi_generator/issues/151))
+- **`http_client: http` sends the requests through `package:http`.** The option is `dio` by default. Only the transport changes: services, models, interceptors and exceptions are the same. `HttpTransport` takes any `Client`, such as those of `cupertino_http` and `cronet_http`, and streams responses on the web. It needs `http` 1.5.0 or later. ([#152](https://github.com/AngeloAvv/dart_openapi_generator/issues/152))
 
 ### Changed (breaking)
 
@@ -40,8 +41,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
   Other differences:
 
-  - Dio 5.5.0 or later is needed.
-  - A schema named like one of the new types (`ApiTransport`, `ApiRequest`, `ApiRawResponse`, `ApiResponseType`, `ApiValidateStatus`, `ApiProgressCallback`, `ApiListFormat`, `ApiListParam`, `ApiBody`, `ApiJsonBody`, `ApiFormBody`, `ApiMultipartBody`, `ApiRawBody`, `ApiMultipartFile`, `ApiCancelToken`, `ApiHandler`, `ApiInterceptor`, `DioTransport`) gets a numeric suffix, and a `client_name` of one of those fails the build.
+  - Dio 5.5.0 or later is needed, in the `pubspec.yaml` of the project: the build fails when it only comes with another package.
+  - A schema named like one of the new types (`ApiTransport`, `ApiRequest`, `ApiRawResponse`, `ApiResponseType`, `ApiValidateStatus`, `ApiProgressCallback`, `ApiListFormat`, `ApiListParam`, `ApiBody`, `ApiJsonBody`, `ApiFormBody`, `ApiMultipartBody`, `ApiRawBody`, `ApiMultipartFile`, `ApiCancelToken`, `ApiHandler`, `ApiInterceptor`, `DioTransport`, `HttpTransport`) gets a numeric suffix, and a `client_name` of one of those fails the build.
   - The `responseType` of the `BaseOptions` no longer changes how a JSON response is read.
 
   ([#151](https://github.com/AngeloAvv/dart_openapi_generator/issues/151))

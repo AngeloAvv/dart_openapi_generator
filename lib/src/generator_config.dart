@@ -3,6 +3,7 @@ import 'package:build/build.dart';
 import 'date_time_converter.dart';
 import 'date_type.dart';
 import 'decimal_type.dart';
+import 'http_client_type.dart';
 import 'model_class_modifier.dart';
 import 'unknown_discriminator.dart';
 import 'uuid_type.dart';
@@ -37,6 +38,10 @@ final class GeneratorConfig {
 
   /// Dart type of `format: date`; `date-time` is [dateTimeConverter]'s.
   final DateType dateType;
+
+  /// The HTTP client of the generated transport, which must be in the
+  /// project's dependencies.
+  final HttpClientType httpClient;
   final bool debugLogging;
 
   const GeneratorConfig({
@@ -51,6 +56,7 @@ final class GeneratorConfig {
     this.uuidType = UuidType.uuidValue,
     this.decimalType = DecimalType.decimal,
     this.dateType = DateType.dateTime,
+    this.httpClient = HttpClientType.dio,
   });
 
   factory GeneratorConfig.fromBuilderOptions(BuilderOptions options) {
@@ -94,6 +100,7 @@ final class GeneratorConfig {
       uuidType: _readUuidType(config['uuid_type']),
       decimalType: _readDecimalType(config['decimal_type']),
       dateType: _readDateType(config['date_type']),
+      httpClient: _readHttpClient(config['http_client']),
       debugLogging: (config['debug_logging'] as bool?) ?? false,
     );
   }
@@ -188,6 +195,13 @@ final class GeneratorConfig {
 
   static DateType _readDateType(Object? raw) =>
       _readChoice('date_type', raw, _dateTypeNames, DateType.dateTime);
+
+  static HttpClientType _readHttpClient(Object? raw) => _readChoice(
+    'http_client',
+    raw,
+    HttpClientType.values.asNameMap(),
+    HttpClientType.dio,
+  );
 
   static T _readChoice<T>(
     String option,

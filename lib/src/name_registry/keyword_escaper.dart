@@ -84,11 +84,12 @@ const Set<String> kRuntimeClassNames = {
   'ApiHandler',
   'ApiInterceptor',
   'DioTransport',
+  'HttpTransport',
 };
 
 /// Names the generated code refers to without a prefix and that a schema
 /// class must therefore not take: the Dart core types it spells out. The
-/// exports of `package:dio` are not among them: no generated service or model
+/// exports of the HTTP client are not among them: no generated service or model
 /// imports it.
 const Set<String> kReservedClassNames = {
   ...kRuntimeClassNames,

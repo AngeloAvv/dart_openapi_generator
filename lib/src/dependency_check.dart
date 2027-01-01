@@ -1,8 +1,11 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:yaml/yaml.dart';
+
 import 'decimal_type.dart';
 import 'generator_config.dart';
+import 'http_client_type.dart';
 import 'uuid_type.dart';
 
 /// Fails the build when [spec] uses `format: uuid` or `format: decimal`, the
@@ -63,6 +66,42 @@ void checkStrongTypeDependencies(
             'to your dependencies (then run `dart pub get`), or set '
             '`${r.option}: string` in the builder options of build.yaml.',
     ].join('\n'),
+  );
+}
+
+/// Fails the build when the project does not depend on the package of the
+/// `http_client` option, which the generated code imports.
+///
+/// The `pubspec.yaml` at [pubspecPath] is read, not the package config: another
+/// package often brings `http` along, and a project must not import what it
+/// does not declare. Without a pubspec to read the check is skipped.
+void checkHttpClientDependency(
+  GeneratorConfig config, {
+  String pubspecPath = 'pubspec.yaml',
+}) {
+  final file = File(pubspecPath);
+  if (!file.existsSync()) return;
+  final Object? pubspec;
+  try {
+    pubspec = loadYaml(file.readAsStringSync());
+  } on Object {
+    return;
+  }
+  if (pubspec is! Map) return;
+  final package = config.httpClient.name;
+  for (final section in const ['dependencies', 'dev_dependencies']) {
+    final packages = pubspec[section];
+    if (packages is Map && packages.containsKey(package)) return;
+  }
+  final (constraint, other) = switch (config.httpClient) {
+    HttpClientType.dio => ('^5.5.0', HttpClientType.http),
+    HttpClientType.http => ('^1.5.0', HttpClientType.dio),
+  };
+  throw ArgumentError(
+    'dart_openapi_generator: the generated code sends its requests through '
+    '"$package", which is not a dependency of this project. Add '
+    '`$package: $constraint` to your dependencies (then run `dart pub get`), '
+    'or set `http_client: ${other.name}` in the builder options of build.yaml.',
   );
 }
 

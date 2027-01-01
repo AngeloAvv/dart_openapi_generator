@@ -2,7 +2,7 @@
 
 [![pub](https://img.shields.io/pub/v/dart_openapi_generator.svg)](https://pub.dev/packages/dart_openapi_generator)
 
-A native-Dart `build_runner` builder that reads a local OpenAPI 3.x spec and generates model classes and API service classes that send their requests through Dio. No Mustache templates. Generated code looks like hand-written Dart.
+A native-Dart `build_runner` builder that reads a local OpenAPI 3.x spec and generates model classes and API service classes that send their requests through Dio or `package:http`. No Mustache templates. Generated code looks like hand-written Dart.
 
 Add as a **dev dependency** only — it is never in your app's runtime dependency tree.
 
@@ -24,7 +24,7 @@ Caching and cleanup of stale outputs are handled by build_runner's own increment
 ```yaml
 # pubspec.yaml
 dependencies:
-  dio: ^5.5.0
+  dio: ^5.5.0 # or http: ^1.5.0, with `http_client: http`
 
 dev_dependencies:
   dart_openapi_generator: ^0.8.1
@@ -97,6 +97,7 @@ All parameters are set in the `options:` block of your `build.yaml` (see [Setup]
 | `uuid_type` | `String` | `'uuid_value'` | Dart type of `format: uuid`. `'uuid_value'` → `UuidValue` from `package:uuid` (add `uuid: ^4.5.0` to your dependencies); `'string'` → `String`. A spec that uses the format without the package fails the build with the fix to apply |
 | `decimal_type` | `String` | `'decimal'` | Dart type of `format: decimal`, on `type: string` and `type: number`. `'decimal'` → `Decimal` from `package:decimal` (add `decimal: ^3` to your dependencies); `'string'` → `String` (`double` for `type: number`, or `num` for typed inline map values and extra values in models they reach). Same dependency check as `uuid_type` |
 | `date_type` | `String` | `'date_time'` | Dart type of `format: date`. `'date_time'` → a `DateTime` at UTC midnight, written as `yyyy-MM-dd`; `'string'` → a `String`. `date_time_converter` only applies to `date-time` |
+| `http_client` | `String` | `'dio'` | What the requests are sent through: `'dio'` or `'http'` (`package:http`). Add the package to your dependencies: the build fails without it — see [HTTP transport](https://docs.page/angeloavv/dart_openapi_generator/advanced#http-transport) |
 | `model_class_modifier` | `String` | `'final'` | Class modifier on generated models. `'none'` drops it so models can be mocked — see [Testing](https://docs.page/angeloavv/dart_openapi_generator/advanced#testing) |
 | `unknown_discriminator` | `String` | `'strict'` | What `fromJson` does with a discriminator value the `oneOf` has no variant for. `'strict'` throws an `ArgumentError`; `'lenient'` returns the union's generated `Unknown<Name>` variant, which keeps the raw payload — see [Unknown variants](https://docs.page/angeloavv/dart_openapi_generator/generated-code#unknown-variants) |
 | `lenient_unions` | `List<String>` | `[]` | Schema names of the `oneOf` unions that are lenient, even when `unknown_discriminator` is `'strict'`. A name that is not a `oneOf` with a `discriminator` fails the build |
@@ -116,7 +117,7 @@ lib/generated/
   api_exception.dart      # ApiException and its subclasses
   api_server_sent_event.dart # ApiServerSentEvent<T>, the items of an event stream
   api_transport.dart      # ApiTransport, ApiInterceptor, ApiCancelToken, ApiMultipartFile, ...
-  dio_transport.dart      # DioTransport, the only file that imports Dio
+  dio_transport.dart      # DioTransport, the only file that imports Dio (http_transport.dart with `http_client: http`)
   models/
     user.dart             # one file per OpenAPI component schema
     user_role.dart
@@ -335,6 +336,8 @@ final client = MyApiClient(
   ],
 );
 ```
+
+With `http_client: http` the transport is an `HttpTransport(client, baseUrl: ...)` instead, for any `Client` of `package:http`.
 
 See [HTTP transport](https://docs.page/angeloavv/dart_openapi_generator/advanced#http-transport) for interceptors that retry and for transports of your own.
 

@@ -28,18 +28,22 @@ final class FileWriter {
   const FileWriter({this.onLog, this.onWarning});
 
   /// Formats [files] and adds a barrel file (named [barrelFileName], e.g.
-  /// `'generated.dart'`) exporting all of them. Returns the complete map,
+  /// `'generated.dart'`) exporting all of them but the [internal] ones. Returns the complete map,
   /// keyed by path relative to `outputDir`, in sorted-key order for
   /// determinism.
   Map<String, String> prepare(
     Map<String, String> files, {
     required String barrelFileName,
+    Set<String> internal = const {},
   }) {
     // Build barrel BEFORE adding it to allFiles to prevent self-export.
     // _emitBarrel receives only the original generator keys, which never
     // include the barrel's own key.
     final sortedKeys = (files.keys.toList()..sort());
-    final barrelSource = _emitBarrel(sortedKeys, barrelFileName);
+    final barrelSource = _emitBarrel([
+      for (final key in sortedKeys)
+        if (!internal.contains(key)) key,
+    ], barrelFileName);
 
     final allFiles = {...files, barrelFileName: barrelSource};
 
