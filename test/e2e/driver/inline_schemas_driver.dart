@@ -36,6 +36,10 @@ Future<void> main(List<String> args, SendPort port) async {
   final OrderNestedDeeper? deeper = nested.deeper;
   final List<OrderLinesItem>? lines = decoded.lines;
   final Map<String, OrderStockValue>? stock = decoded.stock;
+  final OrderExtended? extended = decoded.extended;
+  final List<OrderEntriesItem>? entries = decoded.entries;
+  final Map<String, OrderLookupValue>? lookup = decoded.lookup;
+  final Base? original = decoded.original;
   final Base? nullBase = decoded.nullBase;
   final List<Base?>? nullBases = decoded.nullBases;
 
@@ -56,6 +60,12 @@ Future<void> main(List<String> args, SendPort port) async {
   final available = await api.getStock();
 
   port.send({
+    'extras': [
+      extended!.additionalProperties['n'],
+      entries!.single.additionalProperties['n'],
+      lookup!['key']!.additionalProperties['n'],
+      original?.id,
+    ],
     'order': jsonEncode(decoded.toJson()),
     'node': jsonEncode(tree.toJson()),
     'mixed': jsonEncode(branches.toJson()),

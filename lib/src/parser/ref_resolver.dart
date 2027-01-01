@@ -152,6 +152,55 @@ final class RefResolver {
     }
   }
 
+  /// A property can lead back to a subtype while its base is still being
+  /// parsed. The subtype then has a back-reference in its `allOf`, which
+  /// cannot contribute any inherited fields. Complete those edges before
+  /// promoting discriminated bases, while the original objects are available.
+  ///
+  /// Follow only inheritance, never properties. Memoize shared ancestors and
+  /// keep the sentinel for a cycle made entirely of `allOf` members.
+  void completeAllOf(
+    Map<String, SchemaObject> components,
+    Map<String, SchemaObject> hoisted,
+  ) {
+    final completed = Map<AllOfSchema, AllOfSchema>.identity();
+    final visiting = Set<AllOfSchema>.identity();
+
+    SchemaObject complete(SchemaObject schema) {
+      if (schema is! AllOfSchema) return schema;
+      if (completed[schema] case final result?) return result;
+      visiting.add(schema);
+      List<SchemaObject>? updated;
+      for (final (i, member) in schema.schemas.indexed) {
+        final target = _resolved[cyclicRefPointer(member)] ?? member;
+        if (visiting.contains(target)) continue;
+        // `nullable` beside the reference belongs to this use of the base.
+        final resolved =
+            member.isNullable
+                ? _schemaParser.asNullable(complete(target))
+                : complete(target);
+        if (!identical(resolved, member)) {
+          (updated ??= [...schema.schemas])[i] = resolved;
+        }
+      }
+      visiting.remove(schema);
+      return completed[schema] =
+          updated == null
+              ? schema
+              : AllOfSchema(
+                name: schema.name,
+                description: schema.description,
+                isNullable: schema.isNullable,
+                isParameterModel: schema.isParameterModel,
+                schemas: updated,
+              );
+    }
+
+    for (final schemas in [components, hoisted, _pointerSchemas, _resolved]) {
+      schemas.updateAll((_, schema) => complete(schema));
+    }
+  }
+
   /// The schema a `$ref` to [pointer], which is not a component schema, gave a
   /// name to; a back-reference while it is being resolved, null when there is
   /// none.

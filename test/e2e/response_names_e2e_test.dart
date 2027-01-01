@@ -20,14 +20,15 @@ import 'package:dio/dio.dart';
 import 'generated/generated.dart';
 
 class Adapter implements HttpClientAdapter {
+  int status = 201;
   @override
   Future<ResponseBody> fetch(
     RequestOptions o,
     Stream<Uint8List>? s,
     Future<void>? c,
   ) async => ResponseBody.fromString(
-    '{"url":"u","code":1}',
-    201,
+    '{"url":"u","code":1,"reason":"missing"}',
+    status,
     headers: {
       Headers.contentTypeHeader: ['application/json'],
     },
@@ -38,16 +39,30 @@ class Adapter implements HttpClientAdapter {
 }
 
 Future<void> main(List<String> args, SendPort port) async {
+  final adapter = Adapter();
   final dio = Dio(BaseOptions(baseUrl: 'https://api.test'))
-    ..httpClientAdapter = Adapter();
+    ..httpClientAdapter = adapter;
   final api = ApiClient(dio: dio).default_;
   final Object? taken = (await api.takenNameWithResponse()).data;
   final shape = GetShape.fromJson({'status201_response': 'a'});
   final created = GetShapeStatus201response.fromJson({'url': 'u'});
+  adapter.status = 200;
+  final ClashResponse3 clash = await api.clash();
+  adapter.status = 201;
+  final ClashResponse3 also = (await api.clashWithResponse()).data;
+  adapter.status = 404;
+  String? reason;
+  try {
+    await api.clash();
+  } on Clash404Exception catch (e) {
+    reason = e.body.reason;
+  }
   port.send([
     '\${shape.status201Response?.toJson()} \${created.url}',
     '\${(taken as dynamic).toJson()}',
     '\${const TakenNameStatus201response(code: 2).toJson()}',
+    [clash.url, also.url, reason, const ClashResponse(code: 3).code,
+     const ClashStatus404response(code: 4).code],
   ]);
 }
 ''');
@@ -58,7 +73,18 @@ Future<void> main(List<String> args, SendPort port) async {
   });
 
   test('the model of a 201 does not take the name of a component', () {
-    expect((message as List).skip(1), ['{url: u}', '{code: 2}']);
+    expect((message as List).skip(1).take(2), ['{url: u}', '{code: 2}']);
+  });
+
+  test(
+    'inline success and error bodies keep their own fields on a collision',
+    () {
+      expect((message as List).last, ['u', 'u', 'missing', 3, 4]);
+    },
+  );
+
+  test('an array item keeps its name when only the array name is taken', () {
+    expect(source, contains('class RowsResponseItem '));
   });
 
   test('a 201 that differs only in the order of map keys shares the model', () {

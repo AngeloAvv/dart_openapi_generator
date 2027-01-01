@@ -18,6 +18,16 @@ void main() {
     results = Map<String, Object?>.from(message as Map);
   });
 
+  test('only plain numeric unions collapse to num', () {
+    final values = results['amounts'] as List;
+    expect(values.take(3), [true, 2, 3]);
+    expect(jsonDecode(values.last as String), {
+      'amount': 1.25,
+      'tax': 2,
+      'plain': 3,
+    });
+  });
+
   test('uuid fields decode into UuidValue', () {
     expect(results['id'], '6ba7b810-9dad-11d1-80b4-00c04fd430c8');
     expect(results['owner'], '6ba7b811-9dad-11d1-80b4-00c04fd430c8');

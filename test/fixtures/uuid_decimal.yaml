@@ -84,3 +84,12 @@ components:
           items:
             type: string
             format: decimal
+    Amounts:
+      type: object
+      properties:
+        amount:
+          anyOf: [{type: integer}, {type: number, format: decimal}]
+        tax:
+          oneOf: [{type: integer}, {type: number, format: decimal}]
+        plain:
+          anyOf: [{type: integer}, {type: number}]
