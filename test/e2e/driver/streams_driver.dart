@@ -47,6 +47,7 @@ Future<void> main(List<String> args, SendPort port) async {
   String error(Object e) => switch (e) {
     ApiTransportException(:final kind) => 'transport ${kind.name}',
     ApiResponseException(:final statusCode) => '${e.runtimeType} $statusCode',
+    ApiDecodingException(:final cause) => 'decoding ${cause.runtimeType}',
     _ => '${e.runtimeType}',
   };
 

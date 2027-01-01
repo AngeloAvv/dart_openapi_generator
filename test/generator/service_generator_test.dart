@@ -1622,7 +1622,7 @@ void main() {
         const AllOfSchema(name: 'User', schemas: [user], isNullable: true),
       );
       expect(src, contains('Future<User?> getUser('));
-      expect(src, contains('if (data == null) {\n      return null;\n    }'));
+      expect(src, matches(RegExp(r'if \(data == null\) \{\s+return null;')));
       expect(src, isNot(contains('Expected JSON response body')));
     });
 

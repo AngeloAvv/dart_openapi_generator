@@ -34,9 +34,8 @@ void main() {
   test('HEAD reads the headers of a response declaring a body', () {
     expectAll({
       'head': '3',
-      'headPlain':
-          'throws StateError Bad state: '
-          'Expected JSON response body but received null.',
+      // A HEAD response has no body: there is nothing to decode.
+      'headPlain': 'null',
       'headDefault': '4',
     });
   });

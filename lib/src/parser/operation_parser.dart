@@ -101,7 +101,7 @@ final class OperationParser {
   _scanInlineNames(Map<String, dynamic> paths, String specVersion) {
     final names = <String>{};
     final variantNames = <String>{};
-    final pending = <(String, Map)>[];
+    final pending = <(String, Map, String)>[];
     final pendingResponses = <(String, String)>{};
     final responsePrefixes = <String>{};
     final pendingCreated = <(String, String)>{};
@@ -123,7 +123,7 @@ final class OperationParser {
           final base = baseNames[(pathKey.toString(), pointer)]!;
           if (base.isEmpty) continue;
           if (op['requestBody'] case final Map body) {
-            final (resolved, _) = _followRefs(
+            final (resolved, source) = _followRefs(
               Map<String, dynamic>.from(body),
               '$pointer/requestBody',
               'request body',
@@ -131,7 +131,7 @@ final class OperationParser {
             if (_isInline(resolved['content'])) names.add('${base}Request');
             if (!_kBodylessMethods.contains(method) &&
                 resolved['content'] is Map) {
-              pending.add((base, resolved['content'] as Map));
+              pending.add((base, resolved['content'] as Map, source));
             }
           }
           if (op['responses'] case final Map responses) {
@@ -192,7 +192,7 @@ final class OperationParser {
       // The further media types come after every primary name, in the order
       // the operations are parsed: the same suffixes are handed out there.
       final taken = {...names, ..._componentNames};
-      for (final (base, content) in pending) {
+      for (final (base, content, source) in pending) {
         final mediaTypes = content.keys.map((k) => k.toString()).toList();
         final suffixes = _allocateSuffixes(
           base,
@@ -201,7 +201,7 @@ final class OperationParser {
         );
         for (final MapEntry(:key, :value) in suffixes.entries) {
           // A multipart body gets a model of its own even when it is a `$ref`.
-          if (_isTypedMediaType(key) &&
+          if (_isTypedRequestMedia(content, key, source) &&
               (_isInline(content, key) ||
                   classifyMediaType(key) == MediaTypeKind.multipart)) {
             variantNames.add('$base${value}Request');
@@ -224,15 +224,102 @@ final class OperationParser {
     return schema is Map && schema.isNotEmpty && schema[r'$ref'] == null;
   }
 
-  /// Whether the generator types the schema of [mediaType].
-  bool _isTypedMediaType(String mediaType) => switch (classifyMediaType(
-    mediaType,
-  )) {
-    MediaTypeKind.json ||
-    MediaTypeKind.formUrlEncoded ||
-    MediaTypeKind.multipart => true,
-    _ => false,
-  };
+  /// Whether the generator types the request body of [mediaType], a key of
+  /// [content], which belongs to the object at [pointer].
+  ///
+  /// Only the kinds it types need a schema; the one of any other media type
+  /// (XML, binary, ...) never reaches the generated code. Beside a JSON body,
+  /// a range stays untyped: it would be the same method twice.
+  bool _isTypedRequestMedia(Map content, String mediaType, String pointer) {
+    if (isJsonRange(mediaType)) {
+      final primary =
+          selectMediaType(content.keys.map((k) => k.toString())) ?? mediaType;
+      return (mediaType == primary ||
+              !_isJsonContent(content, primary, pointer)) &&
+          _isJsonContent(content, mediaType, pointer);
+    }
+    return switch (classifyMediaType(mediaType)) {
+      MediaTypeKind.json ||
+      MediaTypeKind.formUrlEncoded ||
+      MediaTypeKind.multipart => true,
+      _ => false,
+    };
+  }
+
+  /// Whether the body of [mediaType], a key of [content], which belongs to the
+  /// object at [pointer], is JSON: a JSON media type, or a range that includes
+  /// JSON (`*/*`, `application/*`) with a schema that is not binary.
+  bool _isJsonContent(Map content, String mediaType, String pointer) {
+    if (classifyMediaType(mediaType) == MediaTypeKind.json) return true;
+    if (!isJsonRange(mediaType)) return false;
+    final media = content[mediaType];
+    final schema = media is Map ? media['schema'] : null;
+    return schema is Map &&
+        !_isRawBinary(
+          Map<String, dynamic>.from(schema),
+          '$pointer/content/${_encodePointerSegment(mediaType)}/schema',
+          {},
+        );
+  }
+
+  /// [isBinarySchema] of a schema that is not parsed yet, through its `$ref`s,
+  /// a lone `allOf` member and a member beside `null`.
+  bool _isRawBinary(
+    Map<String, dynamic> raw,
+    String pointer,
+    Set<String> visited,
+  ) {
+    final (schema, source) = _followRefs(raw, pointer, 'schema');
+    if (!visited.add(source)) return false;
+    for (final key in const ['allOf', 'anyOf', 'oneOf']) {
+      if (schema[key] case final List members) {
+        final values = [
+          for (final (index, member) in members.indexed)
+            if (member is Map && !_isRawNull(member, '$source/$key/$index'))
+              (index, member),
+        ];
+        if (values case [(final index, final member)]) {
+          return _isRawBinary(
+            Map<String, dynamic>.from(member),
+            '$source/$key/$index',
+            visited,
+          );
+        }
+      }
+    }
+    final type = schema['type'];
+    final types = [
+      for (final t in type is List ? type : [type])
+        if (t != null && t != 'null') t,
+    ];
+    if (types.contains('array')) {
+      final items = schema['items'];
+      return items is Map &&
+          _isRawBinary(
+            Map<String, dynamic>.from(items),
+            '$source/items',
+            visited,
+          );
+    }
+    // Without a `type`, the keywords of binary content still say what it is.
+    return (types.isEmpty || types.length == 1 && types.single == 'string') &&
+        PrimitiveSchema(
+          primitiveType: 'string',
+          format: schema['format'] as String?,
+          contentMediaType: schema['contentMediaType'] as String?,
+          contentEncoding: schema['contentEncoding'] as String?,
+        ).isBinary;
+  }
+
+  /// Whether [raw], at [pointer], is a `{type: 'null'}` or a `$ref` to one.
+  bool _isRawNull(Map raw, String pointer) {
+    final (schema, _) = _followRefs(
+      Map<String, dynamic>.from(raw),
+      pointer,
+      'schema',
+    );
+    return schema['type'] == 'null';
+  }
 
   /// [suffixes] with the ones whose `<base><suffix>Request` model name is in
   /// [taken] numbered (`Form` → `Form_2_`); the names given out are added to
@@ -461,7 +548,7 @@ final class OperationParser {
   Set<String> _inlineModelSuffixes(Map op, String pointer) {
     final suffixes = <String>{};
     if (op['requestBody'] case final Map raw) {
-      final (body, _) = _followRefs(
+      final (body, source) = _followRefs(
         Map<String, dynamic>.from(raw),
         '$pointer/requestBody',
         'request body',
@@ -474,7 +561,8 @@ final class OperationParser {
           mediaTypes,
           selectMediaType(mediaTypes),
         ).forEach((mediaType, suffix) {
-          if (_isTypedMediaType(mediaType) && _isInline(content, mediaType)) {
+          if (_isTypedRequestMedia(content, mediaType, source) &&
+              _isInline(content, mediaType)) {
             suffixes.add('${suffix}Request');
           }
         });
@@ -919,16 +1007,9 @@ final class OperationParser {
 
     RequestBodyObject parseOne(String? mediaType, String suffix) {
       final mediaTypeObject = content[mediaType] as Map?;
-      // Only the kinds the generator types need a schema; the schema of any
-      // other media type (XML, binary, ...) never reaches the generated code.
-      final typed = switch (mediaType == null
-          ? null
-          : classifyMediaType(mediaType)) {
-        MediaTypeKind.json ||
-        MediaTypeKind.formUrlEncoded ||
-        MediaTypeKind.multipart => true,
-        _ => false,
-      };
+      final typed =
+          mediaType != null &&
+          _isTypedRequestMedia(content, mediaType, pointer);
       return RequestBodyObject(
         description: raw['description'] as String?,
         required: raw['required'] as bool? ?? false,
@@ -937,7 +1018,7 @@ final class OperationParser {
             typed
                 ? _parseContentSchema(
                   mediaTypeObject,
-                  mediaType!,
+                  mediaType,
                   pointer,
                   // `<Base>Request` → `<Base><Suffix>Request`.
                   '$base${suffix}Request',
@@ -1003,8 +1084,7 @@ final class OperationParser {
     final content = response['content'];
     if (content is! Map) return (null, pointer);
     final mediaType = selectMediaType(content.keys.map((k) => k.toString()));
-    if (mediaType == null ||
-        classifyMediaType(mediaType) != MediaTypeKind.json) {
+    if (mediaType == null || !_isJsonContent(content, mediaType, pointer)) {
       return (null, pointer);
     }
     final media = content[mediaType];
@@ -1123,7 +1203,7 @@ final class OperationParser {
 
     final mediaType = selectMediaType(content.keys.map((k) => k.toString()));
     final isJson =
-        mediaType != null && classifyMediaType(mediaType) == MediaTypeKind.json;
+        mediaType != null && _isJsonContent(content, mediaType, pointer);
     final streamed =
         mediaType == null
             ? null
@@ -1580,7 +1660,8 @@ final class OperationParser {
       if (target[key] case final List members) {
         final values = [
           for (final (index, member) in members.indexed)
-            if (member is Map && member['type'] != 'null') (index, member),
+            if (member is Map && !_isRawNull(member, '$source/$key/$index'))
+              (index, member),
         ];
         // A lone member beside `null` is that member.
         if (values case [(final index, final member)]) {

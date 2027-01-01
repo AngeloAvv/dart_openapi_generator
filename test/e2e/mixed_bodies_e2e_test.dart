@@ -3,7 +3,7 @@ import 'package:test/test.dart';
 import '../support/e2e.dart';
 
 /// The plain method of an operation whose 2xx responses have different shapes
-/// behaves as the one of an operation with a single response (see
+/// decodes each by its status, as its twin does (see
 /// `driver/mixed_bodies_driver.dart`).
 void main() {
   late Map<String, String> result;
@@ -15,25 +15,31 @@ void main() {
     result = Map<String, String>.from(message as Map);
   });
 
-  const empty = ['204', '204json', '204text', '200empty'];
-  const missing = 'throws StateError';
-  const mismatch = 'throws ApiTransportException _TypeError';
+  const noContent = ['204', '204json', '204text'];
+  const missing = 'throws ApiDecodingException StateError';
+  const mismatch = 'throws ApiDecodingException _TypeError';
 
   /// What [operation] does with every body, under a Dio of [base] type.
   void check(
     String operation, {
     required String onEmpty,
+    String? onNoContent,
     required String onItem,
     String? onList,
   }) {
     for (final base in const ['json', 'plain']) {
-      for (final body in empty) {
+      for (final body in noContent) {
         expect(
           result['$base $operation $body'],
-          onEmpty,
+          onNoContent ?? onEmpty,
           reason: '$base $body',
         );
       }
+      expect(
+        result['$base $operation 200empty'],
+        onEmpty,
+        reason: '$base 200empty',
+      );
       expect(result['$base $operation 200item'], onItem, reason: '$base item');
       if (onList != null) {
         expect(
@@ -45,27 +51,49 @@ void main() {
     }
   }
 
-  test('an empty body is null or a StateError, never a TypeError', () {
-    for (final op in ['modelOp', 'twoOp', 'textJsonOp', 'bytesJsonOp']) {
+  test('an empty body is null or does not decode, never a TypeError', () {
+    check(
+      'modelOp',
+      onEmpty: missing,
+      onNoContent: 'ok null',
+      onItem: 'ok Item',
+    );
+    // No 204 is declared: one is decoded as the 200.
+    for (final op in ['twoOp', 'textJsonOp', 'bytesJsonOp']) {
       check(op, onEmpty: missing, onItem: 'ok Item');
     }
     check('nullableOp', onEmpty: 'ok null', onItem: 'ok Item');
-    check('mapOp', onEmpty: missing, onItem: 'ok {name: a}');
+    check(
+      'mapOp',
+      onEmpty: missing,
+      onNoContent: 'ok null',
+      onItem: 'ok {name: a}',
+    );
     check('anyOp', onEmpty: 'ok null', onItem: 'ok {name: a}');
-    check('listOp', onEmpty: missing, onItem: mismatch);
+    check('listOp', onEmpty: missing, onNoContent: 'ok null', onItem: mismatch);
     check('nlistOp', onEmpty: 'ok null', onItem: mismatch);
   });
 
   test('a scalar is read as JSON, whatever the BaseOptions ask for', () {
-    check('scalarOp', onEmpty: missing, onItem: 'throws _TypeError');
-    check('nscalarOp', onEmpty: 'ok null', onItem: 'throws _TypeError');
+    check(
+      'scalarOp',
+      onEmpty: missing,
+      onNoContent: 'ok null',
+      onItem: mismatch,
+    );
+    check('nscalarOp', onEmpty: 'ok null', onItem: mismatch);
   });
 
   test('an empty text is a text', () {
-    check('textOp', onEmpty: 'ok ', onItem: 'ok {"name":"a"}');
+    check(
+      'textOp',
+      onEmpty: 'ok ',
+      onNoContent: 'ok null',
+      onItem: 'ok {"name":"a"}',
+    );
   });
 
-  test('a body of another shape fails as an unreadable one', () {
+  test('a body of another shape does not decode', () {
     expect(result['json modelOp 200list'], mismatch);
     expect(result['plain twoOp 200list'], mismatch);
     expect(result['json textJsonOp 200list'], mismatch);
@@ -73,23 +101,23 @@ void main() {
   });
 
   test('a twin and a typed error body read an empty body as null', () {
-    expect(result['twin model 200'], missing);
+    expect(result['twin model 200'], 'throws ApiDecodingException');
     expect(result['twin model 204'], 'ok null');
     expect(result['twin nullable 200'], 'ok null');
-    expect(result['twin scalar 200'], missing);
+    expect(result['twin scalar 200'], 'throws ApiDecodingException');
     expect(result['twin any 200'], 'ok null');
     expect(result['error model'], 'ApiResponseException []');
     expect(result['error nullable'], 'null');
   });
 
-  test('the plain method asks for its own body only', () {
-    expect(result['textJson 404'], 'Map a');
-    expect(result['bytesJson 404'], 'Map a');
+  test('both methods ask for what reads every 2xx response', () {
+    expect(result['textJson 404'], 'String a');
+    expect(result['bytesJson 404'], 'Uint8List a');
     expect(result['textJson twin 404'], 'String a');
     expect(result['bytesJson twin 404'], 'Uint8List a');
-    expect(result['textJson 200'], '_TypeError');
-    expect(result['bytesJson 200'], '_TypeError');
-    expect(result['textBytes 404'], 'String');
+    expect(result['textJson 200'], 'FormatException');
+    expect(result['bytesJson 200'], 'FormatException');
+    expect(result['textBytes 404'], 'Uint8List');
     expect(result['textBytes 200'], startsWith('ok hello'));
   });
 

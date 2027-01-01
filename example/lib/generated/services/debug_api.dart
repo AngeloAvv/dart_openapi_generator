@@ -34,11 +34,17 @@ class DebugApi {
       onSendProgress: onSendProgress,
       onReceiveProgress: onReceiveProgress,
     );
-    final data = response.data as String?;
-    if (data == null) {
-      throw StateError('Expected a response body but received null.');
-    }
-    return data;
+    return _decodeBody<String>(
+      response,
+      response.data,
+      () {
+        final data = response.data as String?;
+        if (data == null) {
+          throw StateError('Expected a response body but received null.');
+        }
+        return data;
+      },
+    );
   }
 
   /// Trace echo for debugging
@@ -65,13 +71,19 @@ class DebugApi {
       onSendProgress: onSendProgress,
       onReceiveProgress: onReceiveProgress,
     );
-    final data = response.data as String?;
-    if (data == null) {
-      throw StateError('Expected a response body but received null.');
-    }
-    return _apiResponse<String>(
+    return _decodeBody<ApiResponse<String>>(
       response,
-      data,
+      response.data,
+      () {
+        final data = response.data as String?;
+        if (data == null) {
+          throw StateError('Expected a response body but received null.');
+        }
+        return _apiResponse<String>(
+          response,
+          data,
+        );
+      },
     );
   }
 
@@ -104,3 +116,26 @@ ApiResponse<T> _apiResponse<T>(ApiRawResponse response, T data) =>
       statusCode: response.statusCode!,
       headers: response.headers,
     );
+
+/// What [decode] returns, failing with an [ApiDecodingException] when [body],
+/// received in [response], does not fit.
+T _decodeBody<T>(ApiRawResponse response, Object? body, T Function() decode) {
+  try {
+    return decode();
+  } on ApiException {
+    rethrow;
+  } catch (error, stackTrace) {
+    Error.throwWithStackTrace(
+      ApiDecodingException(
+        cause: error,
+        stackTrace: stackTrace,
+        method: response.request.method,
+        uri: response.uri,
+        statusCode: response.statusCode!,
+        headers: response.headers,
+        rawBody: body,
+      ),
+      stackTrace,
+    );
+  }
+}

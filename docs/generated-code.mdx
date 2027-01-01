@@ -770,7 +770,9 @@ class `{Tag}Api`. Every method:
 
 - Is named from `operationId` (lowerCamelCase), falling back to `{method}{PathSegments}` when no `operationId` is set
 - Accepts override parameters: `cancelToken`, `headers`, `extra`, `validateStatus`, and where applicable `onSendProgress` / `onReceiveProgress`
-- Returns `Future<void>` when the success response (the 2xx one, or `default` when no 2xx is declared; never `default` on `HEAD`) has no schema, `Future<List<T>>` for array responses, `Future<T>` for object responses, `Stream<T>` for a sequential media type (see [Streamed responses](#streamed-responses)), `Future<String>` for a `text/*` or XML response and `Future<Uint8List>` for any other non-JSON one
+- Returns `Future<void>` when no success response (the 2xx ones, or `default` when no 2xx is declared; never `default` on `HEAD`) has a body, and on `HEAD`, `Future<List<T>>` for array responses, `Future<T>` for object responses, `Stream<T>` for a sequential media type (see [Streamed responses](#streamed-responses)), `Future<String>` for a `text/*` or XML response and `Future<Uint8List>` for any other non-JSON one
+- A JSON media type without a `schema` (`application/json: {}`) holds any value, as `schema: {}` does: `Future<Object?>`. A `*/*` or `application/*` range is JSON when it has a schema that is not binary, and a `Uint8List` otherwise
+- When the successful responses differ, returns the type of the `data` of its twin and decodes each body by the status (see [Responses](#responses))
 - Types a JSON response like a model property: `Future<int>`, `Future<List<List<String>>>`, `Future<Map<String, int>>`. An inline enum, union or object with declared properties that is the item of an array response gets an `<Operation>ResponseItem` model (an object with only `additionalProperties` is a map). Statuses other than `200`/`201` add their suffix before `Item` (`ListItemsStatus202responseItem`), and each nested array adds another `Item`
 - Has a `<name>WithResponse` twin with the same parameters, returning `ApiResponse<T>` (see [Responses](#responses))
 - Throws an `ApiException`, and lists in its dartdoc what it throws (see [Errors](#errors))
@@ -808,11 +810,20 @@ class UsersApi {
       validateStatus: validateStatus,
       onReceiveProgress: onReceiveProgress,
     );
-    final data = response.data;
-    if (data == null) {
-      throw StateError('Expected JSON list response body but received null.');
-    }
-    return data.map((e) => User.fromJson((e as Map<String, dynamic>))).toList();
+    return _decodeBody<List<User>>(
+      response,
+      response.data,
+      () {
+        final data = _emptyAsNull(response.data) as List<dynamic>?;
+        if (data == null) {
+          throw StateError(
+              'Expected JSON list response body but received null.');
+        }
+        return data
+            .map((e) => User.fromJson((e as Map<String, dynamic>)))
+            .toList();
+      },
+    );
   }
 
   // listUsersWithResponse; the private _listUsersRequest both send the
@@ -842,13 +853,13 @@ final response = await client.users.listUsersWithResponse();
 final total = response.typedHeaders.xTotalCount; // int?
 ```
 
-- The body is decoded after the actual status: the exact `2xx` code, then `2XX`, then the
-  primary response
+- Both methods decode the body after the actual status: the exact `2xx` code, then `2XX`, then
+  the primary response
 - An empty body of a value (a number, a boolean, an enum, a date, ...) is `null` when the type is
-  nullable and a `StateError` otherwise, in both methods. A JSON body that cannot be
-  parsed is an `ApiTransportException` of kind `unknown`
-- `T` is the type of the primary body when every `2xx` response has it, `X?` when some have no
-  body, `Object?` when the types differ
+  nullable and an `ApiDecodingException` otherwise, as is any body that does not fit its type
+- `T`, which the method without `WithResponse` returns, is the type of the primary body when every
+  `2xx` response has it, `X?` when some have no body, `Object?` when the types differ. A `200` and
+  a `204` give `Future<Cat?>`, a `200` `Cat` and a `201` `Dog` a `Future<Object?>` holding either
 - The headers class holds the headers of every `2xx` response (of `default` when there is none).
   A getter is non-nullable only when all of them require the header, and then throws a
   `StateError` if the server leaves it out. Headers are read when asked for
@@ -866,6 +877,9 @@ A `HEAD` response has no body, so for a `HEAD` operation the twin is `ApiRespons
 - `ApiResponseException` (`statusCode`, `headers`, `rawBody`): the status was rejected
 - `ApiTransportException` (`kind`: `timeout`, `cancelled`, `connection`, `badCertificate`,
   `unknown`): no response arrived, or it could not be read (`unknown`)
+- `ApiDecodingException` (`statusCode`, `headers`, `rawBody`): a successful response does not
+  decode. `rawBody` is the body, or the item of a stream, and `cause` the error of the decoder
+  (a `TypeError`, an `ArgumentError`, a `StateError` for a missing body, ...)
 
 Each declared `4xx`, `5xx`, range and `default` response has a subclass of
 `ApiResponseException` named `<Operation><Code>Exception` (`GetUser404Exception`,
@@ -873,8 +887,8 @@ Each declared `4xx`, `5xx`, range and `default` response has a subclass of
 its schema (a `String` for `text/*`, none without a schema, for bytes or on `HEAD`). The exact
 code wins over the range, and the range over `default`. A status that is not declared and a
 rejected `2xx` are a plain `ApiResponseException`, and so is a declared error whose body does not
-fit its schema. A response that cannot be read at all (malformed JSON, for example) is an
-`ApiTransportException` of kind `unknown`.
+fit its schema. A response that the HTTP client cannot read at all (malformed JSON, for example)
+is an `ApiTransportException` of kind `unknown`.
 Without a `2xx` response, `default` is the success one and has no exception.
 The `body` of a `string` error is `''` both for a JSON `""` and for an empty body.
 
@@ -940,7 +954,13 @@ type under `content` instead of a `schema`. It is typed from the schema of that 
 The request body is typed and encoded according to its media type. When the spec declares
 several, the method uses the first JSON one (`application/json`, with or without parameters such
 as `; charset=utf-8`, or any `*/*+json`), then `application/x-www-form-urlencoded`, then
-`multipart/form-data`, otherwise the first one declared. Responses follow the same rule.
+`multipart/form-data`, otherwise the first one declared. A range (`*/*`, `image/*`) is only used
+when no concrete media type is declared. Responses follow the same rule.
+
+A `*/*` or `application/*` range whose schema is not binary is JSON: the body is typed and sent
+as `application/json`. Beside a JSON media type it gets no second typed method, but takes
+`Object body` like any other media type. With a binary schema (`format: binary`, or a
+`contentMediaType` without `contentEncoding`) or without a schema it is untyped.
 
 Every other media type of the body gets a method of its own, named after the main one plus a
 suffix, with its own typed `body`: `createItem(...)`, `createItemMultipart(...)`,
@@ -1099,8 +1119,8 @@ switch (event.data) {
 ```
 
 A type that is not an object is held in the `value` of a class of its own, as in any
-[`oneOf`](#branches-that-are-not-objects). Reading the `data` of an event the spec gives none throws a
-`FormatException`; its `rawData` is still there. When names do not tell the types apart, the union guesses
+[`oneOf`](#branches-that-are-not-objects). Reading the `data` of an event the spec gives none throws an
+`ApiDecodingException` (its `cause` a `FormatException`); its `rawData` is still there. When names do not tell the types apart, the union guesses
 from the shape of the JSON; if some are text, `T` is `String` and a warning is logged.
 
 `ApiServerSentEvent<T>` has `data`, `rawData`, `event` (`message` by default), `id` (the last one sent) and
@@ -1117,8 +1137,8 @@ methods have a `receiveTimeout` argument, `Duration.zero` (no limit) by default;
 the one of the client.
 
 **Errors.** A failed request, a rejected status and a lost connection are errors of the stream, as the
-same `ApiException`s the other methods throw. An item that does not decode is an error too, and
-the stream goes on with the next one. The `data` of an event is decoded when it is read, so there it is the
+same `ApiException`s the other methods throw. An item that does not decode is an
+`ApiDecodingException`, and the stream goes on with the next one. The `data` of an event is decoded when it is read, so there it is the
 getter that throws: map the stream (`stream.map((e) => e.data)`) to have it as an error of the stream.
 
 The `WithResponse` twin is a `Future<ApiResponse<Stream<T>>>` that completes with the status and the
@@ -1137,6 +1157,11 @@ and each stream gets a method of its own, named like the [request body](#request
 A `text/*` or XML response is requested with `ApiResponseType.text` and returned as a `String`;
 any other non-JSON media type with `ApiResponseType.bytes`, returned as a `Uint8List`. The build logs
 one warning listing those operations.
+
+A `*/*` or `application/*` response with a schema that is not binary is not one of them: it is read
+as JSON. For a `string`, the text of a body the server does not declare as JSON (`text/plain`) is
+returned as it is, unless another successful response of the operation is text or binary: the body is
+then always parsed as JSON.
 
 ## Aggregator: api_client.dart
 

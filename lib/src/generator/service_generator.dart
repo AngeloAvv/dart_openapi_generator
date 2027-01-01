@@ -522,11 +522,6 @@ final class ServiceGenerator {
     final responseKind = _responseKind(op);
     final stream = _streamOf(op);
     final success = _successPlan(op, returnType);
-    final plain = success.asking(responseKind);
-    // The two methods send their own `responseType` when those differ, so that
-    // the other responses of the twin change nothing for the plain one.
-    final plainResponseType = _responseTypeOf(plain);
-    final twinResponseType = _responseTypeOf(success);
     final names = _parameterNames(op, parameters);
     final orderedPathParams = _extractPathParamOrder(op.path, pathParams);
     final hasBody = body.type != null;
@@ -688,7 +683,11 @@ final class ServiceGenerator {
         :final mediaType?,
       ) when suffix.isNotEmpty) {
         docs.add('///');
-        docs.addAll(docLines('Sends the request body as `$mediaType`.'));
+        final sent =
+            isJsonRange(mediaType) && op.requestBody!.kind == MediaTypeKind.json
+                ? 'application/json'
+                : mediaType;
+        docs.addAll(docLines('Sends the request body as `$sent`.'));
       }
       if (op.description != null && op.description != op.summary) {
         docs.add('///');
@@ -749,29 +748,17 @@ final class ServiceGenerator {
         });
 
     final requestName = '_${methodName}Request';
-    Expression responseTypeValue(String type) =>
-        refer('ApiResponseType').property(type);
-    final responseTypeParam =
-        plainResponseType == twinResponseType
-            ? null
-            : uniqueName('responseType', {
-              for (final p in [...positional, ...named]) p.name,
-            });
-    Expression call(String responseType) =>
+    final call =
         refer(requestName)
             .call(
               [for (final p in positional) refer(p.name)],
-              {
-                for (final p in named) p.name: refer(p.name),
-                if (responseTypeParam != null)
-                  responseTypeParam: responseTypeValue(responseType),
-              },
+              {for (final p in named) p.name: refer(p.name)},
             )
             .awaited;
 
     final twin =
         public(twinName, 'Future<${_wrapperType(success, responses)}>', [
-          declareFinal('response').assign(call(twinResponseType)).statement,
+          declareFinal('response').assign(call).statement,
           if (stream != null)
             _streamStatement(stream, returnType, success, responses)
           else
@@ -783,15 +770,15 @@ final class ServiceGenerator {
           _openStreamStatement(twinName, positional, named),
         ]).rebuild((m) => m.modifier = null)
       else
-        public(methodName, returnType.futureType, [
-          if (returnType.isVoid)
-            call(plainResponseType).statement
+        public(methodName, 'Future<${success.dataType}>', [
+          if (success.dataType == 'void')
+            call.statement
           else ...[
-            declareFinal('response').assign(call(plainResponseType)).statement,
-            ..._buildDecodeStatements(
-              success.primary!,
-              plain,
-              type: returnType,
+            declareFinal('response').assign(call).statement,
+            ..._buildSuccessStatements(
+              success,
+              type: success.dataType,
+              wrap: (value) => value,
             ),
           ],
         ]),
@@ -821,13 +808,6 @@ final class ServiceGenerator {
               b.named = true;
               b.required = true;
             }),
-          if (responseTypeParam != null)
-            Parameter((b) {
-              b.name = responseTypeParam;
-              b.type = refer('ApiResponseType');
-              b.named = true;
-              b.required = true;
-            }),
         ]);
         m.body = _buildRequestBody(
           op,
@@ -837,10 +817,9 @@ final class ServiceGenerator {
           cookieParams: cookieParams,
           names: names,
           errors: errors,
-          responseType:
-              responseTypeParam != null
-                  ? refer(responseTypeParam)
-                  : responseTypeValue(plainResponseType),
+          responseType: refer(
+            'ApiResponseType',
+          ).property(_responseTypeOf(success)),
           body: body,
         );
       }),
@@ -2593,19 +2572,13 @@ final class ServiceGenerator {
       );
     }
     switch (_responseKind(op)) {
-      case _ResponseKind.none:
-        if (primary.kind != null && primary.schema is! NullSchema) {
-          onWarning?.call(
-            'Operation "${_opLabel(op)}": the ${primary.statusCode} response is '
-            '"${primary.mediaType}" without a schema — returning Future<void>.',
-          );
-        }
       case _ResponseKind.text:
         untypedPrimary.add('${_opLabel(op)} (${primary.mediaType} → String)');
       case _ResponseKind.bytes:
         untypedPrimary.add(
           '${_opLabel(op)} (${primary.mediaType} → Uint8List)',
         );
+      case _ResponseKind.none:
       case _ResponseKind.json:
       case _ResponseKind.stream:
     }
@@ -2626,9 +2599,7 @@ final class ServiceGenerator {
     // A body that can only be `null` (`{type: 'null'}`, inline or as a
     // component) carries nothing to decode.
     MediaTypeKind.json =>
-      response!.schema == null || response.schema is NullSchema
-          ? _ResponseKind.none
-          : _ResponseKind.json,
+      response!.schema is NullSchema ? _ResponseKind.none : _ResponseKind.json,
     MediaTypeKind.text => _ResponseKind.text,
     _ => _ResponseKind.bytes,
   };
@@ -2943,7 +2914,12 @@ final class ServiceGenerator {
     final requestBody = op.requestBody;
     final kind = requestBody?.kind;
     if (requestBody == null || kind == null) return const _BodyPlan();
-    final mediaType = requestBody.mediaType ?? 'application/json';
+    final declaredType = requestBody.mediaType ?? 'application/json';
+    // A range is no `Content-Type`: one that is read as JSON is sent as JSON.
+    final mediaType =
+        kind == MediaTypeKind.json && isJsonRange(declaredType)
+            ? 'application/json'
+            : declaredType;
     final required = requestBody.required;
     final declared = requestBody.schema;
     final target = declared == null ? null : aliasTarget(declared);
@@ -2963,14 +2939,8 @@ final class ServiceGenerator {
 
     switch (kind) {
       case MediaTypeKind.json:
-        if (schema == null) {
-          return _BodyPlan(
-            warnings: [
-              'the "$mediaType" request body declares no schema; the method '
-                  'takes no body.',
-            ],
-          );
-        }
+        // Only a body built in code with a range may declare none.
+        if (schema == null) return const _BodyPlan();
         final type = _resolveBodyType(op);
         // A required nullable body takes `null` and sends a JSON `null`.
         final isUntyped = isUntypedSchema(schema);
@@ -3822,8 +3792,8 @@ final class ServiceGenerator {
 /// The Dart name of each parameter of an operation, by identity.
 typedef _ParameterNames = Map<ParameterObject, String>;
 
-/// What a generated method returns: [futureType], built from the decoded
-/// type and its nullability rather than parsed back out of a type string.
+/// What a generated method decodes: [dartType], built from the decoded type
+/// and its nullability rather than parsed back out of a type string.
 final class _ReturnType {
   /// Dart type of a single body, or of each item of a list body.
   final String decodedClass;
@@ -3875,8 +3845,6 @@ final class _ReturnType {
     if (!isList) return '$decodedClass$q';
     return 'List<$decodedClass>$q';
   }
-
-  String get futureType => 'Future<$dartType>';
 }
 
 enum _ResponseKind {

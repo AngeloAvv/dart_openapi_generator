@@ -90,7 +90,7 @@ final class ApiServerSentEvent<T> {
   ///
   /// It is decoded when first read, so that an event holding something else,
   /// such as an end marker, can be told by [event] or [rawData] before. Reading
-  /// it throws when [rawData] does not decode.
+  /// it throws an `ApiDecodingException` when [rawData] does not decode.
   late final T data = _decode(rawData);
 
   /// The type of the event; `message` when the server names none.
@@ -172,8 +172,8 @@ enum ApiTransportErrorKind {
   unknown,
 }
 
-/// The request got no response, or one the HTTP client could not decode or
-/// cast (kind `unknown`).
+/// The request got no response, or one the HTTP client could not decode (kind
+/// `unknown`).
 final class ApiTransportException extends ApiException {
   const ApiTransportException({
     required super.cause,
@@ -188,6 +188,38 @@ final class ApiTransportException extends ApiException {
   /// Leaves [cause] out, as its message may quote the URL with credentials.
   @override
   String toString() => 'ApiTransportException(${kind.name}): $_request';
+}
+
+/// A successful response did not decode: its body, or an item of its stream,
+/// does not fit the type the operation declares. [cause] is the error of the
+/// decoder.
+final class ApiDecodingException extends ApiException {
+  const ApiDecodingException({
+    required super.cause,
+    required super.stackTrace,
+    required super.method,
+    required super.uri,
+    required this.statusCode,
+    required this.headers,
+    this.rawBody,
+  });
+
+  /// The status code of the response.
+  final int statusCode;
+
+  /// The headers of the response, with lower-case names. Neither the map nor
+  /// its lists can be modified.
+  final Map<String, List<String>> headers;
+
+  /// What did not decode: the body as the HTTP client delivered it, or the
+  /// item of a stream.
+  final Object? rawBody;
+
+  /// Leaves [cause] and [rawBody] out, as they may quote the body.
+  @override
+  String toString() =>
+      'ApiDecodingException: $_request returned $statusCode with a body that '
+      'does not decode';
 }
 
 /// [uri] without its user info, query and fragment.

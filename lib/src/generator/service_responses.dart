@@ -60,15 +60,6 @@ final class _SuccessPlan {
     required this.dataType,
     required this.requested,
   });
-
-  /// The plan of the plain method, whose request asks for [kind], the one of
-  /// [primary], whatever the other responses are.
-  _SuccessPlan asking(_ResponseKind kind) => _SuccessPlan(
-    primary: primary,
-    bodies: bodies,
-    dataType: dataType,
-    requested: kind,
-  );
 }
 
 extension _ResponseGeneration on ServiceGenerator {
@@ -411,36 +402,21 @@ extension _ResponseGeneration on ServiceGenerator {
     final kind = _kindOf(response);
     final shape = _shapeOf(returnType, kind);
     final isJson = kind == _ResponseKind.json;
-    final undecoded =
-        success.requested == _ResponseKind.text ||
-        success.requested == _ResponseKind.bytes;
-    final casts = shape == 'List<dynamic>' || shape == 'Map<String, dynamic>';
-    var source = _bodySource(
+    final undecoded = _isRaw(success);
+    final source = _bodySource(
       'response.data',
       kind: kind,
       requested: success.requested,
       shape: shape,
       emptyIsNull:
           isJson &&
-          !_takesEmptyText(
-            returnType,
-            response.schema,
-            // The plain method asks for the primary body as JSON.
-            parsesEmpty: undecoded && response != success.primary,
-          ),
+          !_takesEmptyText(returnType, response.schema, parsesEmpty: undecoded),
       nullIsEmpty:
           emptyString &&
           isJson &&
           _isPlainString(returnType) &&
           !returnType.isNullable,
     );
-    // A body that is no JSON, or of another shape, fails as one the transport
-    // cannot read. What the model decoders throw stays outside.
-    if (isJson && (undecoded || casts)) {
-      source = CodeExpression(
-        Code('_readBody(response, () => ${_emit(source)})'),
-      );
-    }
     // Text read from bytes is never null.
     if (kind == _ResponseKind.text &&
         success.requested == _ResponseKind.bytes) {
@@ -473,6 +449,46 @@ extension _ResponseGeneration on ServiceGenerator {
           ).call([refer('response'), value, refer('$headers.new')]);
     }
 
+    return _buildSuccessStatements(
+      success,
+      type: _wrapperType(success, responses),
+      wrap: wrap,
+    );
+  }
+
+  /// The statements returning `response` decoded after its status, each body
+  /// given to [wrap], which makes a [type] of it. What decoding them throws is
+  /// reported as an `ApiDecodingException`.
+  List<Code> _buildSuccessStatements(
+    _SuccessPlan success, {
+    required String type,
+    required Expression Function(Expression) wrap,
+  }) {
+    final statements = _buildStatusStatements(success, wrap);
+    // A value of any type read as JSON is returned as it arrived.
+    final canFail = success.bodies.any((body) {
+      final (response, type) = body;
+      return success.primary != null &&
+          !type.isVoid &&
+          (success.requested != _ResponseKind.json ||
+              _kindOf(response) != _ResponseKind.json ||
+              type.isList ||
+              type.decodedClass != 'Object?');
+    });
+    if (!canFail) return statements;
+    return [
+      Code('return _decodeBody<$type>(response, response.data, () {'),
+      ...statements,
+      const Code('},);'),
+    ];
+  }
+
+  /// The statements switching on the status of `response`, each case decoding
+  /// its body.
+  List<Code> _buildStatusStatements(
+    _SuccessPlan success,
+    Expression Function(Expression) wrap,
+  ) {
     List<Code> decode(ResponseObject response, _ReturnType type) =>
         type.isVoid || success.primary == null
             ? [wrap(literalNull).returned.statement]
@@ -666,24 +682,28 @@ dynamic _errorJson(ApiResponseType type, dynamic data) =>
 dynamic _emptyAsNull(dynamic data) => data == '' ? null : data;
 
 '''),
-      if (calls('_readBody') ||
+      if (calls('_decodeBody') ||
           calls('_jsonItems') ||
           calls('_jsonSequence') ||
-          calls('_jsonData'))
-        Code('''
-/// What [read] returns, failing as the transport does on a body it cannot read
-/// when the one of [response] has another shape.
-T _readBody<T>(ApiRawResponse response, T Function() read) {
+          calls('_serverSentEvents'))
+        const Code('''
+/// What [decode] returns, failing with an [ApiDecodingException] when [body],
+/// received in [response], does not fit.
+T _decodeBody<T>(ApiRawResponse response, Object? body, T Function() decode) {
   try {
-    return read();
+    return decode();
+  } on ApiException {
+    rethrow;
   } catch (error, stackTrace) {
     Error.throwWithStackTrace(
-      ApiTransportException(
+      ApiDecodingException(
         cause: error,
         stackTrace: stackTrace,
         method: response.request.method,
         uri: response.uri,
-        kind: ApiTransportErrorKind.unknown,
+        statusCode: response.statusCode!,
+        headers: response.headers,
+        rawBody: body,
       ),
       stackTrace,
     );

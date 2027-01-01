@@ -126,22 +126,20 @@ extension _ExceptionGeneration on ServiceGenerator {
       plan.requested == _ResponseKind.stream;
 
   /// Whether only some of the methods of [op], one of the [ops] of a service,
-  /// have the error body decoded by the transport. The plain method may ask
-  /// for another body than the twin, and so does the method of a stream the
-  /// response can also be read as.
+  /// have the error body decoded by the transport: the method of a stream the
+  /// response can also be read as asks for another body.
   bool _isSplit(OperationItem op, List<OperationItem> ops) {
     final primary = _selectPrimary2xx(op);
     if (primary == null) return false;
     final success = _successPlan(op, _returnTypeOf(op, primary));
     final undecoded = _isRaw(success);
-    return undecoded != _isRaw(success.asking(_responseKind(op))) ||
-        ops.any(
-          (o) =>
-              o.baseName == op.baseName &&
-              (undecoded
-                  ? _streamOf(op) != null && _streamOf(o) == null
-                  : _streamOf(o) != null),
-        );
+    return ops.any(
+      (o) =>
+          o.baseName == op.baseName &&
+          (undecoded
+              ? _streamOf(op) != null && _streamOf(o) == null
+              : _streamOf(o) != null),
+    );
   }
 
   /// The [errors] of [ops], told apart by what their functions have to read.

@@ -116,12 +116,17 @@ class UsersApi {
       onSendProgress: onSendProgress,
       onReceiveProgress: onReceiveProgress,
     );
-    final data = _readBody(
-        response, () => _emptyAsNull(response.data) as Map<String, dynamic>?);
-    if (data == null) {
-      throw StateError('Expected JSON response body but received null.');
-    }
-    return User.fromJson(data);
+    return _decodeBody<User>(
+      response,
+      response.data,
+      () {
+        final data = _emptyAsNull(response.data) as Map<String, dynamic>?;
+        if (data == null) {
+          throw StateError('Expected JSON response body but received null.');
+        }
+        return User.fromJson(data);
+      },
+    );
   }
 
   /// Create a user
@@ -148,14 +153,19 @@ class UsersApi {
       onSendProgress: onSendProgress,
       onReceiveProgress: onReceiveProgress,
     );
-    final data = _readBody(
-        response, () => _emptyAsNull(response.data) as Map<String, dynamic>?);
-    if (data == null) {
-      throw StateError('Expected JSON response body but received null.');
-    }
-    return _apiResponse<User>(
+    return _decodeBody<ApiResponse<User>>(
       response,
-      User.fromJson(data),
+      response.data,
+      () {
+        final data = _emptyAsNull(response.data) as Map<String, dynamic>?;
+        if (data == null) {
+          throw StateError('Expected JSON response body but received null.');
+        }
+        return _apiResponse<User>(
+          response,
+          User.fromJson(data),
+        );
+      },
     );
   }
 
@@ -279,12 +289,17 @@ class UsersApi {
       validateStatus: validateStatus,
       onReceiveProgress: onReceiveProgress,
     );
-    final data = _readBody(
-        response, () => _emptyAsNull(response.data) as Map<String, dynamic>?);
-    if (data == null) {
-      throw StateError('Expected JSON response body but received null.');
-    }
-    return User.fromJson(data);
+    return _decodeBody<User>(
+      response,
+      response.data,
+      () {
+        final data = _emptyAsNull(response.data) as Map<String, dynamic>?;
+        if (data == null) {
+          throw StateError('Expected JSON response body but received null.');
+        }
+        return User.fromJson(data);
+      },
+    );
   }
 
   /// Get a user by ID
@@ -310,14 +325,19 @@ class UsersApi {
       validateStatus: validateStatus,
       onReceiveProgress: onReceiveProgress,
     );
-    final data = _readBody(
-        response, () => _emptyAsNull(response.data) as Map<String, dynamic>?);
-    if (data == null) {
-      throw StateError('Expected JSON response body but received null.');
-    }
-    return _apiResponse<User>(
+    return _decodeBody<ApiResponse<User>>(
       response,
-      User.fromJson(data),
+      response.data,
+      () {
+        final data = _emptyAsNull(response.data) as Map<String, dynamic>?;
+        if (data == null) {
+          throw StateError('Expected JSON response body but received null.');
+        }
+        return _apiResponse<User>(
+          response,
+          User.fromJson(data),
+        );
+      },
     );
   }
 
@@ -371,12 +391,17 @@ class UsersApi {
       validateStatus: validateStatus,
       onReceiveProgress: onReceiveProgress,
     );
-    final data = _readBody(
-        response, () => _emptyAsNull(response.data) as Map<String, dynamic>?);
-    if (data == null) {
-      throw StateError('Expected JSON response body but received null.');
-    }
-    return Metadata.fromJson(data);
+    return _decodeBody<Metadata>(
+      response,
+      response.data,
+      () {
+        final data = _emptyAsNull(response.data) as Map<String, dynamic>?;
+        if (data == null) {
+          throw StateError('Expected JSON response body but received null.');
+        }
+        return Metadata.fromJson(data);
+      },
+    );
   }
 
   /// Get user metadata (additionalProperties example)
@@ -401,14 +426,19 @@ class UsersApi {
       validateStatus: validateStatus,
       onReceiveProgress: onReceiveProgress,
     );
-    final data = _readBody(
-        response, () => _emptyAsNull(response.data) as Map<String, dynamic>?);
-    if (data == null) {
-      throw StateError('Expected JSON response body but received null.');
-    }
-    return _apiResponse<Metadata>(
+    return _decodeBody<ApiResponse<Metadata>>(
       response,
-      Metadata.fromJson(data),
+      response.data,
+      () {
+        final data = _emptyAsNull(response.data) as Map<String, dynamic>?;
+        if (data == null) {
+          throw StateError('Expected JSON response body but received null.');
+        }
+        return _apiResponse<Metadata>(
+          response,
+          Metadata.fromJson(data),
+        );
+      },
     );
   }
 
@@ -458,14 +488,20 @@ class UsersApi {
       validateStatus: validateStatus,
       onReceiveProgress: onReceiveProgress,
     );
-    final data = _readBody(
-        response, () => _emptyAsNull(response.data) as List<dynamic>?);
-    if (data == null) {
-      throw StateError('Expected JSON list response body but received null.');
-    }
-    return data
-        .map((e) => Notification.fromJson((e as Map<String, dynamic>)))
-        .toList();
+    return _decodeBody<List<Notification>>(
+      response,
+      response.data,
+      () {
+        final data = _emptyAsNull(response.data) as List<dynamic>?;
+        if (data == null) {
+          throw StateError(
+              'Expected JSON list response body but received null.');
+        }
+        return data
+            .map((e) => Notification.fromJson((e as Map<String, dynamic>)))
+            .toList();
+      },
+    );
   }
 
   /// Get notifications for a user (oneOf example)
@@ -490,16 +526,22 @@ class UsersApi {
       validateStatus: validateStatus,
       onReceiveProgress: onReceiveProgress,
     );
-    final data = _readBody(
-        response, () => _emptyAsNull(response.data) as List<dynamic>?);
-    if (data == null) {
-      throw StateError('Expected JSON list response body but received null.');
-    }
-    return _apiResponse<List<Notification>>(
+    return _decodeBody<ApiResponse<List<Notification>>>(
       response,
-      data
-          .map((e) => Notification.fromJson((e as Map<String, dynamic>)))
-          .toList(),
+      response.data,
+      () {
+        final data = _emptyAsNull(response.data) as List<dynamic>?;
+        if (data == null) {
+          throw StateError(
+              'Expected JSON list response body but received null.');
+        }
+        return _apiResponse<List<Notification>>(
+          response,
+          data
+              .map((e) => Notification.fromJson((e as Map<String, dynamic>)))
+              .toList(),
+        );
+      },
     );
   }
 
@@ -549,12 +591,17 @@ class UsersApi {
       validateStatus: validateStatus,
       onReceiveProgress: onReceiveProgress,
     );
-    final data = _readBody(
-        response, () => _emptyAsNull(response.data) as Map<String, dynamic>?);
-    if (data == null) {
-      throw StateError('Expected JSON response body but received null.');
-    }
-    return UserProfile.fromJson(data);
+    return _decodeBody<UserProfile>(
+      response,
+      response.data,
+      () {
+        final data = _emptyAsNull(response.data) as Map<String, dynamic>?;
+        if (data == null) {
+          throw StateError('Expected JSON response body but received null.');
+        }
+        return UserProfile.fromJson(data);
+      },
+    );
   }
 
   /// Get a user profile (allOf example)
@@ -579,14 +626,19 @@ class UsersApi {
       validateStatus: validateStatus,
       onReceiveProgress: onReceiveProgress,
     );
-    final data = _readBody(
-        response, () => _emptyAsNull(response.data) as Map<String, dynamic>?);
-    if (data == null) {
-      throw StateError('Expected JSON response body but received null.');
-    }
-    return _apiResponse<UserProfile>(
+    return _decodeBody<ApiResponse<UserProfile>>(
       response,
-      UserProfile.fromJson(data),
+      response.data,
+      () {
+        final data = _emptyAsNull(response.data) as Map<String, dynamic>?;
+        if (data == null) {
+          throw StateError('Expected JSON response body but received null.');
+        }
+        return _apiResponse<UserProfile>(
+          response,
+          UserProfile.fromJson(data),
+        );
+      },
     );
   }
 
@@ -636,12 +688,20 @@ class UsersApi {
       validateStatus: validateStatus,
       onReceiveProgress: onReceiveProgress,
     );
-    final data = _readBody(
-        response, () => _emptyAsNull(response.data) as List<dynamic>?);
-    if (data == null) {
-      throw StateError('Expected JSON list response body but received null.');
-    }
-    return data.map((e) => User.fromJson((e as Map<String, dynamic>))).toList();
+    return _decodeBody<List<User>>(
+      response,
+      response.data,
+      () {
+        final data = _emptyAsNull(response.data) as List<dynamic>?;
+        if (data == null) {
+          throw StateError(
+              'Expected JSON list response body but received null.');
+        }
+        return data
+            .map((e) => User.fromJson((e as Map<String, dynamic>)))
+            .toList();
+      },
+    );
   }
 
   /// List all users
@@ -667,15 +727,22 @@ class UsersApi {
       validateStatus: validateStatus,
       onReceiveProgress: onReceiveProgress,
     );
-    final data = _readBody(
-        response, () => _emptyAsNull(response.data) as List<dynamic>?);
-    if (data == null) {
-      throw StateError('Expected JSON list response body but received null.');
-    }
-    return _withHeaders<List<User>, ListUsersResponseHeaders>(
+    return _decodeBody<
+        ApiResponseWithHeaders<List<User>, ListUsersResponseHeaders>>(
       response,
-      data.map((e) => User.fromJson((e as Map<String, dynamic>))).toList(),
-      ListUsersResponseHeaders.new,
+      response.data,
+      () {
+        final data = _emptyAsNull(response.data) as List<dynamic>?;
+        if (data == null) {
+          throw StateError(
+              'Expected JSON list response body but received null.');
+        }
+        return _withHeaders<List<User>, ListUsersResponseHeaders>(
+          response,
+          data.map((e) => User.fromJson((e as Map<String, dynamic>))).toList(),
+          ListUsersResponseHeaders.new,
+        );
+      },
     );
   }
 
@@ -802,12 +869,17 @@ class UsersApi {
       onSendProgress: onSendProgress,
       onReceiveProgress: onReceiveProgress,
     );
-    final data = _readBody(
-        response, () => _emptyAsNull(response.data) as Map<String, dynamic>?);
-    if (data == null) {
-      throw StateError('Expected JSON response body but received null.');
-    }
-    return User.fromJson(data);
+    return _decodeBody<User>(
+      response,
+      response.data,
+      () {
+        final data = _emptyAsNull(response.data) as Map<String, dynamic>?;
+        if (data == null) {
+          throw StateError('Expected JSON response body but received null.');
+        }
+        return User.fromJson(data);
+      },
+    );
   }
 
   /// Partially update a user
@@ -838,14 +910,19 @@ class UsersApi {
       onSendProgress: onSendProgress,
       onReceiveProgress: onReceiveProgress,
     );
-    final data = _readBody(
-        response, () => _emptyAsNull(response.data) as Map<String, dynamic>?);
-    if (data == null) {
-      throw StateError('Expected JSON response body but received null.');
-    }
-    return _apiResponse<User>(
+    return _decodeBody<ApiResponse<User>>(
       response,
-      User.fromJson(data),
+      response.data,
+      () {
+        final data = _emptyAsNull(response.data) as Map<String, dynamic>?;
+        if (data == null) {
+          throw StateError('Expected JSON response body but received null.');
+        }
+        return _apiResponse<User>(
+          response,
+          User.fromJson(data),
+        );
+      },
     );
   }
 
@@ -909,12 +986,20 @@ class UsersApi {
       onSendProgress: onSendProgress,
       onReceiveProgress: onReceiveProgress,
     );
-    final data = _readBody(
-        response, () => _emptyAsNull(response.data) as List<dynamic>?);
-    if (data == null) {
-      throw StateError('Expected JSON list response body but received null.');
-    }
-    return data.map((e) => User.fromJson((e as Map<String, dynamic>))).toList();
+    return _decodeBody<List<User>>(
+      response,
+      response.data,
+      () {
+        final data = _emptyAsNull(response.data) as List<dynamic>?;
+        if (data == null) {
+          throw StateError(
+              'Expected JSON list response body but received null.');
+        }
+        return data
+            .map((e) => User.fromJson((e as Map<String, dynamic>)))
+            .toList();
+      },
+    );
   }
 
   /// Search users (3.2 additionalOperations)
@@ -941,14 +1026,20 @@ class UsersApi {
       onSendProgress: onSendProgress,
       onReceiveProgress: onReceiveProgress,
     );
-    final data = _readBody(
-        response, () => _emptyAsNull(response.data) as List<dynamic>?);
-    if (data == null) {
-      throw StateError('Expected JSON list response body but received null.');
-    }
-    return _apiResponse<List<User>>(
+    return _decodeBody<ApiResponse<List<User>>>(
       response,
-      data.map((e) => User.fromJson((e as Map<String, dynamic>))).toList(),
+      response.data,
+      () {
+        final data = _emptyAsNull(response.data) as List<dynamic>?;
+        if (data == null) {
+          throw StateError(
+              'Expected JSON list response body but received null.');
+        }
+        return _apiResponse<List<User>>(
+          response,
+          data.map((e) => User.fromJson((e as Map<String, dynamic>))).toList(),
+        );
+      },
     );
   }
 
@@ -1000,12 +1091,17 @@ class UsersApi {
       onSendProgress: onSendProgress,
       onReceiveProgress: onReceiveProgress,
     );
-    final data = _readBody(
-        response, () => _emptyAsNull(response.data) as Map<String, dynamic>?);
-    if (data == null) {
-      throw StateError('Expected JSON response body but received null.');
-    }
-    return User.fromJson(data);
+    return _decodeBody<User>(
+      response,
+      response.data,
+      () {
+        final data = _emptyAsNull(response.data) as Map<String, dynamic>?;
+        if (data == null) {
+          throw StateError('Expected JSON response body but received null.');
+        }
+        return User.fromJson(data);
+      },
+    );
   }
 
   /// Replace a user
@@ -1034,14 +1130,19 @@ class UsersApi {
       onSendProgress: onSendProgress,
       onReceiveProgress: onReceiveProgress,
     );
-    final data = _readBody(
-        response, () => _emptyAsNull(response.data) as Map<String, dynamic>?);
-    if (data == null) {
-      throw StateError('Expected JSON response body but received null.');
-    }
-    return _apiResponse<User>(
+    return _decodeBody<ApiResponse<User>>(
       response,
-      User.fromJson(data),
+      response.data,
+      () {
+        final data = _emptyAsNull(response.data) as Map<String, dynamic>?;
+        if (data == null) {
+          throw StateError('Expected JSON response body but received null.');
+        }
+        return _apiResponse<User>(
+          response,
+          User.fromJson(data),
+        );
+      },
     );
   }
 
@@ -1283,19 +1384,23 @@ ApiResponseWithHeaders<T, H> _withHeaders<T, H>(
 /// [data], with an empty body as null.
 dynamic _emptyAsNull(dynamic data) => data == '' ? null : data;
 
-/// What [read] returns, failing as the transport does on a body it cannot read
-/// when the one of [response] has another shape.
-T _readBody<T>(ApiRawResponse response, T Function() read) {
+/// What [decode] returns, failing with an [ApiDecodingException] when [body],
+/// received in [response], does not fit.
+T _decodeBody<T>(ApiRawResponse response, Object? body, T Function() decode) {
   try {
-    return read();
+    return decode();
+  } on ApiException {
+    rethrow;
   } catch (error, stackTrace) {
     Error.throwWithStackTrace(
-      ApiTransportException(
+      ApiDecodingException(
         cause: error,
         stackTrace: stackTrace,
         method: response.request.method,
         uri: response.uri,
-        kind: ApiTransportErrorKind.unknown,
+        statusCode: response.statusCode!,
+        headers: response.headers,
+        rawBody: body,
       ),
       stackTrace,
     );

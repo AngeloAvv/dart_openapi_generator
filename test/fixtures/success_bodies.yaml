@@ -1,0 +1,216 @@
+openapi: 3.1.0
+info: { title: Success bodies, version: 1.0.0 }
+paths:
+  # Several successful responses.
+  /maybe:
+    get:
+      operationId: getMaybe
+      responses:
+        '200': { description: The cat, content: { application/json: { schema: { $ref: '#/components/schemas/Cat' } } } }
+        '204': { description: No cat }
+  /created:
+    get:
+      operationId: getCreated
+      responses:
+        '200': { description: The cat, content: { application/json: { schema: { $ref: '#/components/schemas/Cat' } } } }
+        '201': { description: The dog, content: { application/json: { schema: { $ref: '#/components/schemas/Dog' } } } }
+  /same:
+    get:
+      operationId: getSame
+      responses:
+        '200': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Cat' } } } }
+        '201': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Cat' } } } }
+  /range-empty:
+    get:
+      operationId: getRangeEmpty
+      responses:
+        '200': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Cat' } } } }
+        '2XX': { description: d }
+  /range-other:
+    get:
+      operationId: getRangeOther
+      responses:
+        '200': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Cat' } } } }
+        '2XX': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Dog' } } } }
+  /default-only:
+    get:
+      operationId: getDefaultOnly
+      responses:
+        default: { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Cat' } } } }
+  /default-error:
+    get:
+      operationId: getDefaultError
+      responses:
+        '200': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Cat' } } } }
+        default: { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Dog' } } } }
+
+  # Bodies that may not fit.
+  /cat:
+    get:
+      operationId: getCat
+      responses:
+        '200': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Cat' } } } }
+        '400': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Dog' } } } }
+  /pet:
+    get:
+      operationId: getPet
+      responses:
+        '200': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Pet' } } } }
+  /color:
+    get:
+      operationId: getColor
+      responses:
+        '200': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Color' } } } }
+  /cats:
+    get:
+      operationId: getCats
+      responses:
+        '200': { description: d, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Cat' } } } } }
+  /cat-map:
+    get:
+      operationId: getCatMap
+      responses:
+        '200': { description: d, content: { application/json: { schema: { type: object, additionalProperties: { $ref: '#/components/schemas/Cat' } } } } }
+  /colors:
+    get:
+      operationId: getColors
+      responses:
+        '200': { description: d, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Color' } } } } }
+  /tags:
+    get:
+      operationId: getTags
+      responses:
+        '200': { description: d, content: { application/json: { schema: { $ref: '#/components/schemas/Tagged' } } } }
+  /date:
+    get:
+      operationId: getDate
+      responses:
+        '200': { description: d, content: { application/json: { schema: { type: string, format: date-time } } } }
+  /lines:
+    get:
+      operationId: getLines
+      responses:
+        '200': { description: d, content: { application/jsonl: { itemSchema: { $ref: '#/components/schemas/Cat' } } } }
+  /events:
+    get:
+      operationId: getEvents
+      responses:
+        '200':
+          description: d
+          content:
+            text/event-stream:
+              itemSchema:
+                type: object
+                properties:
+                  data: { type: string, contentMediaType: application/json, contentSchema: { $ref: '#/components/schemas/Cat' } }
+
+  # Ranges.
+  /any-range:
+    get:
+      operationId: getAnyRange
+      responses:
+        '200': { description: d, content: { '*/*': { schema: { $ref: '#/components/schemas/Cat' } } } }
+        '404': { description: d, content: { '*/*': { schema: { $ref: '#/components/schemas/Dog' } } } }
+    post:
+      operationId: sendAnyRange
+      requestBody: { required: true, content: { '*/*': { schema: { $ref: '#/components/schemas/Cat' } } } }
+      responses:
+        '204': { description: d }
+  /application-range:
+    post:
+      operationId: sendApplicationRange
+      requestBody: { required: true, content: { 'application/*': { schema: { $ref: '#/components/schemas/Cat' } } } }
+      responses:
+        '200': { description: d, content: { 'application/*': { schema: { $ref: '#/components/schemas/Cat' } } } }
+  /text-range:
+    get:
+      operationId: getTextRange
+      responses:
+        '200': { description: d, content: { '*/*': { schema: { type: string } } } }
+        '404': { description: d, content: { '*/*': { schema: { type: string } } } }
+  /binary:
+    get:
+      operationId: getBinary
+      responses:
+        '200': { description: d, content: { '*/*': { schema: { type: string, format: binary } } } }
+  /binary-ref:
+    get:
+      operationId: getBinaryRef
+      responses:
+        '200': { description: d, content: { 'application/*': { schema: { $ref: '#/components/schemas/Blob' } } } }
+  /binary31:
+    get:
+      operationId: getBinary31
+      responses:
+        '200': { description: d, content: { '*/*': { schema: { type: string, contentMediaType: image/png } } } }
+    post:
+      operationId: sendBinary31
+      requestBody: { required: true, content: { '*/*': { schema: { contentMediaType: image/png } } } }
+      responses:
+        '204': { description: d }
+  /bare-range:
+    get:
+      operationId: getBareRange
+      responses:
+        '200': { description: d, content: { '*/*': {} } }
+  /image-range:
+    get:
+      operationId: getImageRange
+      responses:
+        '200': { description: d, content: { 'image/*': { schema: { type: string } } } }
+  /concrete:
+    get:
+      operationId: getConcrete
+      responses:
+        '200':
+          description: d
+          content:
+            '*/*': { schema: { $ref: '#/components/schemas/Cat' } }
+            image/png: {}
+    post:
+      operationId: sendConcrete
+      requestBody:
+        required: true
+        content:
+          '*/*': { schema: { $ref: '#/components/schemas/Dog' } }
+          application/json: { schema: { $ref: '#/components/schemas/Cat' } }
+      responses:
+        '204': { description: d }
+
+  # JSON without a schema.
+  /schemaless:
+    post:
+      operationId: sendSchemaless
+      requestBody: { required: true, content: { application/json: {} } }
+      responses:
+        '200': { description: d, content: { application/json: {} } }
+        '400': { description: d, content: { application/problem+json: {} } }
+    put:
+      operationId: putSchemaless
+      requestBody: { content: { application/vnd.thing+json: {} } }
+      responses:
+        '200': { description: d, content: { application/vnd.thing+json: {} } }
+components:
+  schemas:
+    Cat:
+      type: object
+      required: [kind]
+      properties: { kind: { type: string }, meows: { type: boolean } }
+    Dog:
+      type: object
+      required: [bark]
+      properties: { bark: { type: string } }
+    Pet:
+      oneOf:
+        - $ref: '#/components/schemas/Cat'
+        - $ref: '#/components/schemas/Dog'
+    Color: { type: string, enum: [red, blue] }
+    Tagged:
+      type: object
+      required: [tags]
+      properties: { tags: { type: array, items: { type: string } } }
+    Blob: { type: string, format: binary }
+    # Takes the name of a runtime type.
+    ApiDecodingException:
+      type: object
+      properties: { reason: { type: string } }

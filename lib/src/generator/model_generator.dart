@@ -1994,7 +1994,7 @@ final class ModelGenerator {
     }
     if (p.isFile) {
       return p.isListType
-          ? '($jsonAccess as List<dynamic>).cast<ApiMultipartFile>()'
+          ? '($jsonAccess as List<dynamic>).cast<ApiMultipartFile>().toList()'
           : '$jsonAccess as ApiMultipartFile';
     }
 
@@ -2010,7 +2010,7 @@ final class ModelGenerator {
       final itemType = _elementType('', schema.items);
       final itemExpr = _schemaFromJsonExpr(schema.items, 'e', itemType);
       if (itemExpr == 'e') {
-        return '($jsonAccess as List<dynamic>).cast<$itemType>()';
+        return '($jsonAccess as List<dynamic>).cast<$itemType>().toList()';
       }
       return '($jsonAccess as List<dynamic>).map((e) => $itemExpr).toList()';
     }
@@ -2295,7 +2295,7 @@ final class ModelGenerator {
       inlineMap: inlineMap,
     );
     if (itemExpr == 'e') {
-      return '($varName as List<dynamic>).cast<$itemType>()';
+      return '($varName as List<dynamic>).cast<$itemType>().toList()';
     }
     return '($varName as List<dynamic>).map((e) => $itemExpr).toList()';
   }

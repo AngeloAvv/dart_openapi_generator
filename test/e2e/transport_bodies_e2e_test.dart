@@ -69,7 +69,7 @@ Future<void> main(List<String> args, SendPort port) async {
         handler.next(options);
       }));
     adapter.status = 200;
-    result.add((await items.getReport()).id);
+    result.add((await items.getReport() as GetReportResponse).id);
     adapter.status = 404;
     for (final call in [items.getReport, items.getReportWithResponse]) {
       try {

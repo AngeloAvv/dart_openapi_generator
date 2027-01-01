@@ -64,6 +64,7 @@ const Set<String> kRuntimeClassNames = {
   'ApiException',
   'ApiResponseException',
   'ApiTransportException',
+  'ApiDecodingException',
   'ApiTransportErrorKind',
   'ApiServerSentEvent',
   'ApiTransport',

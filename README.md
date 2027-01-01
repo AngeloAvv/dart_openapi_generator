@@ -209,7 +209,7 @@ Each method receives:
 - `onSendProgress` (omitted for GET, HEAD, DELETE, OPTIONS)
 - `onReceiveProgress` (omitted for HEAD and DELETE)
 
-Return types are derived from the primary 2xx response (`200` preferred, then `201`, then the lowest 2xx code, `2XX` included). When no 2xx response is declared, the `default` response is used; when one is, `default` only describes the other codes. Operations with neither return `Future<void>`. A JSON response is decoded into its type; a sequential one (`text/event-stream`, JSON Lines, ...) is a [`Stream`](#streaming-responses), a `text/*` or XML response is returned as a `String`, any other media type as a `Uint8List`.
+Return types are derived from the 2xx responses, the primary one first (`200` preferred, then `201`, then the lowest 2xx code, `2XX` included): the type is nullable when one of them has no body, and `Object?` when they differ. A JSON media type without a schema is an `Object?`, and so is `schema: {}`. A `*/*` or `application/*` range with a schema that is not binary is JSON. When no 2xx response is declared, the `default` response is used; when one is, `default` only describes the other codes. Operations with neither return `Future<void>`. A JSON response is decoded into its type; a sequential one (`text/event-stream`, JSON Lines, ...) is a [`Stream`](#streaming-responses), a `text/*` or XML response is returned as a `String`, any other media type as a `Uint8List`.
 
 Example (from the example project):
 
@@ -264,7 +264,7 @@ response.headers['etag'];          // names are lower-case
 response.typedHeaders.xTotalCount; // int?, a declared header
 ```
 
-The twin decodes by the actual status: when the declared `2xx` responses have different types it returns `Object?`, and `X?` when one of them has no body. Only an operation that declares headers has `typedHeaders`.
+Both methods decode by the actual status and have the same type: when the declared `2xx` responses have different types it is `Object?`, and `X?` when one of them has no body. Only an operation that declares headers has `typedHeaders`.
 
 Methods throw the sealed `ApiException`, never a Dio type:
 
@@ -275,22 +275,25 @@ try {
   print(e.body.message);      // the typed error body
 } on ApiResponseException catch (e) {
   print('${e.statusCode}: ${e.rawBody}');
+} on ApiDecodingException catch (e) {
+  print('${e.statusCode}: ${e.cause}'); // a successful body that does not fit
 } on ApiTransportException catch (e) {
   print(e.kind);              // no usable response: timeout, connection, ...
 }
 ```
 
-When a rejected response arrives but its typed body cannot be decoded, a plain `ApiResponseException` is thrown. A response that cannot be read at all (malformed JSON, for example) is an `ApiTransportException` of kind `unknown`. What failed, usually a `DioException`, is kept as `cause`.
+When a rejected response arrives but its typed body cannot be decoded, a plain `ApiResponseException` is thrown. A successful body that does not decode, or a mandatory one that is missing, is an `ApiDecodingException` with `statusCode`, `headers` and `rawBody`, and so is an item of a stream. A response that the HTTP client cannot read at all (malformed JSON, for example) is an `ApiTransportException` of kind `unknown`. What failed, usually a `DioException`, is kept as `cause`.
 
 ### Request and response media types
 
-When a request body declares several media types, the generated method uses the first JSON one (`application/json`, with parameters such as `; charset=utf-8`, or any `*/*+json`), then `application/x-www-form-urlencoded`, then `multipart/form-data`, otherwise the first one declared. Responses follow the same rule. Every other media type of the body gets a variant method with a suffix and its own typed `body`: `createItem`, `createItemMultipart`, `createItemForm`, `createItemOctetStream`.
+When a request body declares several media types, the generated method uses the first JSON one (`application/json`, with parameters such as `; charset=utf-8`, or any `*/*+json`), then `application/x-www-form-urlencoded`, then `multipart/form-data`, otherwise the first one declared; a range (`*/*`, `image/*`) only when nothing else is declared. Responses follow the same rule. Every other media type of the body gets a variant method with a suffix and its own typed `body`: `createItem`, `createItemMultipart`, `createItemForm`, `createItemOctetStream`.
 
 | Media type | Generated method |
 |------------|------------------|
 | JSON | `body` typed with its model, sent as `body.toJson()`. A media type other than plain `application/json` is set as `contentType`. |
 | `application/x-www-form-urlencoded` | `body` typed with its model, sent as an `ApiFormBody` of `body.toJson()`. Null fields are omitted, booleans are `true`/`false`, dates and enums use their `toJson()` value, arrays repeat the field (`tags=a&tags=b`, or joined as `csv`/`ssv`/`pipes` per the spec's `style`/`explode`), objects use bracket notation (`deepObject`). |
 | `multipart/form-data` | `body` typed with its model; one part per property. `format: binary` (3.0) and `contentMediaType` (3.1) properties are `ApiMultipartFile`s on the model, which can be sent more than once; objects are `application/json` parts; `encoding.contentType` is honoured. |
+| `*/*`, `application/*` with a schema that is not binary | As JSON, sent as `application/json`. Beside a JSON media type, as anything else. |
 | anything else (`application/octet-stream`, `text/plain`, `image/*`, ...) | `Object body` sent as it is, with a `String contentType` parameter defaulting to the spec's media type (required for a range such as `image/*`). |
 
 A multipart request can be sent again as it is, by an `ApiInterceptor` that retries it for example. Only an interceptor of Dio itself has to copy its `FormData` first — see [Native Dio interceptors](https://docs.page/angeloavv/dart_openapi_generator/advanced#native-dio-interceptors).
@@ -412,10 +415,10 @@ final client = MyApiClient(
 | Request body (`application/x-www-form-urlencoded`) | Typed `body` parameter, url-encoded; `style`/`explode` of arrays honoured, unsupported encodings warned about |
 | Request body (`multipart/form-data`) | Typed `body` parameter, encoded into an `ApiMultipartBody`; binary properties → `ApiMultipartFile` |
 | Request body (other media types) | `Object body` sent as-is with a `contentType` parameter; build warning emitted |
-| Response types | Primary 2xx response body (200 preferred): JSON decoded, `text/*`/XML → `String`, other → `Uint8List` |
+| Response types | The 2xx response bodies, decoded by status: JSON (also a non-binary `*/*` or `application/*`) decoded, `text/*`/XML → `String`, other → `Uint8List` |
 | Streamed responses (`text/event-stream`, `application/jsonl`, `application/x-ndjson`, `application/json-seq`, or any with an `itemSchema`, except `multipart/*`) | `Stream<T>`, read as it arrives; server-sent events are `ApiServerSentEvent<T>`. When the response declares several media types, the JSON one, else the first, keeps the method name, and each other stream gets a method named after its media type (`<name>EventStream` for server-sent events, `<name>Jsonl` for JSON Lines) |
 | Status code and headers | `<name>WithResponse()` returns `ApiResponse<T>`, decoded by the actual status; declared response headers (also `components/headers`) are typed, `Content-Type` excepted |
-| Error responses | Sealed `ApiException`: an exception with a typed `body` for each declared `4xx`, `5xx`, range and `default` response; `ApiTransportException` when no response arrives or it cannot be read |
+| Error responses | Sealed `ApiException`: an exception with a typed `body` for each declared `4xx`, `5xx`, range and `default` response; `ApiDecodingException` when a successful body does not decode; `ApiTransportException` when no response arrives or it cannot be read |
 | Tags | One service class per tag; untagged ops → `DefaultApi` |
 | OpenAPI 3.2 `query` and `additionalOperations` | Supported — full methods with parameters, request body and typed response; a mixed-case method is sent in upper case (Dio and `dart:io` upper-case it) |
 | `webhooks` (3.1+) | Models of the request bodies and responses, named after the webhook; no handlers, services or parameters |

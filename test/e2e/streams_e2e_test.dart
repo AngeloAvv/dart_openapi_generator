@@ -26,7 +26,11 @@ void main() {
 
     test('decode their data when it is read', () {
       expect(result['marker'], ['a']);
-      expect(result['badData'], ['transport unknown', 'ArgumentError', 'a']);
+      expect(result['badData'], [
+        'decoding FormatException',
+        'decoding ArgumentError',
+        'a',
+      ]);
     });
 
     test('type the data after the item schema', () {
@@ -44,7 +48,7 @@ void main() {
       'dog false',
       'count 3',
       'born now',
-      'FormatException',
+      'decoding FormatException',
       'dog true',
     ]);
     expect(result['mappedPets'], ['cat true', 'dog true']);
@@ -55,7 +59,7 @@ void main() {
   });
 
   test('JSON lines are decoded one by one', () {
-    expect(result['lines'], ['1 a', 'transport unknown', '2 null']);
+    expect(result['lines'], ['1 a', 'decoding FormatException', '2 null']);
     expect(result['ndjson'], ['a', 'b']);
     expect(result['untyped'], ['1', '"a"', 'null', '[2]']);
     expect(result['jsonItems'], ['1', '2']);
@@ -64,18 +68,24 @@ void main() {
   });
 
   test('JSON text sequences may span lines', () {
-    expect(result['sequence'], ['a', 'b', 'transport unknown', 'c', 'd']);
+    expect(result['sequence'], [
+      'a',
+      'b',
+      'decoding FormatException',
+      'c',
+      'd',
+    ]);
   });
 
   test('a scalar of a JSON text sequence that may be cut is an error', () {
     expect(result['scalars'], [
       '1',
-      'transport unknown',
-      'transport unknown',
+      'decoding FormatException',
+      'decoding FormatException',
       '"a"',
       '[2]',
       '3',
-      'transport unknown',
+      'decoding FormatException',
     ]);
   });
 

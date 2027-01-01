@@ -28,7 +28,7 @@ void main() {
   });
 
   test('the base mapped to itself is not decoded through itself', () {
-    expect(found['base'], 'ArgumentError');
+    expect(found['base'], 'decoding ArgumentError');
   });
 
   test('without a mapping the schema name is the discriminator value', () {
@@ -45,8 +45,8 @@ void main() {
   });
 
   test('an unknown or missing discriminator value is rejected', () {
-    expect(found['unknown'], 'ArgumentError');
-    expect(found['missing'], 'ArgumentError');
+    expect(found['unknown'], 'decoding ArgumentError');
+    expect(found['missing'], 'decoding ArgumentError');
   });
 
   test(
