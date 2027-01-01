@@ -616,8 +616,10 @@ property that has one name and type in all variants, so `pet.petId` needs no `sw
   warning.
 
 From OpenAPI 3.1, these keywords beside a `$ref` (`properties`, `required`, `allOf`, ...)
-apply together with the referenced schema, as with `allOf: [{$ref: ...}]`. OpenAPI 3.0
-ignores them.
+apply together with the referenced schema, as with `allOf: [{$ref: ...}]`, in parameter
+schemas too. Inline, where they would change nothing (a `required` name that is already
+required), or the target is not an object, the type of the referenced schema is kept. OpenAPI
+3.0 ignores them.
 
 ### Boolean schemas
 

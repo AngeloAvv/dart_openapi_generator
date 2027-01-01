@@ -481,9 +481,11 @@ final class SchemaParser {
         _patternsOf(raw) != null ||
         raw.containsKey('required');
     // A single-reference inline wrapper keeps its component's public type,
-    // unless it is not a parameter and declares properties of its own.
+    // unless it is not a parameter and declares properties of its own. Keywords
+    // beside a `$ref` without an `allOf` combine with it instead (see below).
+    final besideRef = raw[r'$ref'] is String && !raw.containsKey('allOf');
     final wrapsReference = switch (members) {
-      [(final Map member, _)] => member[r'$ref'] is String,
+      [(final Map member, _)] => !besideRef && member[r'$ref'] is String,
       _ => false,
     };
     final hasSiblings =
@@ -516,6 +518,27 @@ final class SchemaParser {
             : !composesObject && untypedMembers.isNotEmpty)) {
       schemas.removeWhere(untypedMembers.contains);
       schemas.insert(0, sibling);
+    }
+    // An inline `$ref` whose siblings would change nothing in a class, or have
+    // no class to change, is the plain reference.
+    var nullableTarget = false;
+    if (name == null && besideRef) {
+      final target = schemas.last;
+      if (switch (schemas.length) {
+        1 => !identical(target, sibling),
+        _ => _addsNothing(target, [schemas.first], null, pointer),
+      }) {
+        return _parseKeywords(
+          {...raw}..removeWhere((k, _) => _refSiblingKeywords.contains(k)),
+          pointer,
+          name,
+          inherit: false,
+          isParameter: isParameter,
+        );
+      }
+      // `null` still passes the siblings, unless a `type` rules it out.
+      nullableTarget =
+          !raw.containsKey('type') && isNullableThroughAliases(target);
     }
     _combinePatterns(schemas, pointer);
     // A component that only wraps an inline enum is that enum: an object class
@@ -552,7 +575,7 @@ final class SchemaParser {
       name: name,
       description: _descriptionOf(raw, name),
       schemas: schemas,
-      isNullable: allOfNullable,
+      isNullable: allOfNullable || nullableTarget,
     );
   }
 
@@ -725,7 +748,8 @@ final class SchemaParser {
     String type(SchemaObject schema) => jsonEncode(_typeKey(schema));
     String extraKeys(FlattenedAllOf flat) => switch (flat
         .additionalProperties) {
-      final SchemaObject value => type(value),
+      final SchemaObject value =>
+        '${type(value)} ${isNullableThroughAliases(value)}',
       true => 'open',
       null when flat.properties.isEmpty => 'open',
       _ => 'closed',
@@ -934,7 +958,9 @@ final class SchemaParser {
   ) {
     final required = raw['required'];
     final shared = <SchemaObject>[
-      if (_addsFields(raw) || (required is List && required.isNotEmpty))
+      if (_addsFields(raw) ||
+          raw['additionalProperties'] == true ||
+          (required is List && required.isNotEmpty))
         _parseSibling(raw, pointer),
     ];
     for (final (member, memberPointer) in _members(raw, pointer)) {

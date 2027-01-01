@@ -281,10 +281,10 @@ final class OperationParser {
       if (schema[key] case final List members) {
         final values = [
           for (final (index, member) in members.indexed)
-            if (member is Map &&
-                !_refResolver.isNever(member, '$source/$key/$index') &&
-                !_isRawNull(member, '$source/$key/$index'))
-              (index, member),
+            // `allOf` takes no notice of `true`.
+            if (_branch(member, '$source/$key/$index') case final branch?
+                when key != 'allOf' || member != true)
+              (index, branch),
         ];
         if (values case [(final index, final member)]) {
           return _isRawBinary(
@@ -318,6 +318,17 @@ final class OperationParser {
           contentEncoding: schema['contentEncoding'] as String?,
         ).isBinary;
   }
+
+  /// The union branch [member], at [pointer], as a schema object, `true` being
+  /// `{}`; null when it is `false` or only `null`.
+  Map? _branch(Object? member, String pointer) => switch (member) {
+    true => const <String, Object>{},
+    Map()
+        when !_refResolver.isNever(member, pointer) &&
+            !_isRawNull(member, pointer) =>
+      member,
+    _ => null,
+  };
 
   /// Whether [raw], at [pointer], is a `{type: 'null'}` or a `$ref` to one.
   bool _isRawNull(Map raw, String pointer) {
@@ -1687,10 +1698,8 @@ final class OperationParser {
       if (target[key] case final List members) {
         final values = [
           for (final (index, member) in members.indexed)
-            if (member is Map &&
-                !_refResolver.isNever(member, '$source/$key/$index') &&
-                !_isRawNull(member, '$source/$key/$index'))
-              (index, member),
+            if (_branch(member, '$source/$key/$index') case final branch?)
+              (index, branch),
         ];
         // A lone member beside `null` is that member.
         if (values case [(final index, final member)]) {

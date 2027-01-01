@@ -450,7 +450,12 @@ final class RefResolver {
       try {
         final pointer = location(ref, caller);
         if (seen.add(pointer) &&
-            _declaresFlag(objectAt(pointer, caller), flag, pointer, seen)) {
+            _declaresFlag(
+              objectAt(pointer, caller, booleans: true),
+              flag,
+              pointer,
+              seen,
+            )) {
           return true;
         }
       } on OpenApiParseException {
@@ -485,7 +490,11 @@ final class RefResolver {
       try {
         final pointer = location(ref, caller);
         if (seen.add(pointer)) {
-          final found = _defaultOf(objectAt(pointer, caller), pointer, seen);
+          final found = _defaultOf(
+            objectAt(pointer, caller, booleans: true),
+            pointer,
+            seen,
+          );
           if (found != null) return found;
         }
       } on OpenApiParseException {
@@ -521,7 +530,10 @@ final class RefResolver {
         try {
           final pointer = location(ref, caller);
           if (seen.add(pointer)) {
-            final reason = reasonOf(objectAt(pointer, caller), pointer);
+            final reason = reasonOf(
+              objectAt(pointer, caller, booleans: true),
+              pointer,
+            );
             if (reason != null) return reason;
           }
         } on OpenApiParseException {

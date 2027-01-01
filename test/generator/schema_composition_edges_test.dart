@@ -29,8 +29,10 @@ Future<GeneratedFiles> _generate(
 /// The value of [expression] against the code generated from [schemas].
 Future<Object?> _evaluate(
   Map<String, Object?> schemas,
-  String expression,
-) async => runGeneratedSource((await _generate(schemas)).files, '''
+  String expression, {
+  Map<String, Object?> paths = const {},
+}) async =>
+    runGeneratedSource((await _generate(schemas, paths: paths)).files, '''
 import 'dart:isolate';
 
 import 'generated/generated.dart';
@@ -569,6 +571,266 @@ void main() {
       expect(
         generated.warnings,
         contains(contains('Model "F" is sent as a multipart/form-data')),
+      );
+    });
+  });
+
+  test(
+    'a shared getter of a file has the type of the multipart model',
+    () async {
+      final result = await _evaluate(
+        {
+          'Cat': _object({
+            'file': {..._string, 'format': 'binary'},
+          }),
+          'U': {
+            'properties': {
+              'file': {..._string, 'format': 'binary'},
+            },
+            'oneOf': [_ref('Cat')],
+          },
+        },
+        "'\${Cat().file.runtimeType}'",
+        paths: {
+          '/files': {
+            'post': {
+              'operationId': 'send',
+              'requestBody': {
+                'content': {
+                  'multipart/form-data': {'schema': _ref('Cat')},
+                },
+              },
+              'responses': {
+                '204': {'description': 'ok'},
+              },
+            },
+          },
+        },
+      );
+      expect(result, 'Null');
+    },
+  );
+
+  test('flags and defaults beside a \$ref to `true` apply', () async {
+    Map<String, Object?> beside(Map<String, Object?> member) =>
+        _ref('Anything', {
+          'allOf': [member],
+        });
+    final schemas = {
+      'Anything': true,
+      'Holder': _object({
+        'seen': beside({'readOnly': true}),
+        'size': beside({'default': 'm'}),
+        'old': beside({'deprecated': true, 'description': 'gone soon'}),
+      }),
+    };
+    expect(
+      await _evaluate(schemas, "Holder.fromJson({'seen': 'x'}).toJson()"),
+      {'size': 'm'},
+    );
+    expect(
+      (await _generate(schemas)).files['models/holder.dart'],
+      contains("@Deprecated('gone soon')"),
+    );
+  });
+
+  test('a variant takes nullable pattern values', () async {
+    final result = await _evaluate({
+      'Cat': {
+        'type': 'object',
+        'properties': {'id': _string},
+        'patternProperties': {'^s': _string},
+      },
+      'Pet': {
+        'patternProperties': {
+          '^s': {
+            'type': ['string', 'null'],
+          },
+        },
+        'oneOf': [_ref('Cat')],
+      },
+    }, "Pet.fromJson({'s1': null}).toJson()");
+    expect(result, {'s1': null});
+  });
+
+  test('`additionalProperties: true` beside a union opens variants', () async {
+    final result = await _evaluate({
+      'Cat': _object({'id': _string}),
+      'Pet': {
+        'additionalProperties': true,
+        'oneOf': [_ref('Cat')],
+      },
+    }, "Pet.fromJson({'extra': 1}).toJson()");
+    expect(result, {'extra': 1});
+  });
+
+  test('a `true` union branch classifies as `{}`', () async {
+    Future<Map<String, String>> generate(Object any) async {
+      Map<String, Object?> get(String id, String type, String key, Object of) =>
+          {
+            'get': {
+              'operationId': id,
+              'responses': {
+                '200': {
+                  'description': 'ok',
+                  'content': {
+                    type: {key: of},
+                  },
+                },
+              },
+            },
+          };
+      final union = {
+        'anyOf': [
+          any,
+          {..._string, 'format': 'binary'},
+        ],
+      };
+      return (await _generate(
+        const {},
+        paths: {
+          '/file': get('file', 'application/*', 'schema', union),
+          '/events': get(
+            'events',
+            'text/event-stream',
+            'itemSchema',
+            _object({'data': union}),
+          ),
+        },
+      )).files;
+    }
+
+    expect(await generate(true), await generate(const <String, Object?>{}));
+  });
+
+  group('inline \$ref siblings in 3.1:', () {
+    final base = {
+      ..._object({'id': _string, 'x': _string}),
+      'required': ['id'],
+    };
+    final required = _ref('Base', {
+      'required': ['x'],
+    });
+    final properties = _ref('Base', {
+      'properties': {'extra': _string},
+      'required': ['extra'],
+    });
+
+    Map<String, Object?> content(Object schema) => {
+      'content': {
+        'application/json': {'schema': schema},
+      },
+    };
+
+    /// The files for [sibling] used in every inline position.
+    Future<Map<String, String>> generate(Map<String, Object?> sibling) async =>
+        (await _generate(
+          {
+            'Base': base,
+            'Holder': _object({
+              'one': sibling,
+              'many': {'type': 'array', 'items': sibling},
+              'map': {'type': 'object', 'additionalProperties': sibling},
+              'either': {
+                'oneOf': [sibling, _string],
+              },
+              'wrapped': {
+                'allOf': [sibling],
+              },
+            }),
+          },
+          paths: {
+            '/a': {
+              'post': {
+                'operationId': 'send',
+                'parameters': [
+                  {'name': 'filter', 'in': 'query', 'schema': sibling},
+                ],
+                'requestBody': content(sibling),
+                'responses': {
+                  '200': {'description': 'ok', ...content(sibling)},
+                },
+              },
+            },
+          },
+        )).files;
+
+    test('a required name makes a class in every position', () async {
+      final files = await generate(required);
+      final models = files.values.join();
+      for (final name in [
+        'HolderOne',
+        'HolderManyItem',
+        'HolderMapValue',
+        'HolderEitherVariant0',
+        'SendRequest',
+        'SendResponse',
+        'SendFilter',
+      ]) {
+        expect(models, matches('class $name\\w* '), reason: name);
+      }
+      // What `Base` declares does not change.
+      expect(models, contains('Base.id'));
+      expect(models, isNot(contains("ArgumentError.notNull('Base.x')")));
+    });
+
+    test('properties reach a parameter', () async {
+      final files = await generate(properties);
+      expect(files.values.join(), matches(RegExp(r'class SendFilter\w* ')));
+    });
+
+    test('siblings beside a non-object keep its type', () async {
+      final generated = await _generate(
+        {'Code': _string},
+        paths: {
+          '/a': {
+            'get': {
+              'operationId': 'get',
+              'parameters': [
+                {
+                  'name': 'g',
+                  'in': 'header',
+                  'schema': _ref('Code', {
+                    'properties': {'a': _string},
+                  }),
+                },
+              ],
+              'responses': {
+                '204': {'description': 'ok'},
+              },
+            },
+          },
+        },
+      );
+      expect(
+        generated.files['services/default_api.dart'],
+        contains('String? g'),
+      );
+    });
+
+    test('a nullable target stays nullable', () async {
+      final result = await _evaluate({
+        'Base': {
+          'type': ['object', 'null'],
+          'properties': {'x': _string},
+        },
+        'Holder': {
+          ..._object({'base': required}),
+          'required': ['base'],
+        },
+      }, "Holder.fromJson({'base': null}).toJson()");
+      expect(result, {'base': null});
+    });
+
+    test('siblings that change nothing keep the type', () async {
+      final files = await generate(
+        _ref('Base', {
+          'required': ['id'],
+        }),
+      );
+      expect(
+        files.values.join(),
+        isNot(matches(r'class (HolderOne|HolderManyItem|Send\w+) ')),
       );
     });
   });

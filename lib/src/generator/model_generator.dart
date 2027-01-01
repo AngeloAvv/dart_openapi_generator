@@ -113,6 +113,7 @@ final class ModelGenerator {
     _inlineMapValueModels = _layout.inlineMapValueModels;
     _schemas = document.schemas;
     final multipartBodies = multipartBodySchemaNames(document);
+    _multipartBodies = multipartBodies;
     _warnSharedMultipartModels(document, multipartBodies);
     _defaults = DefaultDecoder(
       schemas: document.schemas,
@@ -1317,6 +1318,8 @@ final class ModelGenerator {
   // OneOfSchema emission (sealed class)
   // ---------------------------------------------------------------------------
 
+  Set<String> _multipartBodies = const {};
+
   final _gettersByUnion = <String, Map<String, _ResolvedProp>>{};
 
   /// The getters the sealed class of [specName] declares, by field name: the
@@ -1346,7 +1349,12 @@ final class ModelGenerator {
           };
           if (object == null) return const {};
           variants.add({
-            for (final p in _resolveProperties(branch.specName, object))
+            // Its files are of the type its class declares them with.
+            for (final p in _resolveProperties(
+              branch.specName,
+              object,
+              multipartBody: _multipartBodies.contains(branch.specName),
+            ))
               p.specName: p,
           });
         }
@@ -1479,6 +1487,7 @@ final class ModelGenerator {
     final getters = _sharedGetters(specName);
     for (final getter in getters.values) {
       _addImportForSchema(selfFile, getter.schema!, imports);
+      if (getter.isFile) imports.add('../api_transport.dart');
     }
 
     body.add(
