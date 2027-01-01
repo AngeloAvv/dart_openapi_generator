@@ -435,12 +435,13 @@ class NativeRetry extends Interceptor {
   ) async {
     if (err.response?.statusCode != 401) return handler.next(err);
     final options = err.requestOptions;
-    options.headers['Authorization'] = 'Bearer ${await refreshToken()}';
-    if (options.data case final FormData data) options.data = data.clone();
     try {
+      options.headers['Authorization'] = 'Bearer ${await refreshToken()}';
+      if (options.data case final FormData data) options.data = data.clone();
       handler.resolve(await _dio.fetch<dynamic>(options));
-    } on DioException catch (e) {
-      handler.next(e);
+    } catch (e) {
+      // Dio waits for the handler: whatever fails has to reach it.
+      handler.next(e is DioException ? e : err);
     }
   }
 }

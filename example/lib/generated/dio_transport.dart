@@ -62,11 +62,13 @@ final class DioTransport implements ApiTransport {
         uri: response.requestOptions.uri,
         statusCode: response.statusCode,
         headers: _headers(response.headers),
-        data: data is dio_.ResponseBody ? _stream(data, response) : data,
+        data: data is dio_.ResponseBody
+            ? _stream(data, request, response)
+            : _received(request, response),
       );
     } on dio_.DioException catch (e) {
       final error = await _readErrorBody(e);
-      Error.throwWithStackTrace(_exception(error), error.stackTrace);
+      Error.throwWithStackTrace(_exception(error, request), error.stackTrace);
     }
   }
 
@@ -170,9 +172,31 @@ final class DioTransport implements ApiTransport {
     return created;
   }
 
+  /// The body of [response], as what [request] asked for: an interceptor of Dio
+  /// may have had the JSON delivered as text or bytes.
+  Object? _received(ApiRequest request, dio_.Response<dynamic> response) {
+    final data = response.data;
+    if (request.responseType != ApiResponseType.json ||
+        response.requestOptions.responseType == dio_.ResponseType.json ||
+        !dio_.Transformer.isJsonMimeType(
+          response.headers.value(dio_.Headers.contentTypeHeader),
+        )) {
+      return data;
+    }
+    final text =
+        data is List<int> ? utf8.decode(data, allowMalformed: true) : data;
+    if (text is! String || text.isEmpty) return text;
+    try {
+      return jsonDecode(text);
+    } on FormatException {
+      return data;
+    }
+  }
+
   /// The bytes of [body], failing with an [ApiException].
   Stream<List<int>> _stream(
     dio_.ResponseBody body,
+    ApiRequest request,
     dio_.Response<dynamic> response,
   ) =>
       body.stream.cast<List<int>>().handleError((
@@ -188,6 +212,7 @@ final class DioTransport implements ApiTransport {
                     error: error,
                     stackTrace: stackTrace,
                   ),
+            request,
           ),
           stackTrace,
         );
@@ -212,8 +237,8 @@ final class DioTransport implements ApiTransport {
     return e;
   }
 
-  ApiException _exception(dio_.DioException e) {
-    final request = e.requestOptions;
+  ApiException _exception(dio_.DioException e, ApiRequest request) {
+    final options = e.requestOptions;
     final response = e.response;
     final status = response?.statusCode;
     if (e.type == dio_.DioExceptionType.badResponse &&
@@ -222,18 +247,18 @@ final class DioTransport implements ApiTransport {
       return ApiResponseException(
         cause: e,
         stackTrace: e.stackTrace,
-        method: request.method,
-        uri: request.uri,
+        method: options.method,
+        uri: options.uri,
         statusCode: status,
         headers: _headers(response.headers),
-        rawBody: response.data,
+        rawBody: _received(request, response),
       );
     }
     return ApiTransportException(
       cause: e,
       stackTrace: e.stackTrace,
-      method: request.method,
-      uri: request.uri,
+      method: options.method,
+      uri: options.uri,
       kind: switch (e.type) {
         dio_.DioExceptionType.cancel => ApiTransportErrorKind.cancelled,
         dio_.DioExceptionType.connectionError =>

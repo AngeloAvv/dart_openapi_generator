@@ -1,0 +1,49 @@
+openapi: 3.1.0
+info: {title: Transport bodies, version: 1.0.0}
+paths:
+  /search:
+    post:
+      operationId: search
+      tags: [items]
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [note, tags]
+              properties:
+                note: {type: [string, 'null']}
+                tags: {type: array, items: {type: string}}
+            encoding:
+              tags: {style: form, explode: false}
+      responses:
+        '204': {description: Done}
+  /numbers:
+    post:
+      operationId: sendNumbers
+      tags: [items]
+      requestBody:
+        content:
+          application/json:
+            schema: {type: array, items: {type: integer}}
+      responses:
+        '204': {description: Done}
+  /export:
+    get:
+      operationId: getReport
+      tags: [items]
+      responses:
+        '200':
+          description: The export
+          content:
+            application/json:
+              schema: {type: object, properties: {id: {type: string}}}
+        '202':
+          description: A progress message
+          content:
+            text/plain: {schema: {type: string}}
+        '404':
+          description: None
+          content:
+            application/json:
+              schema: {type: object, required: [reason], properties: {reason: {type: string}}}

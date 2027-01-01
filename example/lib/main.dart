@@ -22,7 +22,7 @@ void main() {
   // await client.auth.createToken(TokenRequest(username: 'alice', password: 'secret'));
   // Sent as application/x-www-form-urlencoded:
   // await client.auth.createSession(SessionForm(username: 'alice', password: 'secret'));
-  // Sent as multipart/form-data, the file as one part:
+  // Sent as multipart/form-data, the file as one part (`File` is in dart:io):
   // await client.users.uploadAvatar(
   //   'user-id',
   //   UploadAvatarRequest(

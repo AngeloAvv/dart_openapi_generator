@@ -1038,7 +1038,7 @@ UploadAvatarRequest(
     file.openRead,
     await file.length(),
     filename: 'avatar.png',
-    contentType: 'image/png', // or else that of the extension
+    contentType: 'image/png', // left out, it may be application/octet-stream
   ),
 );
 ```

@@ -2265,6 +2265,18 @@ final class ServiceGenerator {
     return dateTime(nullable ? '$name?.' : '$name.');
   }
 
+  /// [value], the JSON value of a body, copied when it is the caller's list and
+  /// its items may be numbers: an `ApiJsonBody` takes a `Uint8List`, which is
+  /// one of those lists, for encoded text.
+  String _listBody(SchemaObject schema, String value) {
+    if (value != 'body' || schema is! ArraySchema) return value;
+    final item = _scalarOf(schema.items);
+    return item is PrimitiveSchema &&
+            const {'string', 'boolean'}.contains(item.primitiveType)
+        ? value
+        : '[...body]';
+  }
+
   /// The `ApiJsonBody` holding [value], written for a [body] that is not null.
   /// A body that is not [required] and is null sends nothing; a [nullable] one
   /// that is required sends a JSON `null`.
@@ -2980,7 +2992,9 @@ final class ServiceGenerator {
         );
         if (isUntyped) return plan('body');
         if (_isScalarJson(schema)) {
-          return plan(_scalarWire(schema, 'body', nullable: false));
+          return plan(
+            _listBody(schema, _scalarWire(schema, 'body', nullable: false)),
+          );
         }
         // A union with a non-object branch may hold a scalar or a list.
         if (_layout.isPolymorphicUnion(type)) return plan('body.toJson()');
@@ -2990,7 +3004,7 @@ final class ServiceGenerator {
         return plan(
           _wireArrayExpr(schema, 'body', false, 0) ??
               (type.startsWith('List<') || type == 'Map<String, dynamic>'
-                  ? 'body'
+                  ? _listBody(schema, 'body')
                   : 'body.toJson()'),
           isPlainMap: !sendsNull && schema is! ArraySchema,
         );
@@ -3188,7 +3202,8 @@ final class ServiceGenerator {
     ];
     return plan(
       statements: [
-        'final formFields = $guard$toJson;',
+        // A cascade would otherwise apply to the whole conditional.
+        'final formFields = ${required ? toJson : '$guard($toJson)'};',
         if (required)
           ...adjustments
         else ...[

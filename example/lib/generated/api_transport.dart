@@ -368,8 +368,8 @@ final class ApiMultipartFile {
 
   final String? filename;
 
-  /// The media type; null is the one of the extension of [filename], or else
-  /// `application/octet-stream`.
+  /// The media type; null leaves it to the HTTP client, which may take it from
+  /// the extension of [filename] or send `application/octet-stream`.
   final String? contentType;
 
   /// Further headers of the part.
