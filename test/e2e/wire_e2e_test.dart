@@ -75,6 +75,7 @@ void main() {
         'eventsToken': 'closed',
         'eventsTokenError': 'cancelled GET /v1/events/open',
         'eventsTimeout': 'timeout GET /v1/events/open',
+        'eventsStalled': 404,
         'eventsUnread': 'closed',
         'eventsUnreadError': 'cancelled GET /v1/events/open',
       });
@@ -148,6 +149,32 @@ Future<void> main(List<String> args, SendPort port) async {
   final token = ApiCancelToken();
   Timer(const Duration(milliseconds: 50), () => token.cancel('enough'));
   await run((_) => Completer<http.Response>().future, token: token);
+  // Nobody is left to read a response when its status cannot be validated, and
+  // a cancelled subscription aborts the request.
+  final aborted = Completer<void>();
+  var discarded = false;
+  final streaming = ApiClient(
+    transport: HttpTransport(
+      MockClient.streaming((request, _) async {
+        (request as http.Abortable).abortTrigger!.then((_) => aborted.complete());
+        final body = StreamController<List<int>>(
+          onCancel: () => discarded = true,
+        )..add('data: 1\n\n'.codeUnits);
+        return http.StreamedResponse(body.stream, 200);
+      }),
+      baseUrl: 'https://api.test',
+    ),
+  ).wire;
+  try {
+    await streaming
+        .events('x', validateStatus: (_) => throw StateError('invalid'))
+        .drain<void>();
+  } on ApiTransportException catch (e) {
+    result.add('${e.kind.name} ${e.cause.runtimeType} discarded: $discarded');
+  }
+  await streaming.events('x').first;
+  await aborted.future.timeout(const Duration(seconds: 2));
+  result.add('aborted');
   // What the platform tells of an error.
   for (final error in <Object>[
     http.ClientException('lost'),
@@ -170,6 +197,8 @@ Future<void> main(List<String> args, SendPort port) async {
         'ok 1',
         'timeout TimeoutException',
         'cancelled String',
+        'unknown StateError discarded: true',
+        'aborted',
         'connection ClientException',
         'timeout SocketException',
         'connection SocketException',

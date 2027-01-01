@@ -144,6 +144,7 @@ final class HttpTransport implements ApiTransport {
         rawBody: data,
       );
     } catch (error, stackTrace) {
+      exchange.discardUnread();
       Error.throwWithStackTrace(
         exchange.failure(error, stackTrace),
         stackTrace,
@@ -186,6 +187,18 @@ bool _isJson(String? contentType) {
       type.contains('/') && type.endsWith('+json');
 }
 
+/// Calls back when a token is cancelled. A token may outlive many requests and
+/// keeps its listeners: once disposed, this one holds on to nothing.
+final class _CancelListener {
+  _CancelListener(ApiCancelToken token, void Function() this._onCancel) {
+    token.whenCancelled.then((_) => _onCancel?.call());
+  }
+
+  void Function()? _onCancel;
+
+  void dispose() => _onCancel = null;
+}
+
 /// A request and its response, until the latter is read.
 final class _Exchange {
   _Exchange(this.request, this.uri, Duration? timeout)
@@ -202,6 +215,10 @@ final class _Exchange {
   ApiTransportException? _error;
   bool _isFinished = false;
   Timer? _timer;
+  _CancelListener? _listener;
+
+  /// The response, until its body is listened to.
+  http_.StreamedResponse? _unread;
 
   void start() {
     // Nobody may be waiting for it.
@@ -216,12 +233,13 @@ final class _Exchange {
       cancel();
       throw _error!;
     }
-    token.whenCancelled.then((_) => cancel());
+    _listener = _CancelListener(token, cancel);
   }
 
   void finish() {
     _isFinished = true;
     _timer?.cancel();
+    _listener?.dispose();
   }
 
   void _stop(Object cause, ApiTransportErrorKind kind) {
@@ -254,19 +272,20 @@ final class _Exchange {
 
   /// What to report for [error].
   ApiException failure(Object error, StackTrace stackTrace) =>
-      _error ??
-      (error is ApiException
+      error is ApiException
           ? error
-          : ApiTransportException(
-              cause: error,
-              stackTrace: stackTrace,
-              method: request.method,
-              uri: uri,
-              kind: platform_.errorKind(error) ??
-                  (error is http_.ClientException
-                      ? ApiTransportErrorKind.connection
-                      : ApiTransportErrorKind.unknown),
-            ));
+          // What the client throws for having been stopped says less.
+          : _error ??
+              ApiTransportException(
+                cause: error,
+                stackTrace: stackTrace,
+                method: request.method,
+                uri: uri,
+                kind: platform_.errorKind(error) ??
+                    (error is http_.ClientException
+                        ? ApiTransportErrorKind.connection
+                        : ApiTransportErrorKind.unknown),
+              );
 
   Future<http_.StreamedResponse> send(http_.Client client) {
     final body = _encodeBody(request.body, request.headers);
@@ -295,17 +314,20 @@ final class _Exchange {
     final response = Future.sync(() => client.send(sent));
     response.then(
       (response) {
+        _unread = response;
         // Too late: nobody reads it.
-        if (_error != null) _discard(response);
+        if (_error != null) discardUnread();
       },
       onError: (_) {},
     );
     return Future.any([response, _stopped.future]);
   }
 
-  /// Closes the connection of [response], which an unread one keeps open.
-  static void _discard(http_.StreamedResponse response) =>
-      response.stream.listen(null, onError: (_) {}).cancel().ignore();
+  /// Closes the connection, which a response nobody reads keeps open.
+  void discardUnread() {
+    _unread?.stream.listen(null, onError: (_) {}).cancel().ignore();
+    _unread = null;
+  }
 
   /// [body], reporting what is sent and then waiting for the response.
   Stream<List<int>> _upload(Stream<List<int>> body, int? length) async* {
@@ -330,6 +352,7 @@ final class _Exchange {
   Stream<List<int>> read(http_.StreamedResponse response) {
     final total = response.contentLength ?? -1;
     var received = 0;
+    var isDone = false;
     StreamSubscription<List<int>>? subscription;
     late final StreamController<List<int>> controller;
 
@@ -338,17 +361,15 @@ final class _Exchange {
       controller.addError(failure(error, stackTrace), stackTrace);
       finish();
       controller.close();
-      if (subscription case final subscription?) {
-        subscription.cancel().ignore();
-      } else {
-        _discard(response);
-      }
+      subscription?.cancel().ignore();
+      discardUnread();
     }
 
     controller = StreamController(
       sync: true,
       onListen: () {
         if (controller.isClosed) return;
+        _unread = null;
         _restartTimer();
         subscription = response.stream.listen(
           (chunk) {
@@ -359,6 +380,7 @@ final class _Exchange {
           },
           onError: fail,
           onDone: () {
+            isDone = true;
             finish();
             if (!controller.isClosed) controller.close();
           },
@@ -374,7 +396,10 @@ final class _Exchange {
       },
       onCancel: () {
         finish();
-        return subscription?.cancel();
+        final cancelled = subscription?.cancel();
+        // A browser waiting for the next chunk may not stop otherwise.
+        if (!isDone && !_abort.isCompleted) _abort.complete();
+        return cancelled;
       },
     );
     _stopped.future.then<void>((_) {}, onError: fail);

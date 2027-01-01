@@ -94,12 +94,16 @@ Future<void> serve(HttpRequest request) async {
     case '/v1/events/three':
       response.headers.contentType = ContentType('text', 'event-stream');
       response.write('data: 1\n\ndata: 2\n\ndata: 3\n\n');
-    case '/v1/events/open':
+    case '/v1/events/open' || '/v1/events/stalled':
       // Written by hand, to see the client close the connection.
       final socket = await response.detachSocket(writeHeaders: false);
       socket.write(
-        'HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\r\n'
-        'data: 1\n\n',
+        request.uri.path.endsWith('open')
+            ? 'HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\r\n'
+                'data: 1\n\n'
+            // Rejected, and its body never ends.
+            : 'HTTP/1.1 404 Not Found\r\ncontent-type: application/json\r\n'
+                'content-length: 100\r\n\r\n{',
       );
       final done = closed['open'] = Completer<void>();
       socket.listen(
@@ -292,6 +296,16 @@ Future<void> main(List<String> args, SendPort port) async {
             .events('open', receiveTimeout: const Duration(milliseconds: 200))
             .drain<void>(),
   );
+  // The status is reported even though the body could not be read.
+  try {
+    await wire
+        .events('stalled', receiveTimeout: const Duration(milliseconds: 200))
+        .drain<void>();
+  } on ApiResponseException catch (e) {
+    result['eventsStalled'] = e.statusCode;
+  } on ApiTransportException catch (e) {
+    result['eventsStalled'] = e.kind.name;
+  }
   // A connection nobody listened to.
   final unread = ApiCancelToken();
   final twin = await wire.eventsWithResponse('open', cancelToken: unread);
