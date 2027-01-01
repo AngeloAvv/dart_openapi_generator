@@ -47,14 +47,14 @@ Future<void> main(List<String> args, SendPort port) async {
   final adapter = _RecordingAdapter();
   final dio = Dio(BaseOptions(baseUrl: 'https://api.example.com'))
     ..httpClientAdapter = adapter;
-  final items = ApiClient(dio: dio).items;
+  final items = ApiClient(transport: DioTransport(dio)).items;
 
   final json = await items.createItem(const Item(name: 'a', count: 1));
   await items.createItemForm(const Item(name: 'b', count: 2));
   await items.createItemMultipart(
     ItemUpload(
       name: 'c',
-      file: MultipartFile.fromBytes([104, 105], filename: 'c.txt'),
+      file: ApiMultipartFile.fromBytes([104, 105], filename: 'c.txt'),
     ),
   );
   await items.createItemOctetStream(

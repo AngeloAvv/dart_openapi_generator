@@ -32,7 +32,7 @@ Future<void> main(List<String> args, SendPort port) async {
     handler.resolve(Response(requestOptions: options, statusCode: 204));
   }));
   final day = DateTime.utc(2026, 1, 2);
-  await ApiClient(dio: dio).slots.sendSlots(
+  await ApiClient(transport: DioTransport(dio)).slots.sendSlots(
     SendSlotsRequest(tags: ['a', null], dates: [null, day], slots: [[day]]),
   );
 }

@@ -60,7 +60,7 @@ Future<void> main(List<String> args, SendPort port) async {
   final adapter = _RecordingAdapter();
   final dio = Dio(BaseOptions(baseUrl: 'https://api.example.com'))
     ..httpClientAdapter = adapter;
-  final client = ApiClient(dio: dio);
+  final client = ApiClient(transport: DioTransport(dio));
 
   final invoice = await client.invoices.getInvoice(
     UuidValue.fromString(_id),

@@ -34,7 +34,7 @@ Future<void> main(List<String> args, SendPort port) async {
   final adapter = _RecordingAdapter();
   final dio = Dio(BaseOptions(baseUrl: 'https://api.test'))
     ..httpClientAdapter = adapter;
-  final items = ApiClient(dio: dio).items;
+  final items = ApiClient(transport: DioTransport(dio)).items;
   const filter = Filter(name: 'x', min: 1);
 
   await items.cookies();

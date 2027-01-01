@@ -62,7 +62,7 @@ Future<void> main(List<String> args, SendPort port) async {
   final results = <String, Object?>{};
 
   // date_type: date_time
-  final client = dt.ApiClient(dio: dio);
+  final client = dt.ApiClient(transport: dt.DioTransport(dio));
   final event = await client.events.getEvent(
     DateTime.utc(2024, 3, 9),
     since: DateTime.utc(2024, 1, 2),
@@ -87,7 +87,7 @@ Future<void> main(List<String> args, SendPort port) async {
   results['dt equal'] = dt.Event.fromJson(event.toJson()) == event;
 
   // date_type: string
-  final strClient = str.ApiClient(dio: dio);
+  final strClient = str.ApiClient(transport: str.DioTransport(dio));
   final strEvent = await strClient.events.getEvent(
     '2024-03-09',
     since: '2024-01-02',

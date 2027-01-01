@@ -33,7 +33,7 @@ Future<void> main(List<String> args, SendPort port) async {
     final dio = Dio(
       BaseOptions(baseUrl: 'https://api.test', responseType: base),
     )..httpClientAdapter = adapter;
-    final api = ApiClient(dio: dio).default_;
+    final api = ApiClient(transport: DioTransport(dio)).default_;
     final ops = <String, Future<Object?> Function()>{
       'modelOp': api.modelOp,
       'nullableOp': api.nullableOp,
@@ -77,7 +77,7 @@ Future<void> main(List<String> args, SendPort port) async {
         } catch (e) {
           var t = e.runtimeType.toString();
           try {
-            t += ' ' + (e as dynamic).cause.error.runtimeType.toString();
+            t += ' ' + (e as ApiException).cause.runtimeType.toString();
           } catch (_) {}
           r = 'throws ' + t;
         }
@@ -87,7 +87,7 @@ Future<void> main(List<String> args, SendPort port) async {
   }
   final dio = Dio(BaseOptions(baseUrl: 'https://api.test'))
     ..httpClientAdapter = adapter;
-  final api = ApiClient(dio: dio).default_;
+  final api = ApiClient(transport: DioTransport(dio)).default_;
   final twins = <String, Future<ApiResponse<Object?>> Function()>{
     'model': api.modelOpWithResponse,
     'nullable': api.nullableOpWithResponse,
@@ -141,7 +141,7 @@ Future<void> main(List<String> args, SendPort port) async {
       try {
         out['$key $label'] = 'ok ${await call()}';
       } on ApiException catch (e) {
-        final data = (e.cause as DioException).response?.data;
+        final data = e is ApiResponseException ? e.rawBody : null;
         final typed = switch (e) {
           TextJsonOp404Exception(:final body) => ' ${body.name}',
           BytesJsonOp404Exception(:final body) => ' ${body.name}',
@@ -154,7 +154,7 @@ Future<void> main(List<String> args, SendPort port) async {
                 ? 'String'
                 : data is Uint8List
                 ? 'Uint8List'
-                : '${(e.cause as DioException).error.runtimeType}') +
+                : '${e.cause.runtimeType}') +
             typed;
       }
     }

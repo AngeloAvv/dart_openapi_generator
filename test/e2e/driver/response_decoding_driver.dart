@@ -36,7 +36,7 @@ Future<void> main(List<String> args, SendPort port) async {
   final adapter = _Adapter();
   final dio = Dio(BaseOptions(baseUrl: 'https://api.test'))
     ..httpClientAdapter = adapter;
-  final api = ApiClient(dio: dio).default_;
+  final api = ApiClient(transport: DioTransport(dio)).default_;
   final out = <String, String>{};
 
   String show(Object? value) => switch (value) {

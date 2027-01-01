@@ -116,7 +116,7 @@ void main() {
       expect(src, contains('class UserApi'));
     });
 
-    test('file contains const UserApi(this._dio) constructor', () {
+    test('file contains const UserApi(this._transport) constructor', () {
       final doc = _makeDoc(
         operations: [
           const OperationItem(
@@ -131,10 +131,10 @@ void main() {
         ],
       );
       final src = _source(doc, 'services/user_api.dart');
-      expect(src, contains('const UserApi(this._dio)'));
+      expect(src, contains('const UserApi(this._transport)'));
     });
 
-    test('file contains final Dio _dio field', () {
+    test('file contains the transport field', () {
       final doc = _makeDoc(
         operations: [
           const OperationItem(
@@ -149,7 +149,7 @@ void main() {
         ],
       );
       final src = _source(doc, 'services/user_api.dart');
-      expect(src, contains('final dio_.Dio _dio'));
+      expect(src, contains('final ApiTransport _transport'));
     });
 
     test(
@@ -306,7 +306,6 @@ void main() {
           doc,
           'services/resource_api.dart',
         ).replaceAll(RegExp(r'\s+'), '');
-        expect(src, contains('_dio.request<'));
         expect(src, contains("method:'${method.toUpperCase()}'"));
         expect(src, contains("'https://own.example.com/resource'"));
         expect(src.split('get.example.com'), hasLength(2));
@@ -320,59 +319,51 @@ void main() {
       });
     }
 
-    test('method=get → source contains _dio.get<', () {
+    test('method=get → the request is a GET', () {
       final doc = _makeDoc(operations: [makeOp('get')]);
       final src = _source(doc, 'services/resource_api.dart');
-      expect(src, contains('_dio.get<'));
+      expect(src, contains("method: 'GET'"));
     });
 
-    test('method=post → source contains _dio.post<', () {
+    test('method=post → the request is a POST', () {
       final doc = _makeDoc(operations: [makeOp('post')]);
       final src = _source(doc, 'services/resource_api.dart');
-      expect(src, contains('_dio.post<'));
+      expect(src, contains("method: 'POST'"));
     });
 
-    test('method=put → source contains _dio.put<', () {
+    test('method=put → the request is a PUT', () {
       final doc = _makeDoc(operations: [makeOp('put')]);
       final src = _source(doc, 'services/resource_api.dart');
-      expect(src, contains('_dio.put<'));
+      expect(src, contains("method: 'PUT'"));
     });
 
-    test('method=patch → source contains _dio.patch<', () {
+    test('method=patch → the request is a PATCH', () {
       final doc = _makeDoc(operations: [makeOp('patch')]);
       final src = _source(doc, 'services/resource_api.dart');
-      expect(src, contains('_dio.patch<'));
+      expect(src, contains("method: 'PATCH'"));
     });
 
-    test('method=delete → source contains _dio.delete<', () {
+    test('method=delete → the request is a DELETE', () {
       final doc = _makeDoc(operations: [makeOp('delete')]);
       final src = _source(doc, 'services/resource_api.dart');
-      expect(src, contains('_dio.delete<'));
+      expect(src, contains("method: 'DELETE'"));
     });
 
-    test('method=head → source contains _dio.head<', () {
+    test('method=head → the request is a HEAD', () {
       final doc = _makeDoc(operations: [makeOp('head')]);
       final src = _source(doc, 'services/resource_api.dart');
-      expect(src, contains('_dio.head<'));
+      expect(src, contains("method: 'HEAD'"));
     });
 
-    test(
-      'method=options → source contains _dio.request< and method: OPTIONS (Dio has no .options() method)',
-      () {
-        final doc = _makeDoc(operations: [makeOp('options')]);
-        final src = _source(doc, 'services/resource_api.dart');
-        // Dio exposes .options as a BaseOptions property, not a callable HTTP
-        // method. OPTIONS requests must use _dio.request(method: 'OPTIONS', ...).
-        expect(src, contains('_dio.request<'));
-        expect(src, contains("method: 'OPTIONS'"));
-        expect(src, isNot(contains('_dio.options<')));
-      },
-    );
+    test('method=options → the request is an OPTIONS', () {
+      final doc = _makeDoc(operations: [makeOp('options')]);
+      final src = _source(doc, 'services/resource_api.dart');
+      expect(src, contains("method: 'OPTIONS'"));
+    });
 
-    test('method=trace → source contains _dio.request< and method: TRACE', () {
+    test('method=trace → the request is a TRACE', () {
       final doc = _makeDoc(operations: [makeOp('trace')]);
       final src = _source(doc, 'services/resource_api.dart');
-      expect(src, contains('_dio.request<'));
       expect(src, contains("method: 'TRACE'"));
     });
   });
@@ -779,7 +770,7 @@ void main() {
   // -------------------------------------------------------------------------
   group('ServiceGenerator — request body', () {
     test(
-      'required request body with named schema → positional body parameter and data: body.toJson()',
+      'required request body with named schema → positional body parameter sent as JSON',
       () {
         const userSchema = ObjectSchema(
           name: 'User',
@@ -810,7 +801,7 @@ void main() {
         );
         final src = _source(doc, 'services/user_api.dart');
         expect(src, contains('User body'));
-        expect(src, contains('data: body.toJson()'));
+        expect(src, contains('body: ApiJsonBody(body.toJson())'));
       },
     );
 
@@ -992,9 +983,9 @@ void main() {
   });
 
   // -------------------------------------------------------------------------
-  // Dio override params
+  // Request override params
   // -------------------------------------------------------------------------
-  group('ServiceGenerator — Dio override params on every method', () {
+  group('ServiceGenerator — Request override params on every method', () {
     // Use a POST operation so all progress callbacks are included (Dio 5.x:
     // head/delete have no progress callbacks; get has only onReceiveProgress).
     late String src;
@@ -1238,7 +1229,7 @@ void main() {
         ),
       );
       expect(src, contains('[ApiTransportException]'));
-      expect(src, isNot(contains('[dio_.DioException]')));
+      expect(src, isNot(contains('DioException')));
     });
   });
 
@@ -1681,7 +1672,6 @@ void main() {
         const PrimitiveSchema(primitiveType: 'string', isNullable: true),
       );
       expect(src, contains('Future<String?> getUser('));
-      expect(src, contains('_dio.get<dynamic>('));
       expect(src, contains('return null;'));
       expect(src, contains('return data as String;'));
     });
@@ -1767,8 +1757,7 @@ void main() {
         ),
       );
       expect(src, contains('num body'));
-      expect(src, contains('data: jsonEncode(body),'));
-      expect(src, contains("import 'dart:convert';"));
+      expect(src, contains('body: ApiJsonBody(body,'));
       expect(src, isNot(contains('toJson')));
       expect(src, isNot(contains('score.dart')));
     });
@@ -1776,7 +1765,7 @@ void main() {
     test('a string body is JSON-encoded, so it is sent quoted', () {
       final src = postSource(const PrimitiveSchema(primitiveType: 'string'));
       expect(src, contains('String body'));
-      expect(src, contains('data: jsonEncode(body),'));
+      expect(src, contains('body: ApiJsonBody(body,'));
     });
 
     test('an optional date-time body is sent as ISO-8601 when given', () {
@@ -1785,12 +1774,7 @@ void main() {
         required: false,
       );
       expect(src, contains('DateTime? body'));
-      expect(
-        src,
-        contains(
-          'data: body == null ? null : jsonEncode(body.toIso8601String()),',
-        ),
-      );
+      expect(src, contains('ApiJsonBody(body.toIso8601String(),'));
     });
 
     test('a required nullable body takes null and sends a JSON null', () {
@@ -1798,7 +1782,7 @@ void main() {
         const PrimitiveSchema(primitiveType: 'integer', isNullable: true),
       );
       expect(src, contains('int? body'));
-      expect(src, contains('data: jsonEncode(body),'));
+      expect(src, contains('body: ApiJsonBody(body,'));
     });
 
     test('a list of nullable scalars is typed with its items', () {
@@ -1808,7 +1792,7 @@ void main() {
         ),
       );
       expect(src, contains('List<String?> body'));
-      expect(src, contains('data: jsonEncode(body),'));
+      expect(src, contains('body: ApiJsonBody(body,'));
     });
 
     test('list and item nullability follow intermediate aliases', () {
@@ -1854,10 +1838,7 @@ void main() {
         ),
       );
       expect(src, contains('List<DateTime?> body'));
-      expect(
-        src,
-        contains('jsonEncode(body.map((e) => e?.toIso8601String()).toList())'),
-      );
+      expect(src, contains('body.map((e) => e?.toIso8601String()).toList()'));
     });
   });
 
@@ -2363,10 +2344,10 @@ void main() {
     });
 
     test(
-      'array of a polymorphic union → Dio call stays typed List<dynamic>',
+      'array of a polymorphic union → the body is read as a List<dynamic>',
       () {
         final src = _source(buildDoc(), 'services/payload_api.dart');
-        expect(src, contains('<List<dynamic>>'));
+        expect(src, contains('as List<dynamic>?'));
       },
     );
 
@@ -2394,12 +2375,11 @@ void main() {
       ],
     );
 
-    test('bare polymorphic union → Dio call is dynamic and decode has no '
+    test('bare polymorphic union → decode has no '
         'map cast', () {
       // The union can decode a String as well as a Customer, so the response
       // body is not necessarily a JSON object.
       final src = _source(buildBareDoc(), 'services/payload_api.dart');
-      expect(src, contains('_dio.get<dynamic>('));
       expect(src, contains('Payload.fromJson(data)'));
       expect(src, isNot(contains('as Map<String, dynamic>')));
     });
@@ -2451,10 +2431,7 @@ void main() {
           explode: false,
         ),
       );
-      expect(
-        src,
-        contains(_compact('dio_.ListParam(ids,dio_.ListFormat.csv)')),
-      );
+      expect(src, contains(_compact('ApiListParam(ids,ApiListFormat.csv)')));
     });
 
     test('spaceDelimited and pipeDelimited use ssv and pipes', () {
@@ -2473,7 +2450,7 @@ void main() {
         );
         expect(
           src,
-          contains(_compact('dio_.ListParam(ids,dio_.ListFormat.$format)')),
+          contains(_compact('ApiListParam(ids,ApiListFormat.$format)')),
         );
       }
     });
@@ -2490,7 +2467,7 @@ void main() {
       );
       expect(
         src,
-        contains(_compact("'ids': dio_.ListParam(ids,dio_.ListFormat.csv)")),
+        contains(_compact("'ids': ApiListParam(ids,ApiListFormat.csv)")),
       );
     });
     test(
@@ -2506,7 +2483,7 @@ void main() {
         );
         expect(
           src,
-          contains(_compact('dio_.ListParam(ids,dio_.ListFormat.multi)')),
+          contains(_compact('ApiListParam(ids,ApiListFormat.multi)')),
         );
       },
     );

@@ -86,20 +86,6 @@ void main() {
     expect(results['unknown'], contains("kind's"));
   });
 
-  test('a client named like the Dio prefix compiles', () async {
-    final generated = await generateFixture(
-      'colliding_names.yaml',
-      clientName: 'dio_',
-    );
-    final dioMessage = await runGeneratedDriver(
-      generated.files,
-      'dio_client_driver.dart',
-    );
-    final dioResults = Map<String, Object?>.from(dioMessage as Map);
-    expect(dioResults['client'], 'dio_');
-    expect(generated.files['api_client.dart'], contains('as dio__'));
-  });
-
   test('a client named like a suffixed service keeps its name', () async {
     final generated = await generateFixture(
       'colliding_names.yaml',

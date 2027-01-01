@@ -37,7 +37,7 @@ final class DefaultDecoder {
   final StrongScalars _scalars;
   final bool _timestamps;
 
-  /// Models whose binary properties are `MultipartFile`s.
+  /// Models whose binary properties are `ApiMultipartFile`s.
   final Set<String> _multipartBodies;
 
   /// Components emitted as a `List` typedef.
@@ -382,7 +382,7 @@ final class DefaultDecoder {
     Object? value, {
     required bool authored,
   }) {
-    // No JSON is a MultipartFile.
+    // No JSON is an ApiMultipartFile.
     if (_multipartBodies.contains(model.specName) &&
         isBinarySchema(prop.schema)) {
       return null;

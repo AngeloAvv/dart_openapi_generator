@@ -47,7 +47,7 @@ Map<String, Object?> _basketball() => {
 Future<Portfolio> _portfolio(Object body) {
   final dio = Dio(BaseOptions(baseUrl: 'https://api.test'))
     ..httpClientAdapter = _CannedAdapter(body);
-  return ApiClient(dio: dio).portfolio.getPortfolio();
+  return ApiClient(transport: DioTransport(dio)).portfolio.getPortfolio();
 }
 
 String _describe(Market market) => switch (market) {

@@ -157,11 +157,7 @@ void main() {
       () {
         final src = _formSource(urlEncoded, _thing({'email': _str}));
         expect(src, contains('Thing body,'));
-        expect(src, contains('data: body.toJson(),'));
-        expect(
-          src,
-          contains('contentType: dio_.Headers.formUrlEncodedContentType,'),
-        );
+        expect(src, contains('body: ApiFormBody(body.toJson()),'));
         expect(
           src,
           contains('[body] is sent as `application/x-www-form-urlencoded`.'),
@@ -177,10 +173,13 @@ void main() {
         required: false,
       );
       expect(src, contains('Thing? body,'));
-      expect(src, contains('data: body?.toJson(),'));
+      expect(
+        _flat(src),
+        contains('body: body == null ? null : ApiFormBody(body.toJson()),'),
+      );
     });
 
-    test('explode: false and the delimited styles switch the ListFormat', () {
+    test('explode: false and the delimited styles switch the list format', () {
       final src = _formSource(
         urlEncoded,
         _thing({
@@ -199,24 +198,24 @@ void main() {
       expect(
         src,
         contains(
-          "formFields['tags'] = dio_.ListParam(value, dio_.ListFormat.csv);",
+          "formFields['tags'] = ApiListParam(value, ApiListFormat.csv);",
         ),
       );
       expect(
         src,
         contains(
-          "formFields['ids'] = dio_.ListParam(value, dio_.ListFormat.pipes);",
+          "formFields['ids'] = ApiListParam(value, ApiListFormat.pipes);",
         ),
       );
       expect(
         src,
         contains(
-          "formFields['words'] = dio_.ListParam(value, dio_.ListFormat.ssv);",
+          "formFields['words'] = ApiListParam(value, ApiListFormat.ssv);",
         ),
       );
-      // The default (form, explode: true) is Dio's own ListFormat.multi.
+      // The default (form, explode: true) is that of a bare list.
       expect(src, isNot(contains("formFields['plain']")));
-      expect(src, contains('data: formFields,'));
+      expect(src, contains('body: ApiFormBody(formFields),'));
     });
 
     test('an object property warns unless its style is deepObject', () {
@@ -260,13 +259,13 @@ void main() {
   group('ServiceGenerator — multipart/form-data body', () {
     const multipart = 'multipart/form-data';
 
-    test('a new FormData is built in the method, one field per property', () {
+    test('a new form is built in the method, one field per property', () {
       final src = _formSource(multipart, _thing({'url': _str}));
       expect(src, contains('Thing body,'));
-      expect(src, contains('final formData = dio_.FormData();'));
+      expect(src, contains('final formData = ApiMultipartBody();'));
       expect(src, contains("formData.fields.add(MapEntry('url', body.url));"));
-      expect(src, contains('data: formData,'));
-      // Dio sets the multipart Content-Type, boundary included.
+      expect(src, contains('body: formData,'));
+      // The transport sets the multipart Content-Type, boundary included.
       expect(src, isNot(contains('contentType:')));
     });
 
@@ -287,12 +286,6 @@ void main() {
       final src = _formSource(multipart, thing);
       expect(src, contains("formData.fields.add(MapEntry('url', body.url));"));
       expect(src, isNot(contains("MapEntry('id'")));
-    });
-
-    test('the dartdoc tells interceptors to clone the FormData', () {
-      final src = _formSource(multipart, _thing({'url': _str}));
-      expect(src, contains('encoded into a new'));
-      expect(src, contains('`(options.data as dio_.FormData).clone()`'));
     });
 
     test('an optional property is only added when non-null', () {
@@ -378,7 +371,7 @@ void main() {
       );
     });
 
-    test('a binary property is a file part, cloned from the caller', () {
+    test('a binary property is a file part, which may be sent again', () {
       final src = _formSource(
         multipart,
         _thing({
@@ -391,15 +384,9 @@ void main() {
           ),
         }),
       );
-      expect(
-        src,
-        contains("formData.files.add(MapEntry('file', body.file.clone()));"),
-      );
+      expect(src, contains("formData.files.add(MapEntry('file', body.file));"));
       expect(src, contains('for (final item in body.pages) {'));
-      expect(
-        src,
-        contains("formData.files.add(MapEntry('pages', item.clone()));"),
-      );
+      expect(src, contains("formData.files.add(MapEntry('pages', item));"));
     });
 
     test('an array of scalars is one field per item', () {
@@ -422,8 +409,8 @@ void main() {
       expect(
         _flat(src),
         contains(
-          'MultipartFile.fromString(jsonEncode(body.meta.toJson()), '
-          "contentType: dio_.DioMediaType('application', 'json'))",
+          'ApiMultipartFile.fromString(jsonEncode(body.meta.toJson()), '
+          "contentType: 'application/json')",
         ),
       );
     });
@@ -437,7 +424,7 @@ void main() {
       expect(
         _flat(src),
         contains(
-          "dio_.MultipartFile.fromString(body.csv, contentType: dio_.DioMediaType.parse('text/csv'))",
+          "ApiMultipartFile.fromString(body.csv, contentType: 'text/csv')",
         ),
       );
     });
@@ -457,12 +444,9 @@ void main() {
         extraSchemas: const {'Meta': meta},
         warnings: warnings,
       );
-      // A list, or a range, would make DioMediaType.parse throw at runtime.
-      expect(_flat(src), contains("dio_.DioMediaType.parse('text/csv')"));
-      expect(
-        _flat(src),
-        contains("dio_.DioMediaType.parse('application/json')"),
-      );
+      // A list, or a range, would not parse at run time.
+      expect(_flat(src), contains("contentType: 'text/csv'"));
+      expect(_flat(src), contains("contentType: 'application/json'"));
       expect(src, isNot(contains(', text/plain')));
       expect(
         warnings,
@@ -491,7 +475,7 @@ void main() {
         src,
         contains("formData.fields.add(MapEntry('note', body.note));"),
       );
-      expect(src, isNot(contains('DioMediaType')));
+      expect(src, isNot(contains('contentType')));
       expect(
         warnings,
         contains(contains('"text/*", which has no concrete media type')),
@@ -512,7 +496,7 @@ void main() {
       expect(src, contains('The spec expects the `file` file as `image/png`'));
     });
 
-    test('an optional body builds the FormData only when given', () {
+    test('an optional body builds the form only when given', () {
       final src = _formSource(
         multipart,
         _thing({'url': _str}),
@@ -520,7 +504,7 @@ void main() {
       );
       expect(src, contains('Thing? body,'));
       expect(src, contains('if (body != null) {'));
-      expect(src, contains('data: body == null ? null : formData,'));
+      expect(src, contains('body: body == null ? null : formData,'));
     });
 
     test('a GET body is not encoded, since it is never sent', () {
@@ -541,7 +525,7 @@ void main() {
           schemas: {'Thing': thing, 'Meta': meta},
         ),
       );
-      expect(src, isNot(contains('FormData')));
+      expect(src, isNot(contains('ApiMultipartBody')));
       expect(src, isNot(contains("import 'dart:convert';")));
     });
 
@@ -575,8 +559,10 @@ void main() {
       );
       expect(src, contains('Object body,'));
       expect(src, contains("String contentType = 'application/octet-stream',"));
-      expect(src, contains('data: body,'));
-      expect(src, contains('contentType: contentType,'));
+      expect(
+        src,
+        contains('body: ApiRawBody(body, contentType: contentType),'),
+      );
       expect(
         warnings,
         contains(
@@ -618,7 +604,7 @@ void main() {
         ]),
       );
       expect(src, contains("String bodyContentType = 'text/plain',"));
-      expect(src, contains('contentType: bodyContentType,'));
+      expect(src, contains('contentType: bodyContentType)'));
     });
 
     test('a form body whose schema is not an object falls back to Object', () {
@@ -658,16 +644,19 @@ void main() {
       ),
     );
 
-    test('application/json leaves the content type to Dio', () {
+    test('application/json leaves the content type to the transport', () {
       final src = jsonSource('application/json');
-      expect(src, contains('data: body.toJson(),'));
-      expect(src, isNot(contains('contentType:')));
+      expect(src, contains('body: ApiJsonBody(body.toJson()),'));
     });
 
     test('a JSON variant is sent with its own content type', () {
       final src = jsonSource('application/vnd.api+json');
-      expect(src, contains('data: body.toJson(),'));
-      expect(src, contains("contentType: 'application/vnd.api+json',"));
+      expect(
+        _flat(src),
+        contains(
+          "ApiJsonBody(body.toJson(), contentType: 'application/vnd.api+json')",
+        ),
+      );
     });
 
     test('a JSON body without a schema warns and takes no body', () {
@@ -706,8 +695,7 @@ void main() {
       final warnings = <String>[];
       final src = responseSource('text/plain', warnings: warnings);
       expect(src, contains('Future<String> sendThing('));
-      expect(src, contains('_dio.get<String>('));
-      expect(src, contains('responseType: dio_.ResponseType.plain,'));
+      expect(src, contains('responseType: ApiResponseType.text,'));
       expect(src, contains('return data;'));
       expect(src, contains('Returns the `text/plain` response body as text.'));
       expect(warnings, contains(contains('sendThing (text/plain → String)')));
@@ -717,8 +705,7 @@ void main() {
       final src = responseSource('application/octet-stream');
       expect(src, contains("import 'dart:typed_data';"));
       expect(src, contains('Future<Uint8List> sendThing('));
-      expect(src, contains('_dio.get<Uint8List>('));
-      expect(src, contains('responseType: dio_.ResponseType.bytes,'));
+      expect(src, contains('responseType: ApiResponseType.bytes,'));
     });
 
     test('a JSON response without a schema warns and returns void', () {
@@ -748,11 +735,7 @@ void main() {
         result.files['services/auth_api.dart']!,
         'signIn',
       );
-      expect(request, contains('data: body.toJson(),'));
-      expect(
-        request,
-        contains('contentType: dio_.Headers.formUrlEncodedContentType,'),
-      );
+      expect(request, contains('body: ApiFormBody(body.toJson()),'));
     });
 
     test('getPreview takes PreviewBody and sends it as multipart', () async {
@@ -769,12 +752,12 @@ void main() {
         result.files['services/links_api.dart']!,
         'getPreview',
       );
-      expect(request, contains('final formData = dio_.FormData();'));
+      expect(request, contains('final formData = ApiMultipartBody();'));
       expect(
         request,
         contains("formData.fields.add(MapEntry('url', body.url));"),
       );
-      expect(request, contains('data: formData,'));
+      expect(request, contains('body: formData,'));
     });
 
     test('every form body is typed: no request body warning', () async {
@@ -789,7 +772,7 @@ void main() {
         expect(src, contains('$type body'), reason: method);
         expect(
           requestSource(result.files['services/$file']!, method),
-          contains('Headers.formUrlEncodedContentType'),
+          contains('ApiFormBody('),
           reason: method,
         );
       }
@@ -830,16 +813,19 @@ void main() {
       final method = methodSource(pets, 'createPet');
       expect(method, contains('Future<Pet> createPet(\n    Pet body, {'));
       final request = requestSource(pets, 'createPet');
-      expect(request, contains('data: body.toJson(),'));
+      expect(request, contains('body: ApiJsonBody(body.toJson()),'));
       expect(method, isNot(contains('contentType')));
       expect(request, isNot(contains('contentType')));
     });
 
     test('url-encoded wins over multipart', () {
       final method = requestSource(pets, 'updatePetForm');
-      expect(method, contains('Headers.formUrlEncodedContentType'));
-      expect(method, isNot(contains('FormData')));
-      expect(methodSource(pets, 'updatePetForm'), isNot(contains('FormData')));
+      expect(method, contains('ApiFormBody('));
+      expect(method, isNot(contains('ApiMultipartBody')));
+      expect(
+        methodSource(pets, 'updatePetForm'),
+        isNot(contains('ApiMultipartBody')),
+      );
     });
 
     test('merge-patch+json and a charset parameter are JSON', () {
@@ -847,7 +833,7 @@ void main() {
       expect(method, contains('Future<Pet> patchPet('));
       expect(
         requestSource(pets, 'patchPet'),
-        contains("contentType: 'application/merge-patch+json',"),
+        contains("contentType: 'application/merge-patch+json')"),
       );
     });
 
@@ -923,12 +909,17 @@ void main() {
         result.files['services/forms_api.dart']!,
         'putSettings',
       );
-      expect(method, contains('data: body?.additionalProperties,'));
+      expect(
+        _flat(method),
+        contains(
+          'body == null ? null : ApiFormBody(body.additionalProperties)',
+        ),
+      );
     });
   });
 
   group('Fixture multipart.yaml', () {
-    test('a free-form multipart body is FormData.fromMap', () async {
+    test('a free-form multipart body is made from its map', () async {
       final result = await generateFixture('multipart.yaml');
       final method = requestSource(
         result.files['services/tickets_api.dart']!,
@@ -936,7 +927,7 @@ void main() {
       );
       expect(
         method,
-        contains('data: dio_.FormData.fromMap(body.additionalProperties),'),
+        contains('ApiMultipartBody.fromMap(body.additionalProperties)'),
       );
     });
 
@@ -946,10 +937,7 @@ void main() {
         result.files['services/tickets_api.dart']!,
         'createTicket',
       );
-      expect(
-        method,
-        contains("dio_.DioMediaType.parse('application/vnd.ticket+json')"),
-      );
+      expect(method, contains("contentType: 'application/vnd.ticket+json'"));
     });
   });
 

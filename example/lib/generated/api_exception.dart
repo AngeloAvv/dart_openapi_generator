@@ -10,7 +10,8 @@ sealed class ApiException implements Exception {
     required this.uri,
   });
 
-  /// The exception of the HTTP client.
+  /// What failed: the exception of the HTTP client, or the error met reading
+  /// the response or thrown by an interceptor.
   final Object cause;
 
   /// Where [cause] was thrown.

@@ -14,7 +14,6 @@ import 'code_builder_emitter.dart';
 import 'code_builder_helpers.dart';
 import 'const_default.dart';
 import 'default_decoder.dart';
-import 'dio_prefix.dart';
 import 'enum_entries.dart';
 import 'strong_scalars.dart';
 
@@ -167,8 +166,7 @@ final class ModelGenerator {
 
       result['models/$file'] = emitLibrary(
         Library((lib) {
-          // Package imports (`package:dio`, for a multipart body's files)
-          // come before the relative ones.
+          // Package imports come before the relative ones.
           final sorted =
               imports.toList()..sort(
                 (a, b) =>
@@ -179,9 +177,7 @@ final class ModelGenerator {
                         : 1,
               );
           for (final imp in sorted) {
-            lib.directives.add(
-              imp == kDioImport ? dioImportDirective() : Directive.import(imp),
-            );
+            lib.directives.add(Directive.import(imp));
           }
           if (needsUndefined) {
             lib.body.add(_undefinedSentinelClass);
@@ -202,7 +198,7 @@ final class ModelGenerator {
   }
 
   /// Warns about every model of [multipartBodies] with files that is also
-  /// used outside multipart bodies: its `MultipartFile` fields cannot be
+  /// used outside multipart bodies: its `ApiMultipartFile` fields cannot be
   /// encoded to, nor decoded from, JSON.
   void _warnSharedMultipartModels(
     SpecDocument document,
@@ -231,7 +227,7 @@ final class ModelGenerator {
     for (final name in uses.keys.toList()..sort()) {
       onWarning?.call(
         'Model "$name" is sent as a multipart/form-data body, so its binary '
-        'properties are MultipartFile fields; it is also used outside '
+        'properties are ApiMultipartFile fields; it is also used outside '
         'multipart bodies by ${uses[name]!.join(', ')}, where those fields '
         'cannot be encoded to or decoded from JSON. Declare a separate schema '
         'for the multipart body.',
@@ -244,7 +240,7 @@ final class ModelGenerator {
   // ---------------------------------------------------------------------------
 
   /// [multipartBody] is true for a model sent as a `multipart/form-data`
-  /// body: its binary properties become `MultipartFile`s.
+  /// body: its binary properties become `ApiMultipartFile`s.
   _SchemaSpecs _specsFor(
     String specName,
     SchemaObject schema,
@@ -567,7 +563,7 @@ final class ModelGenerator {
       ],
       imports: {
         ..._collectImportsForProps(selfFile, allProps),
-        if (allProps.any((p) => p.isFile)) kDioImport,
+        if (allProps.any((p) => p.isFile)) '../api_transport.dart',
       },
       needsUndefined: needsUndefined,
       needsDeepEquals: allProps.any((p) => p.isListType || p.isMapType),
@@ -1764,14 +1760,14 @@ final class ModelGenerator {
       }
 
       // A file of a multipart body, alone or in an array. Its value is the
-      // MultipartFile itself: toJson() hands it over untouched, and the
+      // ApiMultipartFile itself: toJson() hands it over untouched, and the
       // service encodes it as a file part.
       final isFile = multipartBody && isBinarySchema(prop.schema);
       final dartType =
           isFile
               ? (prop.schema is ArraySchema
-                  ? 'List<${dioRef('MultipartFile')}>'
-                  : dioRef('MultipartFile'))
+                  ? 'List<ApiMultipartFile>'
+                  : 'ApiMultipartFile')
               : isAny
               ? 'Object'
               : _dartType(specName, prop.schema);
@@ -1998,8 +1994,8 @@ final class ModelGenerator {
     }
     if (p.isFile) {
       return p.isListType
-          ? '($jsonAccess as List<dynamic>).cast<${dioRef('MultipartFile')}>()'
-          : '$jsonAccess as ${dioRef('MultipartFile')}';
+          ? '($jsonAccess as List<dynamic>).cast<ApiMultipartFile>()'
+          : '$jsonAccess as ApiMultipartFile';
     }
 
     final schema = p.schema;
@@ -2906,7 +2902,7 @@ final class _ResolvedProp {
       !isWriteOnly &&
       !(schema?.isNullable ?? false);
 
-  /// A `MultipartFile` (or a list of them) of a multipart body.
+  /// A `ApiMultipartFile` (or a list of them) of a multipart body.
   final bool isFile;
 
   /// An untyped value: the field is `Object?` and is passed through as is.

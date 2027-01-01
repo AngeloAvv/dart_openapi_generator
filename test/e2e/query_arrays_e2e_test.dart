@@ -19,7 +19,7 @@ Future<void> main(List<String> args, SendPort port) async {
     handler.resolve(Response(requestOptions: options, statusCode: 204));
   }));
   const items = ['a', null, 'b'];
-  await ApiClient(dio: dio).items.listItems(
+  await ApiClient(transport: DioTransport(dio)).items.listItems(
     ids: ['a', null], csv: items, spaces: items, pipes: items, json: items,
   );
 }
@@ -66,7 +66,7 @@ Future<void> main(List<String> args, SendPort port) async {
     sent.add(options.uri.query);
     handler.resolve(Response(requestOptions: options, statusCode: 204));
   }));
-  final search = ApiClient(dio: dio).search;
+  final search = ApiClient(transport: DioTransport(dio)).search;
   const encoded = 'a=1&b=%20x';
   const map = {'a': 'x y', 'b': [1, 2]};
   await search.search(q: encoded);

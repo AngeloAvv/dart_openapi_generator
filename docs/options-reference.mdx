@@ -151,7 +151,7 @@ with `toString()`. There is no option for them, and neither this nor `date_type`
 exactly), and a `Decimal` of `type: number` is a JSON number. Path and query parameters send the
 value as text.
 
-A JSON number reaches the client through Dio's decoder as an `int` or a `double`, so a `Decimal`
+A JSON number reaches the client through `jsonDecode` as an `int` or a `double`, so a `Decimal`
 of `type: number` is only as exact as a `double`. Use `type: string` with `format: decimal` for
 values that need more digits.
 

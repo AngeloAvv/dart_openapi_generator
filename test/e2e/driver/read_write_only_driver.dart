@@ -52,10 +52,10 @@ Future<void> main(List<String> args, SendPort port) async {
   final adapter = _Adapter();
   final dio = Dio(BaseOptions(baseUrl: 'https://api.example.com'))
     ..httpClientAdapter = adapter;
-  await ApiClient(dio: dio).attachments.uploadAttachment(
+  await ApiClient(transport: DioTransport(dio)).attachments.uploadAttachment(
     AttachmentUpload(
       name: 'n',
-      file: MultipartFile.fromBytes([1, 2, 3], filename: 'a.bin'),
+      file: ApiMultipartFile.fromBytes([1, 2, 3], filename: 'a.bin'),
     ),
   );
   results['file parts'] = adapter.fileParts;

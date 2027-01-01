@@ -21,6 +21,7 @@ void main() {
       'api_response.dart',
       'api_exception.dart',
       'api_server_sent_event.dart',
+      'api_transport.dart',
     ]) {
       expect(files['generated.dart'], contains("export '$name';"));
       expect(files[name], isNot(contains('package:dio')));
@@ -39,7 +40,10 @@ void main() {
   });
 
   test('the request is written once, for both methods', () {
-    expect('_dio.get<dynamic>'.allMatches(items), hasLength(2));
+    expect(
+      "path: '/items/\${Uri.encodeComponent(id)}'".allMatches(items),
+      hasLength(2),
+    );
     expect(methodSource(items, 'getItem'), contains('_getItemRequest('));
   });
 
@@ -59,16 +63,16 @@ void main() {
   test('the request asks for what reads every 2xx response', () {
     expect(
       methodSource(api, 'getMixedWithResponse'),
-      contains('responseType: dio_.ResponseType.bytes'),
+      contains('responseType: ApiResponseType.bytes'),
     );
     // The plain method asks for its own body.
     expect(
       methodSource(api, 'getMixed'),
-      contains('responseType: dio_.ResponseType.json'),
+      contains('responseType: ApiResponseType.json'),
     );
     expect(
       requestSource(api, 'getTextMix'),
-      contains('responseType: dio_.ResponseType.plain'),
+      contains('responseType: ApiResponseType.text'),
     );
   });
 

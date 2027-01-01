@@ -575,8 +575,8 @@ class _Adapter implements HttpClientAdapter {
 Future<void> main(List<String> args, SendPort port) async {
   final adapter = _Adapter();
   final api = ApiClient(
-    dio: Dio(BaseOptions(baseUrl: 'https://api.test'))
-      ..httpClientAdapter = adapter,
+    transport: DioTransport(Dio(BaseOptions(baseUrl: 'https://api.test'))
+      ..httpClientAdapter = adapter),
   ).calls;
   final found = <String, String>{};
   Future<void> send(String id, Future<void> Function() call) async {

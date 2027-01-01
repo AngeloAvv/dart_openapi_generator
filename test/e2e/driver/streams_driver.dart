@@ -21,7 +21,7 @@ Future<void> main(List<String> args, SendPort port) async {
     }
   });
   final dio = Dio(BaseOptions(baseUrl: 'http://127.0.0.1:${server.port}'));
-  final api = ApiClient(dio: dio).stream;
+  final api = ApiClient(transport: DioTransport(dio)).stream;
   final result = <String, Object?>{};
   var conflict = false;
 
@@ -269,7 +269,7 @@ Future<void> main(List<String> args, SendPort port) async {
   result['firstOfSequence'] = (await api.exportSequence().first).text;
 
   open('data: {"text":"live"}\n\n');
-  final shared = CancelToken();
+  final shared = ApiCancelToken();
   final arrived = Completer<void>();
   final subscription = api
       .watchEvents(cancelToken: shared)
@@ -280,7 +280,7 @@ Future<void> main(List<String> args, SendPort port) async {
   result['sharedToken'] = shared.isCancelled;
 
   open('data: {"text":"live"}\n\n');
-  final token = CancelToken();
+  final token = ApiCancelToken();
   result['token'] = await all(api.watchEvents(cancelToken: token), (e) {
     scheduleMicrotask(() => token.cancel('enough'));
     return e.data.text;
@@ -314,7 +314,7 @@ Future<void> main(List<String> args, SendPort port) async {
     await Future<void>.delayed(const Duration(milliseconds: 100));
     rejected.complete();
   };
-  final rejectedToken = CancelToken();
+  final rejectedToken = ApiCancelToken();
   unawaited(rejected.future.then((_) => rejectedToken.cancel()));
   result['cancelledError'] = await all(
     api.watchEvents(cancelToken: rejectedToken),

@@ -20,7 +20,6 @@ import '../parser/operation_naming.dart';
 import 'code_builder_emitter.dart';
 import 'code_builder_helpers.dart';
 import 'const_default.dart';
-import 'dio_prefix.dart';
 import 'form_body.dart';
 import 'parameter_serialization.dart';
 import 'strong_scalars.dart';
@@ -58,14 +57,6 @@ final class ServiceGenerator {
 
   static const _getLikeMethods = {'get', 'head', 'options'};
   static const _deleteLikeMethods = {'delete'};
-  static const _namedDioMethods = {
-    'get',
-    'post',
-    'put',
-    'patch',
-    'delete',
-    'head',
-  };
 
   /// Where each model is declared, and which unions are polymorphic. Built
   /// once per document by the caller, like [NameRegistry].
@@ -178,17 +169,19 @@ final class ServiceGenerator {
   String _emitServiceFile(
     String className,
     List<OperationItem> ops,
-    Map<String, _Errors> errors,
+    Map<String, _Errors> allErrors,
     Map<String, _Responses> responses,
     _LinkTargets linkTargets,
     List<String> non200Primary,
     List<String> untypedPrimary,
   ) {
     final methodOps = [for (final op in ops) ..._methodVariants(op)];
+    final errors = _errorsOf(methodOps, allErrors);
     final bodyPlans = {for (final op in methodOps) op: _planBody(op)};
     final imports = [
       '../api_exception.dart',
       '../api_response.dart',
+      '../api_transport.dart',
       if (methodOps.any(
         (op) => _streamOf(op)?.format == StreamFormat.serverSentEvents,
       ))
@@ -225,7 +218,6 @@ final class ServiceGenerator {
       for (final imp in dartImports.toList()..sort()) {
         lib.directives.add(Directive.import(imp));
       }
-      lib.directives.add(dioImportDirective());
       for (final imp in imports) {
         lib.directives.add(Directive.import(imp));
       }
@@ -235,8 +227,8 @@ final class ServiceGenerator {
           c.name = className;
           c.fields.add(
             Field((f) {
-              f.name = '_dio';
-              f.type = refer(dioRef('Dio'));
+              f.name = '_transport';
+              f.type = refer('ApiTransport');
               f.modifier = FieldModifier.final$;
             }),
           );
@@ -245,7 +237,7 @@ final class ServiceGenerator {
               ctor.constant = true;
               ctor.requiredParameters.add(
                 Parameter((p) {
-                  p.name = '_dio';
+                  p.name = '_transport';
                   p.toThis = true;
                 }),
               );
@@ -289,7 +281,7 @@ final class ServiceGenerator {
     // `dart:convert` goes first: the imports after it are replaced below.
     if (jsonBody || textBody) dartImports.add('dart:convert');
     if (methodOps.any((op) => _streamOf(op) != null)) {
-      dartImports.addAll(['dart:async', 'dart:convert', 'dart:typed_data']);
+      dartImports.addAll(['dart:async', 'dart:convert']);
     }
     final withImports = complete.rebuild((lib) {
       final dartCount = lib.directives.build().where(
@@ -314,16 +306,10 @@ final class ServiceGenerator {
     }
     return emitLibrary(
       withImports.rebuild((lib) {
-        final packages = {
-          kDioImport: dioImportDirective(),
-          for (final imp in strongImports) imp: Directive.import(imp),
-        };
-        final sorted = packages.keys.toList()..sort();
-        lib.directives.replaceRange(
-          dartImports.length,
-          dartImports.length + 1,
-          [for (final imp in sorted) packages[imp]!],
-        );
+        lib.directives.insertAll(dartImports.length, [
+          for (final imp in strongImports.toList()..sort())
+            Directive.import(imp),
+        ]);
         if (needsIntFromJson) lib.body.add(intFromJsonMethod());
         if (needsWithoutNulls) lib.body.add(withoutNullsMethod());
       }),
@@ -631,11 +617,11 @@ final class ServiceGenerator {
         }),
       );
     }
-    // Dio override params
+    // Request override params
     named.add(
       Parameter((p) {
         p.name = 'cancelToken';
-        p.type = refer('${dioRef('CancelToken')}?');
+        p.type = refer('ApiCancelToken?');
         p.named = true;
       }),
     );
@@ -656,7 +642,7 @@ final class ServiceGenerator {
     named.add(
       Parameter((p) {
         p.name = 'validateStatus';
-        p.type = refer('${dioRef('ValidateStatus')}?');
+        p.type = refer('ApiValidateStatus?');
         p.named = true;
       }),
     );
@@ -674,7 +660,7 @@ final class ServiceGenerator {
       named.add(
         Parameter((p) {
           p.name = 'onSendProgress';
-          p.type = refer('${dioRef('ProgressCallback')}?');
+          p.type = refer('ApiProgressCallback?');
           p.named = true;
         }),
       );
@@ -683,7 +669,7 @@ final class ServiceGenerator {
       named.add(
         Parameter((p) {
           p.name = 'onReceiveProgress';
-          p.type = refer('${dioRef('ProgressCallback')}?');
+          p.type = refer('ApiProgressCallback?');
           p.named = true;
         }),
       );
@@ -763,17 +749,15 @@ final class ServiceGenerator {
         });
 
     final requestName = '_${methodName}Request';
-    Expression responseTypeValue(String? type) =>
-        type == null
-            ? literalNull
-            : refer(dioRef('ResponseType')).property(type);
+    Expression responseTypeValue(String type) =>
+        refer('ApiResponseType').property(type);
     final responseTypeParam =
         plainResponseType == twinResponseType
             ? null
             : uniqueName('responseType', {
               for (final p in [...positional, ...named]) p.name,
             });
-    Expression call(String? responseType) =>
+    Expression call(String responseType) =>
         refer(requestName)
             .call(
               [for (final p in positional) refer(p.name)],
@@ -820,7 +804,7 @@ final class ServiceGenerator {
       Method((m) {
         m.docs.add('/// Sends the request of [$methodName] and [$twinName].');
         m.name = requestName;
-        m.returns = refer('Future<${dioRef('Response')}<${success.dioType}>>');
+        m.returns = refer('Future<ApiRawResponse>');
         m.modifier = MethodModifier.async;
         m.requiredParameters.addAll([
           for (final p in positional)
@@ -840,7 +824,7 @@ final class ServiceGenerator {
           if (responseTypeParam != null)
             Parameter((b) {
               b.name = responseTypeParam;
-              b.type = refer('${dioRef('ResponseType')}?');
+              b.type = refer('ApiResponseType');
               b.named = true;
               b.required = true;
             }),
@@ -852,13 +836,11 @@ final class ServiceGenerator {
           headerParams: headerParams,
           cookieParams: cookieParams,
           names: names,
-          success: success,
           errors: errors,
-          responseType: switch ((responseTypeParam, plainResponseType)) {
-            (final param?, _) => refer(param),
-            (_, final type?) => responseTypeValue(type),
-            _ => null,
-          },
+          responseType:
+              responseTypeParam != null
+                  ? refer(responseTypeParam)
+                  : responseTypeValue(plainResponseType),
           body: body,
         );
       }),
@@ -892,9 +874,8 @@ final class ServiceGenerator {
     required List<ParameterObject> headerParams,
     required List<ParameterObject> cookieParams,
     required _ParameterNames names,
-    required _SuccessPlan success,
     required _Errors errors,
-    required Expression? responseType,
+    required Expression responseType,
     required _BodyPlan body,
   }) {
     final method = op.method.toLowerCase();
@@ -912,7 +893,7 @@ final class ServiceGenerator {
       ),
       ..._buildMergedSpreadStatements(queryParams, names),
       for (final statement in body.statements) Code(statement),
-      ..._buildDioCallStatements(
+      ..._buildSendStatements(
         op,
         pathParams: pathParams,
         queryParams: queryParams,
@@ -921,9 +902,8 @@ final class ServiceGenerator {
         method: method,
         isGetLike: _getLikeMethods.contains(method),
         isDeleteLike: _deleteLikeMethods.contains(method),
-        success: success,
         responseType: responseType,
-        errorBuilder: errors.responses.isEmpty ? null : errors.builderName,
+        errors: errors,
         body: body,
       ),
     ]);
@@ -1011,7 +991,7 @@ final class ServiceGenerator {
   ///
   /// They run after every other query statement and only add keys that are not
   /// there yet, so a field contributed by a later `allOf` member gives way to
-  /// a parameter of the same name. The bracketed keys that Dio derives from a
+  /// a parameter of the same name. The bracketed keys that come from a
   /// nested map are not compared, as for any other object parameter.
   List<Code> _buildMergedSpreadStatements(
     List<ParameterObject> queryParams,
@@ -1103,8 +1083,8 @@ final class ServiceGenerator {
   /// own name, or as a [spread] map whose entries become top-level keys (an
   /// exploded `form` object).
   ///
-  /// This is where `style` and `explode` apply. Dio writes a list through the
-  /// [ListFormat] of a `ListParam` and a nested map with brackets, which gives
+  /// This is where `style` and `explode` apply. A transport writes a list in
+  /// the format of its `ApiListParam` and a nested map with brackets, which gives
   /// every style of the specification except the exploded object.
   ({Expression? value, Expression? spread}) _queryEntry(
     ParameterObject p,
@@ -1182,8 +1162,8 @@ final class ServiceGenerator {
             array is ArraySchema && _isNullableItem(array.items)
                 ? converted.property('nonNulls').property('toList').call([])
                 : converted;
-        // Always an explicit format: a bare list follows the `listFormat` of
-        // the Dio the client was given.
+        // Always an explicit format: Dio writes a bare list in the
+        // `listFormat` of its options.
         final format = switch (serialization.style) {
           _ when serialization.explode => 'multi',
           ParameterStyle.spaceDelimited => 'ssv',
@@ -1192,8 +1172,8 @@ final class ServiceGenerator {
         };
         return (
           value: refer(
-            dioRef('ListParam'),
-          ).newInstance([items, refer(dioRef('ListFormat')).property(format)]),
+            'ApiListParam',
+          ).newInstance([items, refer('ApiListFormat').property(format)]),
           spread: null,
         );
       case ParameterValueKind.object:
@@ -1211,14 +1191,14 @@ final class ServiceGenerator {
         }
         if (serialization.explode) return (value: null, spread: present);
         return (
-          value: refer(dioRef('ListParam')).newInstance([
+          value: refer('ApiListParam').newInstance([
             CodeExpression(
               Code(
                 '[for (final e in ${_emit(entries)}) '
                 'if (e.value != null) ...[e.key, e.value]]',
               ),
             ),
-            refer(dioRef('ListFormat')).property('csv'),
+            refer('ApiListFormat').property('csv'),
           ]),
           spread: null,
         );
@@ -1262,7 +1242,7 @@ final class ServiceGenerator {
 
   /// The Dart source of the key/value map of the object parameter [dart].
   ///
-  /// Neither a style nor Dio can write a null inside a nested object, so
+  /// Neither a style nor a transport can write a null inside a nested object, so
   /// unless [dropNulls] is false the ones a `toJson()` may hold are removed.
   String _entriesText(
     String dart,
@@ -1995,7 +1975,7 @@ final class ServiceGenerator {
     };
   }
 
-  List<Code> _buildDioCallStatements(
+  List<Code> _buildSendStatements(
     OperationItem op, {
     required List<ParameterObject> pathParams,
     required List<ParameterObject> queryParams,
@@ -2004,9 +1984,8 @@ final class ServiceGenerator {
     required String method,
     required bool isGetLike,
     required bool isDeleteLike,
-    required _SuccessPlan success,
-    required String? errorBuilder,
-    required Expression? responseType,
+    required _Errors errors,
+    required Expression responseType,
     required _BodyPlan body,
   }) {
     final hasBody = body.type != null;
@@ -2018,92 +1997,88 @@ final class ServiceGenerator {
       );
     }
 
-    final dioMethod = _dioMethodName(method);
-    final needsMethodOption = !_namedDioMethods.contains(method);
-    final supportsOnSendProgress = !isGetLike && !isDeleteLike;
-    final supportsOnReceiveProgress = method != 'head' && !isDeleteLike;
-
-    final namedArgs = <String, Expression>{};
-    if (!isGetLike && body.data != null) {
-      namedArgs['data'] = body.data!;
-    }
     final hasReservedQuery = queryParams.any(_isReserved);
     final hasOrdinaryQuery = queryParams.any((p) => !_isReserved(p));
-    if (hasReservedQuery || hasOrdinaryQuery) {
-      namedArgs['queryParameters'] = refer('queryParameters');
-    }
-    namedArgs['options'] = _buildOptionsExpr(
-      method,
-      hasSpecHeaders,
-      needsMethodOption,
-      contentType: isGetLike ? null : body.contentType,
-      security: op.security,
-      responseType: responseType,
-      accept: _streamOf(op) == null ? null : _selectPrimary2xx(op)!.mediaType,
-    );
-    namedArgs['cancelToken'] = refer('cancelToken');
-    if (supportsOnSendProgress) {
-      namedArgs['onSendProgress'] = refer('onSendProgress');
-    }
-    if (supportsOnReceiveProgress) {
-      namedArgs['onReceiveProgress'] = refer('onReceiveProgress');
-    }
+    final isStream = _streamOf(op) != null;
+    final headers = refer(hasSpecHeaders ? 'specHeaders' : 'headers');
 
     final pathExpr = _requestPath(op, pathParams, names);
     final reservedStatements = <Code>[
       if (hasReservedQuery) ...[
         if (!hasOrdinaryQuery)
           const Code('final queryParameters = <String, dynamic>{};'),
-        // An empty multi list overrides a Dio default without emitting a pair.
+        // An empty list overrides a default of the HTTP client without
+        // emitting a pair.
         // Each name is encoded, so the first '=' is the name/value separator.
         // A querystring sent as one value has no names.
         if (!queryParams.where(_isReserved).every(_isWholeQuerystring))
-          Code(
+          const Code(
             "for (final pair in reservedQuery) { "
             "final key = Uri.decodeQueryComponent(pair.split('=').first); "
-            "queryParameters.putIfAbsent(key, () => const "
-            "${dioRef('ListParam')}(<String>[], ${dioRef('ListFormat')}.multi)); }",
+            'queryParameters.putIfAbsent(key, () => const '
+            'ApiListParam(<String>[], ApiListFormat.multi)); }',
           ),
         Code('var requestPath = $pathExpr;'),
-        // Let Dio resolve and clean the path before appending the raw query.
-        // An absolute path bypasses Dio's relative URL cleanup on dispatch.
-        Code(
-          "if (reservedQuery.isNotEmpty) { "
-          "if (reservedQuery.any((pair) => pair.contains('//')) && "
-          "!requestPath.startsWith(RegExp(r'https?:')) && "
-          "_dio.options.baseUrl.startsWith(RegExp(r'https?:'))) { "
-          "requestPath = ${dioRef('RequestOptions')}(path: requestPath, "
-          "baseUrl: _dio.options.baseUrl).uri.toString(); } "
+        const Code(
+          'if (reservedQuery.isNotEmpty) { '
           "requestPath += (requestPath.contains('?') ? '&' : '?') + "
           "reservedQuery.join('&'); }",
         ),
       ],
     ];
-    final dioCall =
-        refer('_dio')
-            .property(dioMethod)
-            .call(
-              [
-                CodeExpression(
+    final send =
+        refer('_transport')
+            .property('send')
+            .call([
+              refer('ApiRequest').call([], {
+                'method': literalString(method.toUpperCase()),
+                'path': CodeExpression(
                   Code(hasReservedQuery ? 'requestPath' : pathExpr),
                 ),
-              ],
-              namedArgs,
-              [refer(success.dioType)],
-            )
-            .awaited;
+                if (hasReservedQuery || hasOrdinaryQuery)
+                  'queryParameters': refer('queryParameters'),
+                'headers':
+                    isStream
+                        // A server may stream only when asked to; the
+                        // caller's headers still win.
+                        ? CodeExpression(
+                          Code(
+                            "<String, dynamic>{'Accept': "
+                            '${dartStringLiteral(_selectPrimary2xx(op)!.mediaType!)}, '
+                            '...${hasSpecHeaders ? 'specHeaders' : '?headers'}}',
+                          ),
+                        )
+                        : hasSpecHeaders
+                        ? headers
+                        : CodeExpression(const Code('headers ?? const {}')),
+                if (!isGetLike && body.data != null) 'body': body.data!,
+                'responseType': responseType,
+                'extra': _buildExtraExpr(op.security),
+                'cancelToken': refer('cancelToken'),
+                'validateStatus': refer('validateStatus'),
+                if (isStream) 'receiveTimeout': refer('receiveTimeout'),
+                if (!isGetLike && !isDeleteLike)
+                  'onSendProgress': refer('onSendProgress'),
+                if (method != 'head' && !isDeleteLike)
+                  'onReceiveProgress': refer('onReceiveProgress'),
+              }),
+            ])
+            .awaited
+            .returned
+            .statement;
+    if (errors.responses.isEmpty) return [...reservedStatements, send];
 
-    final mapped =
-        errorBuilder == null
-            ? '_apiException(e)'
-            : '_apiException(e, $errorBuilder)';
+    final arguments =
+        errors.readsResponseType ? 'e, ${_emit(responseType)}' : 'e';
     return [
       ...reservedStatements,
       const Code('try {'),
-      dioCall.returned.statement,
-      Code('} on ${dioRef('DioException')} catch (e) {'),
-      if (_streamOf(op) != null) const Code('await _readErrorBody(e);'),
-      Code('Error.throwWithStackTrace($mapped, e.stackTrace);'),
+      send,
+      const Code('} on ApiResponseException catch (e) {'),
+      Code(
+        'Error.throwWithStackTrace('
+        '${errors.builderName}($arguments) ?? e, e.stackTrace);',
+      ),
       const Code('}'),
     ];
   }
@@ -2207,36 +2182,9 @@ final class ServiceGenerator {
   // Expression builders
   // ---------------------------------------------------------------------------
 
-  Expression _buildOptionsExpr(
-    String method,
-    bool hasSpecHeaders,
-    bool needsMethodOption, {
-    Expression? contentType,
-    Expression? responseType,
-    String? accept,
-    List<SecurityRequirement> security = const [],
-  }) => refer(dioRef('Options')).call([], {
-    if (needsMethodOption) 'method': literalString(method.toUpperCase()),
-    if (contentType != null) 'contentType': contentType,
-    if (responseType != null) 'responseType': responseType,
-    // A server may stream only when asked to; the caller's headers still win.
-    if (accept != null) ...{
-      'receiveTimeout': refer('receiveTimeout'),
-      'headers': CodeExpression(
-        Code(
-          "<String, dynamic>{'Accept': ${dartStringLiteral(accept)}, "
-          '...${hasSpecHeaders ? 'specHeaders' : '?headers'}}',
-        ),
-      ),
-    } else
-      'headers': hasSpecHeaders ? refer('specHeaders') : refer('headers'),
-    'extra': _buildExtraExpr(security),
-    'validateStatus': refer('validateStatus'),
-  });
-
   /// The `extra` of a request. The security requirements of the operation are
   /// written under `security` for the auth interceptors to read (see
-  /// `AggregatorGenerator`); the caller's `extra` is merged last, so it can
+  /// `ApiRequest.requires`); the caller's `extra` is merged last, so it can
   /// still override them.
   Expression _buildExtraExpr(List<SecurityRequirement> security) {
     // An empty requirement list is still written: it replaces a `security`
@@ -2254,40 +2202,26 @@ final class ServiceGenerator {
     );
   }
 
-  /// The data of an untyped JSON body. A `String` is a JSON string value, so
-  /// it is encoded (`"on"`, not `on`); bytes and streams, and a body left out,
-  /// are handed to Dio as they are.
-  Expression _untypedJsonBodyExpr() =>
-      CodeExpression(const Code('body is String ? jsonEncode(body) : body'));
-
-  /// The data of a JSON body that is a single scalar (`type: integer`, a
-  /// string, ...): it has no `toJson`, so it is encoded as a JSON value. A
-  /// `DateTime` is sent as its ISO-8601 string.
-  Expression _scalarJsonBodyExpr(SchemaObject schema, bool bodyRequired) {
+  /// The value of a JSON body that is a single scalar (`type: integer`, a
+  /// string, ...), which has no `toJson`. A `DateTime` is sent as its ISO-8601
+  /// string.
+  String _scalarJsonBody(SchemaObject schema) {
     final strong =
         schema is PrimitiveSchema
             ? _scalars.toJson(schema.primitiveType, schema.format, 'body')
             : null;
-    final value =
-        strong ??
+    return strong ??
         (_paramBaseType(schema) == 'DateTime'
             ? 'body.toIso8601String()'
             : schema is EnumSchema && schema.name != null
             ? 'body.toJson()'
             : 'body');
-    return CodeExpression(
-      Code(
-        bodyRequired
-            ? 'jsonEncode($value)'
-            : 'body == null ? null : jsonEncode($value)',
-      ),
-    );
   }
 
   /// Whether the JSON body [schema] is a scalar or a list of scalars (see
   /// [_scalarOf]): a value with no class and no `toJson`. A list of strong
   /// scalars (`UuidValue`, `Decimal`) keeps the wire-array encoding instead,
-  /// which Dio converts item by item.
+  /// which converts item by item.
   bool _isScalarJson(SchemaObject schema) =>
       _scalarOf(schema) != null ||
       (schema is ArraySchema &&
@@ -2331,13 +2265,37 @@ final class ServiceGenerator {
     return dateTime(nullable ? '$name?.' : '$name.');
   }
 
-  Expression _buildBodyExpr(String bodyType, bool bodyRequired) {
-    final needsToJson =
-        bodyType != 'Map<String, dynamic>' && !bodyType.startsWith('List<');
-    if (!needsToJson) return refer('body');
-    return bodyRequired
-        ? refer('body').property('toJson').call([])
-        : refer('body').nullSafeProperty('toJson').call([]);
+  /// [value], the JSON value of a body, copied when it is the caller's list and
+  /// its items may be numbers: an `ApiJsonBody` takes a `Uint8List`, which is
+  /// one of those lists, for encoded text.
+  String _listBody(SchemaObject schema, String value) {
+    if (value != 'body' || schema is! ArraySchema) return value;
+    final item = _scalarOf(schema.items);
+    return item is PrimitiveSchema &&
+            const {'string', 'boolean'}.contains(item.primitiveType)
+        ? value
+        : '[...body]';
+  }
+
+  /// The `ApiJsonBody` holding [value], written for a [body] that is not null.
+  /// A body that is not [required] and is null sends nothing; a [nullable] one
+  /// that is required sends a JSON `null`.
+  Expression _jsonBodyExpr(
+    String value, {
+    required bool required,
+    bool nullable = false,
+    String? contentType,
+  }) {
+    final sent =
+        nullable && value != 'body' ? 'body == null ? null : $value' : value;
+    final type =
+        contentType == null
+            ? ''
+            : ', contentType: ${dartStringLiteral(contentType)}';
+    final json = 'ApiJsonBody($sent$type)';
+    return CodeExpression(
+      Code(required ? json : 'body == null ? null : $json'),
+    );
   }
 
   /// Whether [p] is described by a JSON `content` instead of a `schema`.
@@ -2559,7 +2517,7 @@ final class ServiceGenerator {
     if (_mapWire(p.schema, dart, false, 0) case final wire?) {
       return CodeExpression(Code(wire));
     }
-    // Dio stringifies query values with toString(), which for a DateTime emits
+    // A transport stringifies query values with toString(), which for a DateTime emits
     // "2026-08-18 10:00:00.000" instead of an ISO-8601 instant.
     if (_effectiveSchema(p.schema) case PrimitiveSchema(
       :final primitiveType,
@@ -2974,7 +2932,7 @@ final class ServiceGenerator {
   /// form body whose schema is not an object, is taken untyped and sent as-is.
   _BodyPlan _planBody(OperationItem op) {
     final plan = _planBodyOf(op);
-    // A GET-like method never sends its body (see _buildDioCallStatements),
+    // A GET-like method never sends its body (see _buildSendStatements),
     // so there is nothing to encode.
     return _getLikeMethods.contains(op.method.toLowerCase())
         ? plan.withoutEncoding()
@@ -2999,8 +2957,7 @@ final class ServiceGenerator {
     if (schema is NullSchema) {
       if (kind != MediaTypeKind.json) return const _BodyPlan();
       return _BodyPlan(
-        data: CodeExpression(const Code("'null'")),
-        contentType: CodeExpression(Code(dartStringLiteral(mediaType))),
+        data: _jsonBodyExpr('null', required: true, contentType: mediaType),
       );
     }
 
@@ -3015,91 +2972,41 @@ final class ServiceGenerator {
           );
         }
         final type = _resolveBodyType(op);
-        // A scalar or a list of scalars is neither a Map nor a List<Map>, so
-        // Dio would neither encode it as JSON nor declare it as JSON (it calls
-        // toString, and sends a String unquoted): it is encoded here, and Dio
-        // sends the resulting String as `application/json`. A required
-        // nullable body takes `null` and sends a JSON `null`.
-        if (_isScalarJson(schema)) {
-          final sendsNull = required && nullable;
-          final wire = _scalarWire(schema, 'body', nullable: sendsNull);
-          return _BodyPlan(
-            type: sendsNull ? '$type?' : type,
-            required: required,
-            isTyped: true,
-            data: CodeExpression(
-              Code(
-                required
-                    ? 'jsonEncode($wire)'
-                    : 'body == null ? null : jsonEncode($wire)',
-              ),
-            ),
-            needsJsonEncode: true,
-            contentType: CodeExpression(Code(dartStringLiteral(mediaType))),
-          );
-        }
-        // A union with a non-object branch may hold a scalar or a list, which
-        // Dio would write with toString: it is encoded here too.
-        if (_layout.isPolymorphicUnion(type)) {
-          final sendsNull = required && nullable;
-          const encoded = 'jsonEncode(body.toJson())';
-          return _BodyPlan(
-            type: sendsNull ? '$type?' : type,
-            required: required,
-            isTyped: true,
-            data: CodeExpression(
-              Code(
-                sendsNull
-                    ? "body == null ? 'null' : $encoded"
-                    : required
-                    ? encoded
-                    : 'body == null ? null : $encoded',
-              ),
-            ),
-            needsJsonEncode: true,
-            contentType: CodeExpression(Code(dartStringLiteral(mediaType))),
-          );
-        }
-        if (required && nullable && !isUntypedSchema(schema)) {
-          final wire =
-              _wireArrayExpr(schema, 'body', false, 0) ??
-              (type.startsWith('List<') || type == 'Map<String, dynamic>'
-                  ? 'body'
-                  : 'body.toJson()');
-          return _BodyPlan(
-            type: '$type?',
-            required: true,
-            isTyped: true,
-            data: CodeExpression(Code("body == null ? 'null' : $wire")),
-            contentType: CodeExpression(Code(dartStringLiteral(mediaType))),
-          );
-        }
-        final isScalar = schema is PrimitiveSchema || schema is EnumSchema;
-        final items = _wireArrayExpr(schema, 'body', !required, 0);
-        return _BodyPlan(
-          type: type,
+        // A required nullable body takes `null` and sends a JSON `null`.
+        final isUntyped = isUntypedSchema(schema);
+        final sendsNull = required && nullable && !isUntyped;
+        _BodyPlan plan(String value, {bool isPlainMap = false}) => _BodyPlan(
+          type: sendsNull ? '$type?' : type,
           required: required,
-          isTyped: !isUntypedSchema(schema),
-          data:
-              isUntypedSchema(schema)
-                  ? _untypedJsonBodyExpr()
-                  : isScalar
-                  ? _scalarJsonBodyExpr(schema, required)
-                  : items != null
-                  ? CodeExpression(Code(items))
-                  : _buildBodyExpr(type, required),
-          needsJsonEncode: isUntypedSchema(schema) || isScalar,
-          // Dio sends a map as `application/json` by default; any other JSON
-          // media type has to be set explicitly, and so does an untyped body,
-          // which may be a list or a scalar Dio would send as `toString()`,
-          // like a list of untyped items.
-          contentType:
-              mediaType == 'application/json' &&
-                      !isUntypedSchema(schema) &&
-                      !isScalar &&
-                      schema is! ArraySchema
-                  ? null
-                  : CodeExpression(Code(dartStringLiteral(mediaType))),
+          isTyped: !isUntyped,
+          data: _jsonBodyExpr(
+            value,
+            required: required,
+            nullable: sendsNull,
+            // Left out, a `Content-Type` set on the HTTP client applies.
+            contentType:
+                isPlainMap && mediaType == 'application/json'
+                    ? null
+                    : mediaType,
+          ),
+        );
+        if (isUntyped) return plan('body');
+        if (_isScalarJson(schema)) {
+          return plan(
+            _listBody(schema, _scalarWire(schema, 'body', nullable: false)),
+          );
+        }
+        // A union with a non-object branch may hold a scalar or a list.
+        if (_layout.isPolymorphicUnion(type)) return plan('body.toJson()');
+        if (schema is PrimitiveSchema || schema is EnumSchema) {
+          return plan(_scalarJsonBody(schema));
+        }
+        return plan(
+          _wireArrayExpr(schema, 'body', false, 0) ??
+              (type.startsWith('List<') || type == 'Map<String, dynamic>'
+                  ? _listBody(schema, 'body')
+                  : 'body.toJson()'),
+          isPlainMap: !sendsNull && schema is! ArraySchema,
         );
       case MediaTypeKind.formUrlEncoded:
       case MediaTypeKind.multipart:
@@ -3141,11 +3048,7 @@ final class ServiceGenerator {
     final docs = [
       isMultipart
           ? '[body] is sent as `multipart/form-data`, encoded into a new '
-              '[${dioRef('FormData')}] on every call. A [${dioRef('FormData')}] can be sent only once: '
-              'an interceptor that sends this request again (a token refresh, '
-              'a retry) has to send a copy, '
-              '`(options.data as ${dioRef('FormData')}).clone()`, instead of the same '
-              'instance.'
+              '[ApiMultipartBody] on every call.'
           : '[body] is sent as `application/x-www-form-urlencoded`.',
     ];
     _BodyPlan plan({
@@ -3158,18 +3061,12 @@ final class ServiceGenerator {
       isTyped: true,
       statements: statements,
       data: data,
-      // Dio derives the multipart Content-Type, boundary included, from the
-      // FormData itself.
-      contentType:
-          isMultipart
-              ? null
-              : refer(dioRef('Headers')).property('formUrlEncodedContentType'),
       docs: docs,
       warnings: warnings,
       needsJsonEncode: needsJsonEncode,
     );
 
-    // A free-form object: the map is handed to Dio as it is.
+    // A free-form object: the map is handed to the transport as it is.
     if (type == 'Map<String, dynamic>') {
       return plan(data: _formMapExpr(null, isMultipart, required));
     }
@@ -3216,13 +3113,13 @@ final class ServiceGenerator {
             declared.every((p) => p.specName != 'additionalProperties')) {
       // A model that is nothing but a map sends that map.
       if (properties.isEmpty) {
-        final map = _formMapExpr('additionalProperties', isMultipart, required);
-        return plan(
-          data:
-              !isMultipart && _layout.jsonMayHoldNull(formSchema)
-                  ? refer('_withoutNulls').call([map])
-                  : map,
+        final map = _formMapExpr(
+          'additionalProperties',
+          isMultipart,
+          required,
+          withoutNulls: !isMultipart && _layout.jsonMayHoldNull(formSchema),
         );
+        return plan(data: map);
       }
       warnings.add(
         'the additional properties of the "$mediaType" request body are not '
@@ -3235,7 +3132,7 @@ final class ServiceGenerator {
       if (contentType != null && isBinarySchema(p.schema)) {
         docs.add(
           'The spec expects the `${p.wireName}` file as `$contentType`: set '
-          'it as the `contentType` of its [${dioRef('MultipartFile')}].',
+          'it as the `contentType` of its [ApiMultipartFile].',
         );
       }
     }
@@ -3245,7 +3142,7 @@ final class ServiceGenerator {
       final adds = encoder.multipartStatements(properties);
       return plan(
         statements: [
-          'final formData = ${dioRef('FormData')}();',
+          'final formData = ApiMultipartBody();',
           if (required)
             ...adds
           else if (adds.isNotEmpty) ...[
@@ -3262,11 +3159,9 @@ final class ServiceGenerator {
       );
     }
 
-    var toJson =
-        required
-            ? refer('body').property('toJson').call([])
-            : refer('body').nullSafeProperty('toJson').call([]);
-    // Dio would send a null as a bare key: a form leaves it out.
+    // Written for a body that is not null.
+    var toJson = 'body.toJson()';
+    // A null would be sent as a bare key: a form leaves it out.
     final nulls = [
       for (final p in properties)
         if (p.writesNull) dartStringLiteral(p.wireName),
@@ -3286,34 +3181,29 @@ final class ServiceGenerator {
                 additionalProperties: extras,
               ),
             )) {
-      toJson = CodeExpression(
-        Code(
-          '${required ? '' : 'body == null ? null : '}'
-          '_withoutNulls(body.toJson()) as Map<String, dynamic>',
-        ),
-      );
+      toJson = '_withoutNulls(body.toJson()) as Map<String, dynamic>';
     } else if (nulls.isNotEmpty) {
-      final cascade = required ? '..' : '?..';
-      toJson = CodeExpression(
-        Code(
-          '${toJson.accept(DartEmitter())}${cascade}removeWhere('
-          '(k, v) => v == null && const <String>{${nulls.join(', ')}}.contains(k))',
-        ),
-      );
+      toJson =
+          '$toJson..removeWhere('
+          '(k, v) => v == null && const <String>{${nulls.join(', ')}}.contains(k))';
     }
     final listFormats = encoder.urlEncodedListFormats(properties);
-    if (listFormats.isEmpty) return plan(data: toJson);
+    final guard = required ? '' : 'body == null ? null : ';
+    if (listFormats.isEmpty) {
+      return plan(data: CodeExpression(Code('${guard}ApiFormBody($toJson)')));
+    }
     final adjustments = [
       for (final MapEntry(:key, :value) in listFormats.entries) ...[
         'if (formFields[${dartStringLiteral(key)}] '
             'case final List<dynamic> value) {',
-        'formFields[${dartStringLiteral(key)}] = ${dioRef('ListParam')}(value, $value);',
+        'formFields[${dartStringLiteral(key)}] = ApiListParam(value, $value);',
         '}',
       ],
     ];
     return plan(
       statements: [
-        'final formFields = ${toJson.accept(DartEmitter())};',
+        // A cascade would otherwise apply to the whole conditional.
+        'final formFields = ${required ? toJson : '$guard($toJson)'};',
         if (required)
           ...adjustments
         else ...[
@@ -3322,27 +3212,30 @@ final class ServiceGenerator {
           '}',
         ],
       ],
-      data: refer('formFields'),
+      data: CodeExpression(
+        Code(
+          '${required ? '' : 'formFields == null ? null : '}'
+          'ApiFormBody(formFields)',
+        ),
+      ),
     );
   }
 
-  /// The `data:` of a form body sent as a map: `body` itself, or its
-  /// [member] when given.
-  Expression _formMapExpr(String? member, bool isMultipart, bool required) {
-    final map = member == null ? 'body' : 'body.$member';
-    if (!isMultipart) {
-      // An optional body is null: so is the map.
-      return CodeExpression(
-        Code(required || member == null ? map : 'body?.$member'),
-      );
-    }
+  /// The body of a form sent as a map: `body` itself, or its [member] when
+  /// given.
+  Expression _formMapExpr(
+    String? member,
+    bool isMultipart,
+    bool required, {
+    bool withoutNulls = false,
+  }) {
     // `body` is promoted to non-null past the null check.
+    var map = member == null ? 'body' : 'body.$member';
+    if (withoutNulls) map = '_withoutNulls($map) as Map<String, dynamic>';
+    final form =
+        isMultipart ? 'ApiMultipartBody.fromMap($map)' : 'ApiFormBody($map)';
     return CodeExpression(
-      Code(
-        required
-            ? '${dioRef('FormData')}.fromMap($map)'
-            : 'body == null ? null : ${dioRef('FormData')}.fromMap($map)',
-      ),
+      Code(required ? form : 'body == null ? null : $form'),
     );
   }
 
@@ -3366,14 +3259,18 @@ final class ServiceGenerator {
     return _BodyPlan(
       type: 'Object',
       required: requestBody.required,
-      data: refer('body'),
-      contentType: refer(contentTypeParam),
+      data: CodeExpression(
+        Code(
+          '${requestBody.required ? '' : 'body == null ? null : '}'
+          'ApiRawBody(body, contentType: $contentTypeParam)',
+        ),
+      ),
       contentTypeParam: contentTypeParam,
       contentTypeDefault: defaultContentType,
       docs: [
         '[body] is sent as it is, with the `Content-Type` [$contentTypeParam] '
-            '(the spec declares `$mediaType`): pass a `String`, a `Uint8List` '
-            'or a `Stream<List<int>>`.',
+            '(the spec declares `$mediaType`): pass a `String`, a `Uint8List`, '
+            'a `Stream<List<int>>` or an [ApiMultipartBody].',
       ],
       warnings: [
         defaultContentType == null
@@ -3591,7 +3488,7 @@ final class ServiceGenerator {
   // Path interpolation
   // ---------------------------------------------------------------------------
 
-  /// The path argument of the Dio call: the interpolated path, made absolute
+  /// The path of the request: the interpolated path, made absolute
   /// with the first of the operation's own `servers` (declared on the
   /// operation or its path item) so it does not follow the client's base URL.
   String _requestPath(
@@ -3724,25 +3621,6 @@ final class ServiceGenerator {
       if (param != null) result.add(param);
     }
     return result;
-  }
-
-  // ---------------------------------------------------------------------------
-  // Dio method selection
-  // ---------------------------------------------------------------------------
-
-  String _dioMethodName(String method) {
-    return switch (method) {
-      'get' => 'get',
-      'post' => 'post',
-      'put' => 'put',
-      'patch' => 'patch',
-      'delete' => 'delete',
-      'head' => 'head',
-      // 'options' intentionally falls through to 'request' — _dio.options is a
-      // BaseOptions property, not a callable HTTP method. All OPTIONS requests
-      // must use _dio.request(options: Options(method: 'OPTIONS', ...)).
-      _ => 'request', // options, trace, and any other non-standard verbs
-    };
   }
 
   // ---------------------------------------------------------------------------
@@ -4032,14 +3910,11 @@ final class _BodyPlan {
   /// Whether [type] comes from the body schema, whose model is then imported.
   final bool isTyped;
 
-  /// Statements emitted before the Dio call (the encoding of a form body).
+  /// Statements emitted before the request is sent (the encoding of a form body).
   final List<String> statements;
 
-  /// The `data:` argument of the Dio call.
+  /// The `body:` of the request, an `ApiBody`.
   final Expression? data;
-
-  /// The `contentType:` of the call's `Options`; null leaves it to Dio.
-  final Expression? contentType;
 
   /// Name of the `String` parameter carrying the Content-Type of an untyped
   /// body, and its default value (null makes it required).
@@ -4062,7 +3937,6 @@ final class _BodyPlan {
     required: required,
     isTyped: isTyped,
     data: data,
-    contentType: contentType,
     contentTypeParam: contentTypeParam,
     contentTypeDefault: contentTypeDefault,
     warnings: warnings,
@@ -4074,7 +3948,6 @@ final class _BodyPlan {
     this.isTyped = false,
     this.statements = const [],
     this.data,
-    this.contentType,
     this.contentTypeParam,
     this.contentTypeDefault,
     this.docs = const [],

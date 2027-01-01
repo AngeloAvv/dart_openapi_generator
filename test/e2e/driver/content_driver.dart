@@ -29,7 +29,7 @@ Future<void> main(List<String> args, SendPort port) async {
   final adapter = _RecordingAdapter();
   final dio = Dio(BaseOptions(baseUrl: 'https://api.test'))
     ..httpClientAdapter = adapter;
-  final api = ApiClient(dio: dio);
+  final api = ApiClient(transport: DioTransport(dio));
   const filter = Filter(name: 'a&b', min: 1);
 
   await api.search.search(filter: filter);

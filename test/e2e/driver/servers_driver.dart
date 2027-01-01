@@ -29,7 +29,7 @@ class _RecordingAdapter implements HttpClientAdapter {
 Future<void> main(List<String> args, SendPort port) async {
   final adapter = _RecordingAdapter();
   final dio = Dio()..httpClientAdapter = adapter;
-  final client = ApiClient(dio: dio);
+  final client = ApiClient(transport: DioTransport(dio));
   await client.default_.ping();
   await client.default_.listFiles();
   await client.default_.listReports();

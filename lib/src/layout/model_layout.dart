@@ -345,7 +345,7 @@ final class ModelLayout {
   /// Whether [dartClassName] is a `oneOf` wrapper with a branch that is not a
   /// JSON object — such a union decodes from a raw payload, so its `toJson`
   /// and `fromJson` are typed `Object?` and the service call site does not
-  /// type the Dio response.
+  /// type the response.
   ///
   /// Keyed by Dart class name, not by spec name: the service generator only
   /// ever holds the rendered return type of an operation. The lookup resolves

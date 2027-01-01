@@ -59,8 +59,8 @@ void main() {
       final source = methodSource(items, 'createItem');
       expect(source, contains('Item body'));
       final request = requestSource(items, 'createItem');
-      expect(source, isNot(contains('FormData')));
-      expect(request, isNot(contains('FormData')));
+      expect(source, isNot(contains('ApiMultipartBody')));
+      expect(request, isNot(contains('ApiMultipartBody')));
     });
 
     test('each other media type gets a suffixed, typed variant', () {
@@ -68,12 +68,12 @@ void main() {
         methodSource(items, 'createItemMultipart'),
         contains('ItemUpload body'),
       );
-      expect(requestSource(items, 'createItemMultipart'), contains('FormData'));
-      expect(methodSource(items, 'createItemForm'), contains('Item body'));
       expect(
-        requestSource(items, 'createItemForm'),
-        contains('formUrlEncodedContentType'),
+        requestSource(items, 'createItemMultipart'),
+        contains('ApiMultipartBody'),
       );
+      expect(methodSource(items, 'createItemForm'), contains('Item body'));
+      expect(requestSource(items, 'createItemForm'), contains('ApiFormBody('));
       expect(
         methodSource(items, 'createItemOctetStream'),
         contains('application/octet-stream'),

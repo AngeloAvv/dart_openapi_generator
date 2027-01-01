@@ -6,7 +6,6 @@ import '../name_registry/keyword_escaper.dart';
 import '../name_registry/name_converter.dart';
 import '../name_registry/service_names.dart';
 import 'code_builder_emitter.dart';
-import 'dio_prefix.dart';
 
 /// Generates the [ApiClient] aggregator class from a [SpecDocument].
 ///
@@ -66,28 +65,17 @@ final class AggregatorGenerator {
     GeneratorConfig config,
   ) {
     final needsConvert = _needsBasicAuth(doc);
-    final dio = dioPrefixFor(escapeKeyword(config.clientName));
-    // A client named `Uri` hides the core class `_withoutQueryPair` calls.
-    final prefixCore =
-        config.clientName == 'Uri' && _needsWithoutQueryPair(doc);
     return Library((lib) {
       if (needsConvert) lib.directives.add(Directive.import('dart:convert'));
-      if (prefixCore) {
-        // The prefixed import replaces the implicit one, which is still used.
-        lib.directives.add(Directive.import('dart:core'));
-        lib.directives.add(Directive.import('dart:core', as: _corePrefix));
-      }
-      lib.directives.add(dioImportDirective(dio));
+      lib.directives.add(Directive.import('api_transport.dart'));
+      lib.directives.add(Directive.import('dio_transport.dart'));
       for (final tag in sortedTags) {
         lib.directives.add(Directive.import(services.of(tag).fileName));
       }
       lib.body.addAll(_buildServerEnums(doc, services, config));
-      lib.body.add(_buildClass(doc, sortedTags, services, config, dio));
+      lib.body.add(_buildClass(doc, sortedTags, services, config));
     });
   }
-
-  /// The prefix of `dart:core` for a client that hides one of its names.
-  static const _corePrefix = 'core_';
 
   // ---------------------------------------------------------------------------
   // Class builder
@@ -98,7 +86,6 @@ final class AggregatorGenerator {
     List<String> sortedTags,
     ServiceNames services,
     GeneratorConfig config,
-    String dio,
   ) {
     final escaped = escapeKeyword(config.clientName);
     if (escaped != config.clientName) {
@@ -110,21 +97,15 @@ final class AggregatorGenerator {
     return Class((c) {
       c.docs.add('/// Generated API client for ${config.clientName}.');
       c.name = escaped;
-      c.fields.add(_buildDioField(dio));
+      c.fields.add(_buildTransportField());
       c.fields.add(_buildBaseUrlField(doc));
       c.fields.add(_buildServersField(doc));
       for (final tag in sortedTags) {
         c.fields.add(_buildServiceField(services.of(tag)));
       }
-      c.constructors.add(_buildMainConstructor(dio));
+      c.constructors.add(_buildMainConstructor());
       c.methods.addAll(_buildServerMethods(doc, services, config));
-      c.methods.addAll(
-        _buildAuthMethods(
-          doc,
-          dio,
-          uri: escaped == 'Uri' ? '$_corePrefix.Uri' : 'Uri',
-        ),
-      );
+      c.methods.addAll(_buildAuthMethods(doc));
     });
   }
 
@@ -132,10 +113,10 @@ final class AggregatorGenerator {
   // Field builders
   // ---------------------------------------------------------------------------
 
-  Field _buildDioField(String dio) => Field((f) {
-    f.name = '_dio';
-    f.type = refer(dioRef('Dio', dio));
-    f.late = true;
+  Field _buildTransportField() => Field((f) {
+    f.name = '_transport';
+    f.type = refer('ApiTransport');
+    f.modifier = FieldModifier.final$;
   });
 
   Field _buildBaseUrlField(SpecDocument doc) => Field((f) {
@@ -165,7 +146,7 @@ final class AggregatorGenerator {
     f.type = refer(service.className);
     f.late = true;
     f.modifier = FieldModifier.final$;
-    f.assignment = refer(service.className).call([refer('_dio')]).code;
+    f.assignment = refer(service.className).call([refer('_transport')]).code;
   });
 
   // ---------------------------------------------------------------------------
@@ -394,12 +375,12 @@ final class AggregatorGenerator {
   // Constructor builder
   // ---------------------------------------------------------------------------
 
-  Constructor _buildMainConstructor(String dio) {
+  Constructor _buildMainConstructor() {
     return Constructor((c) {
       c.optionalParameters.addAll([
         Parameter((p) {
-          p.name = 'dio';
-          p.type = refer('${dioRef('Dio', dio)}?');
+          p.name = 'transport';
+          p.type = refer('ApiTransport?');
           p.named = true;
         }),
         Parameter((p) {
@@ -409,7 +390,7 @@ final class AggregatorGenerator {
         }),
         Parameter((p) {
           p.name = 'interceptors';
-          p.type = refer('List<${dioRef('Interceptor', dio)}>?');
+          p.type = refer('List<ApiInterceptor>?');
           p.named = true;
         }),
         Parameter((p) {
@@ -425,17 +406,21 @@ final class AggregatorGenerator {
           p.defaultTo = Code('const Duration(seconds: 30)');
         }),
       ]);
-      c.body = Code(
-        dioTemplate('''
-_dio = dio ??
-    {dio.Dio}({dio.BaseOptions}(
-      baseUrl: baseUrl ?? _defaultBaseUrl,
-      connectTimeout: connectTimeout,
-      receiveTimeout: receiveTimeout,
-    ));
-if (interceptors != null) {
-  _dio.interceptors.addAll(interceptors);
-}''', dio),
+      c.docs.addAll([
+        '/// Sends the requests through [transport], or else through one of its own,',
+        '/// which is what [baseUrl] and the timeouts are for. The [interceptors] see',
+        '/// them first.',
+      ]);
+      c.initializers.add(
+        const Code('''
+_transport = ApiTransport.intercepted(
+  transport ?? DioTransport.create(
+    baseUrl: baseUrl ?? _defaultBaseUrl,
+    connectTimeout: connectTimeout,
+    receiveTimeout: receiveTimeout,
+  ),
+  interceptors ?? const [],
+)'''),
       );
     });
   }
@@ -450,26 +435,19 @@ if (interceptors != null) {
     );
   }
 
-  bool _needsWithoutQueryPair(SpecDocument doc) => doc.securitySchemes.values
-      .any((s) => s.type == 'apiKey' && s.location == 'query');
-
-  List<Method> _buildAuthMethods(
-    SpecDocument doc,
-    String dio, {
-    required String uri,
-  }) {
+  List<Method> _buildAuthMethods(SpecDocument doc) {
     if (doc.securitySchemes.isEmpty) return [];
     final methods = <Method>[];
     final emitted = <String>{};
     for (final scheme in doc.securitySchemes.values) {
       if (scheme.type == 'http' && scheme.scheme?.toLowerCase() == 'bearer') {
         if (emitted.add('bearer')) {
-          methods.add(_buildBearerMethod(scheme.name, dio));
+          methods.add(_buildBearerMethod(scheme.name));
         }
       } else if (scheme.type == 'http' &&
           scheme.scheme?.toLowerCase() == 'basic') {
         if (emitted.add('basic')) {
-          methods.add(_buildBasicAuthMethod(scheme.name, dio));
+          methods.add(_buildBasicAuthMethod(scheme.name));
         }
       } else if (scheme.type == 'apiKey' && scheme.location == 'header') {
         if (emitted.add('apiKeyHeader')) {
@@ -477,23 +455,18 @@ if (interceptors != null) {
             _buildApiKeyHeaderMethod(
               scheme.name,
               scheme.paramName ?? 'X-Api-Key',
-              dio,
             ),
           );
         }
       } else if (scheme.type == 'apiKey' && scheme.location == 'query') {
         if (emitted.add('apiKeyQuery')) {
           methods.add(
-            _buildApiKeyQueryMethod(
-              scheme.name,
-              scheme.paramName ?? 'api_key',
-              dio,
-            ),
+            _buildApiKeyQueryMethod(scheme.name, scheme.paramName ?? 'api_key'),
           );
         }
       } else if (scheme.type == 'oauth2' || scheme.type == 'openIdConnect') {
         if (emitted.add('oauth2')) {
-          methods.add(_buildOAuth2Method(scheme.name, dio));
+          methods.add(_buildOAuth2Method(scheme.name));
         }
       } else {
         onWarning?.call(
@@ -503,306 +476,115 @@ if (interceptors != null) {
         );
       }
     }
-    if (methods.isNotEmpty) methods.add(_buildRequiresMethod(dio));
-    if (emitted.contains('oauth2')) methods.add(_buildScopesMethod(dio));
-    if (emitted.contains('apiKeyQuery')) {
-      methods.add(_buildWithoutQueryPairMethod(uri));
-    }
     return methods;
   }
 
-  /// The check every auth interceptor makes: does the operation being sent
-  /// require [scheme]? The requirements are the `security` entry of the
-  /// request's `extra`, written by the service of the operation. A request
-  /// that carries none (public operation, or not sent by a generated service)
-  /// gets no credentials.
-  Method _buildRequiresMethod(String dio) => Method((m) {
-    m.docs.add(
-      '/// Whether the operation behind [options] requires the security scheme '
-      '[scheme].',
-    );
-    m.static = true;
-    m.name = '_requires';
-    m.returns = refer('bool');
-    m.requiredParameters.addAll([
-      Parameter((p) {
-        p.name = 'options';
-        p.type = refer(dioRef('RequestOptions', dio));
-      }),
-      Parameter((p) {
-        p.name = 'scheme';
-        p.type = refer('String');
-      }),
+  /// A helper returning an interceptor that [change]s, on its way, the
+  /// `request` of every operation that requires `scheme`. The requirements are
+  /// the `security` entry of the request's `extra`, written by the service of
+  /// the operation: a request that carries none gets no credentials.
+  Method _authMethod(
+    String name, {
+    required String adds,
+    required String schemeName,
+    required List<Parameter> parameters,
+    required String change,
+    List<String> docs = const [],
+    List<Parameter> options = const [],
+    bool isAsync = false,
+  }) => Method((m) {
+    m.docs.addAll([
+      '/// Returns an [ApiInterceptor] that adds $adds to the requests',
+      '/// of the operations that require the security scheme [scheme].',
+      ...docs,
     ]);
-    m.body = Code(r'''final security = options.extra['security'];
-    return security is List &&
-        security.any(
-          (requirement) => requirement is Map && requirement.containsKey(scheme),
-        );''');
-  });
-
-  Method _buildBearerMethod(String schemeName, String dio) => Method((m) {
-    m.docs.add(
-      '/// Returns an [${dioRef('Interceptor', dio)}] that adds a Bearer token to the requests of the\n'
-      '/// operations that require the security scheme [scheme].',
-    );
     m.static = true;
     m.lambda = true;
-    m.name = 'bearerAuth';
-    m.returns = refer(dioRef('Interceptor', dio));
-    m.requiredParameters.add(
-      Parameter((p) {
-        p.name = 'token';
-        p.type = refer('String');
-      }),
-    );
-    m.optionalParameters.add(_schemeParameter(schemeName));
+    m.name = name;
+    m.returns = refer('ApiInterceptor');
+    m.requiredParameters.addAll(parameters);
+    m.optionalParameters.addAll([...options, _schemeParameter(schemeName)]);
     m.body = Code(
-      dioTemplate(r"""{dio.InterceptorsWrapper}(
-    onRequest: ({dio.RequestOptions} options, {dio.RequestInterceptorHandler} handler) {
-      if (_requires(options, scheme)) {
-        options.headers['Authorization'] = 'Bearer $token';
-      }
-      handler.next(options);
-    },
-  )""", dio),
+      'ApiInterceptor.from((request, next) ${isAsync ? 'async ' : ''}{ '
+      'if (!request.requires(scheme)) return next(request);\n$change })',
     );
   });
 
-  /// The scopes the operation behind `options` requires of a scheme: the union
-  /// of the scopes of every requirement that names it.
-  Method _buildScopesMethod(String dio) => Method((m) {
-    m.docs.add(
-      '/// The scopes the operation behind [options] requires of the security\n'
-      '/// scheme [scheme], across all its alternative requirements.',
-    );
-    m.static = true;
-    m.name = '_scopes';
-    m.returns = refer('List<String>');
-    m.requiredParameters.addAll([
-      Parameter((p) {
-        p.name = 'options';
-        p.type = refer(dioRef('RequestOptions', dio));
-      }),
-      Parameter((p) {
-        p.name = 'scheme';
-        p.type = refer('String');
-      }),
-    ]);
-    m.body = Code(r'''final security = options.extra['security'];
-    final scopes = <String>[];
-    if (security is List) {
-      for (final requirement in security) {
-        final required = requirement is Map ? requirement[scheme] : null;
-        if (required is List) {
-          for (final scope in required) {
-            if (!scopes.contains(scope)) scopes.add(scope as String);
-          }
-        }
-      }
-    }
-    return scopes;''');
+  Parameter _parameter(String name, [String type = 'String']) => Parameter((p) {
+    p.name = name;
+    p.type = refer(type);
   });
 
-  Method _buildOAuth2Method(String schemeName, String dio) => Method((m) {
-    m.docs.add(
-      '/// Returns an [${dioRef('Interceptor', dio)}] that adds a Bearer token, obtained from\n'
-      '/// [tokenProvider], to the requests of the operations that require the\n'
-      '/// security scheme [scheme] (an `oauth2` or `openIdConnect` one).\n'
-      '///\n'
-      '/// [tokenProvider] is called for every such request, so it can refresh an\n'
-      '/// expired token. It receives the scopes the operation requires. If it\n'
-      '/// throws, the request is not sent: the generated methods throw an\n'
-      '/// `ApiTransportException` of kind `unknown`, whose `cause` is a\n'
-      '/// [${dioRef('DioException', dio)}] carrying the error. Obtaining the token (login\n'
-      '/// flows) is up to you.',
-    );
-    m.static = true;
-    m.lambda = true;
-    m.name = 'oauth2Auth';
-    m.returns = refer(dioRef('Interceptor', dio));
-    m.requiredParameters.add(
-      Parameter((p) {
-        p.name = 'tokenProvider';
-        p.type = refer('Future<String> Function(List<String> scopes)');
-      }),
-    );
-    m.optionalParameters.add(_schemeParameter(schemeName));
-    m.body = Code('''${dioRef('InterceptorsWrapper', dio)}(
-    onRequest: (${dioRef('RequestOptions', dio)} options, ${dioRef('RequestInterceptorHandler', dio)} handler) async {
-      if (_requires(options, scheme)) {
-        try {
-          final token = await tokenProvider(_scopes(options, scheme));
-          options.headers['Authorization'] = 'Bearer \$token';
-        } catch (error, stackTrace) {
-          handler.reject(
-            ${dioRef('DioException', dio)}(
-              requestOptions: options,
-              error: error,
-              stackTrace: stackTrace,
-            ),
-          );
-          return;
-        }
-      }
-      handler.next(options);
-    },
-  )''');
+  Parameter _option(String name, String value) => Parameter((p) {
+    p.name = name;
+    p.type = refer('String');
+    p.named = true;
+    p.defaultTo = Code("'$value'");
   });
+
+  Method _buildBearerMethod(String schemeName) => _authMethod(
+    'bearerAuth',
+    adds: 'a Bearer token',
+    schemeName: schemeName,
+    parameters: [_parameter('token')],
+    change:
+        r"return next(request.withHeader('Authorization', 'Bearer $token'));",
+  );
+
+  Method _buildOAuth2Method(String schemeName) => _authMethod(
+    'oauth2Auth',
+    adds: 'a Bearer token',
+    schemeName: schemeName,
+    docs: const [
+      '///',
+      '/// [tokenProvider] is called for every such request, so it can refresh an',
+      '/// expired token. It receives the scopes the operation requires. If it',
+      '/// throws, the request is not sent: the generated methods throw an',
+      '/// `ApiTransportException` of kind `unknown`, whose `cause` is the error.',
+      '/// Obtaining the token (login flows) is up to you.',
+    ],
+    parameters: [
+      _parameter(
+        'tokenProvider',
+        'Future<String> Function(List<String> scopes)',
+      ),
+    ],
+    isAsync: true,
+    change: r"""final token = await tokenProvider(request.scopesOf(scheme));
+      return next(request.withHeader('Authorization', 'Bearer $token'));""",
+  );
 
   Method _buildApiKeyHeaderMethod(
     String schemeName,
     String defaultHeaderName,
-    String dio,
-  ) => Method((m) {
-    m.docs.add(
-      '/// Returns an [${dioRef('Interceptor', dio)}] that adds an API key header to the requests of\n'
-      '/// the operations that require the security scheme [scheme].',
-    );
-    m.static = true;
-    m.lambda = true;
-    m.name = 'apiKeyAuth';
-    m.returns = refer(dioRef('Interceptor', dio));
-    m.requiredParameters.add(
-      Parameter((p) {
-        p.name = 'apiKey';
-        p.type = refer('String');
-      }),
-    );
-    m.optionalParameters.add(
-      Parameter((p) {
-        p.name = 'headerName';
-        p.type = refer('String');
-        p.named = true;
-        p.defaultTo = Code("'$defaultHeaderName'");
-      }),
-    );
-    m.optionalParameters.add(_schemeParameter(schemeName));
-    m.body = Code(
-      dioTemplate(r"""{dio.InterceptorsWrapper}(
-    onRequest: ({dio.RequestOptions} options, {dio.RequestInterceptorHandler} handler) {
-      if (_requires(options, scheme)) {
-        options.headers[headerName] = apiKey;
-      }
-      handler.next(options);
-    },
-  )""", dio),
-    );
-  });
+  ) => _authMethod(
+    'apiKeyAuth',
+    adds: 'an API key header',
+    schemeName: schemeName,
+    parameters: [_parameter('apiKey')],
+    options: [_option('headerName', defaultHeaderName)],
+    change: 'return next(request.withHeader(headerName, apiKey));',
+  );
 
-  Method _buildApiKeyQueryMethod(
-    String schemeName,
-    String defaultParamName,
-    String dio,
-  ) => Method((m) {
-    m.docs.add(
-      '/// Returns an [${dioRef('Interceptor', dio)}] that adds an API key query parameter to the\n'
-      '/// requests of the operations that require the security scheme [scheme].',
-    );
-    m.static = true;
-    m.lambda = true;
-    m.name = 'apiKeyQueryAuth';
-    m.returns = refer(dioRef('Interceptor', dio));
-    m.requiredParameters.add(
-      Parameter((p) {
-        p.name = 'apiKey';
-        p.type = refer('String');
-      }),
-    );
-    m.optionalParameters.add(
-      Parameter((p) {
-        p.name = 'paramName';
-        p.type = refer('String');
-        p.named = true;
-        p.defaultTo = Code("'$defaultParamName'");
-      }),
-    );
-    m.optionalParameters.add(_schemeParameter(schemeName));
-    m.body = Code(
-      dioTemplate(r"""{dio.InterceptorsWrapper}(
-    onRequest: ({dio.RequestOptions} options, {dio.RequestInterceptorHandler} handler) {
-      if (_requires(options, scheme)) {
-        // The fragment is never sent, and Dio would append the key to it.
-        options.path = _withoutQueryPair(options.path.split('#').first, paramName);
-        options.queryParameters[paramName] = apiKey;
-      }
-      handler.next(options);
-    },
-  )""", dio),
-    );
-  });
+  Method _buildApiKeyQueryMethod(String schemeName, String defaultParamName) =>
+      _authMethod(
+        'apiKeyQueryAuth',
+        adds: 'an API key query parameter',
+        schemeName: schemeName,
+        parameters: [_parameter('apiKey')],
+        options: [_option('paramName', defaultParamName)],
+        change: 'return next(request.withQueryParameter(paramName, apiKey));',
+      );
 
-  /// An `allowReserved` parameter is written into the request path, where it
-  /// could send a second value next to the query API key.
-  Method _buildWithoutQueryPairMethod(String uri) => Method((m) {
-    m.docs.add(
-      '/// [path] without the query pairs whose decoded name is [name].',
-    );
-    m.static = true;
-    m.name = '_withoutQueryPair';
-    m.returns = refer('String');
-    m.requiredParameters.addAll([
-      Parameter((p) {
-        p.name = 'path';
-        p.type = refer('String');
-      }),
-      Parameter((p) {
-        p.name = 'name';
-        p.type = refer('String');
-      }),
-    ]);
-    m.body = Code(
-      r'''final start = path.indexOf('?');
-    if (start < 0) return path;
-    bool isNamed(String pair) {
-      try {
-        return {Uri}.decodeQueryComponent(pair.split('=').first) == name;
-      } catch (_) {
-        // A malformed escape names no parameter.
-        return false;
-      }
-    }
-
-    final pairs = path.substring(start + 1).split('&');
-    if (!pairs.any(isNamed)) return path;
-    final kept = pairs.where((p) => p.isNotEmpty && !isNamed(p)).join('&');
-    return path.substring(0, start) + (kept.isEmpty ? '' : '?$kept');'''
-          .replaceFirst('{Uri}', uri),
-    );
-  });
-
-  Method _buildBasicAuthMethod(String schemeName, String dio) => Method((m) {
-    m.docs.add(
-      '/// Returns an [${dioRef('Interceptor', dio)}] that adds HTTP Basic auth to the requests of the\n'
-      '/// operations that require the security scheme [scheme].',
-    );
-    m.static = true;
-    m.lambda = true;
-    m.name = 'basicAuth';
-    m.returns = refer(dioRef('Interceptor', dio));
-    m.requiredParameters.addAll([
-      Parameter((p) {
-        p.name = 'username';
-        p.type = refer('String');
-      }),
-      Parameter((p) {
-        p.name = 'password';
-        p.type = refer('String');
-      }),
-    ]);
-    m.optionalParameters.add(_schemeParameter(schemeName));
-    m.body = Code(
-      dioTemplate(r"""{dio.InterceptorsWrapper}(
-    onRequest: ({dio.RequestOptions} options, {dio.RequestInterceptorHandler} handler) {
-      if (_requires(options, scheme)) {
-        final credentials = base64.encode(utf8.encode('$username:$password'));
-        options.headers['Authorization'] = 'Basic $credentials';
-      }
-      handler.next(options);
-    },
-  )""", dio),
-    );
-  });
+  Method _buildBasicAuthMethod(String schemeName) => _authMethod(
+    'basicAuth',
+    adds: 'HTTP Basic auth',
+    schemeName: schemeName,
+    parameters: [_parameter('username'), _parameter('password')],
+    change:
+        r"""final credentials = base64.encode(utf8.encode('$username:$password'));
+      return next(request.withHeader('Authorization', 'Basic $credentials'));""",
+  );
 
   /// The `scheme` parameter every helper takes: the name of the security
   /// scheme it serves, defaulting to the one declared in the spec.

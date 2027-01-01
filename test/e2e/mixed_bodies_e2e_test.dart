@@ -25,9 +25,8 @@ void main() {
     required String onEmpty,
     required String onItem,
     String? onList,
-    List<String> bases = const ['json', 'plain'],
   }) {
-    for (final base in bases) {
+    for (final base in const ['json', 'plain']) {
       for (final body in empty) {
         expect(
           result['$base $operation $body'],
@@ -57,26 +56,16 @@ void main() {
     check('nlistOp', onEmpty: 'ok null', onItem: mismatch);
   });
 
-  test('a scalar is left to the BaseOptions, as before', () {
-    check(
-      'scalarOp',
-      onEmpty: missing,
-      onItem: 'throws _TypeError',
-      bases: ['json'],
-    );
-    check(
-      'nscalarOp',
-      onEmpty: 'ok null',
-      onItem: 'throws _TypeError',
-      bases: ['json'],
-    );
+  test('a scalar is read as JSON, whatever the BaseOptions ask for', () {
+    check('scalarOp', onEmpty: missing, onItem: 'throws _TypeError');
+    check('nscalarOp', onEmpty: 'ok null', onItem: 'throws _TypeError');
   });
 
   test('an empty text is a text', () {
     check('textOp', onEmpty: 'ok ', onItem: 'ok {"name":"a"}');
   });
 
-  test('a body of another shape fails as the cast of Dio does', () {
+  test('a body of another shape fails as an unreadable one', () {
     expect(result['json modelOp 200list'], mismatch);
     expect(result['plain twoOp 200list'], mismatch);
     expect(result['json textJsonOp 200list'], mismatch);

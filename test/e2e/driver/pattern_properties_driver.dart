@@ -37,7 +37,7 @@ void main(List<String> args, SendPort port) {
   final Map<String, ConfigInlineValue> _ = config.inline!;
   final Map<String, Object?> _ = config.anything!;
   final Future<Map<String, int>> Function() _ =
-      ApiClient(dio: Dio()).labels.getLabels;
+      ApiClient(transport: DioTransport(Dio())).labels.getLabels;
 
   final extended = Extended.fromJson({'id': 1, 'x-a': 'one'});
   final Map<String, String> _ = extended.additionalProperties;

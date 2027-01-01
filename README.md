@@ -2,7 +2,7 @@
 
 [![pub](https://img.shields.io/pub/v/dart_openapi_generator.svg)](https://pub.dev/packages/dart_openapi_generator)
 
-A native-Dart `build_runner` builder that reads a local OpenAPI 3.x spec and generates Dio-based model classes and API service classes. No Mustache templates. Generated code looks like hand-written Dart.
+A native-Dart `build_runner` builder that reads a local OpenAPI 3.x spec and generates model classes and API service classes that send their requests through Dio. No Mustache templates. Generated code looks like hand-written Dart.
 
 Add as a **dev dependency** only — it is never in your app's runtime dependency tree.
 
@@ -24,7 +24,7 @@ Caching and cleanup of stale outputs are handled by build_runner's own increment
 ```yaml
 # pubspec.yaml
 dependencies:
-  dio: ^5.0.0
+  dio: ^5.5.0
 
 dev_dependencies:
   dart_openapi_generator: ^0.8.1
@@ -115,6 +115,8 @@ lib/generated/
   api_response.dart       # ApiResponse<T>, returned by the WithResponse methods
   api_exception.dart      # ApiException and its subclasses
   api_server_sent_event.dart # ApiServerSentEvent<T>, the items of an event stream
+  api_transport.dart      # ApiTransport, ApiInterceptor, ApiCancelToken, ApiMultipartFile, ...
+  dio_transport.dart      # DioTransport, the only file that imports Dio
   models/
     user.dart             # one file per OpenAPI component schema
     user_role.dart
@@ -202,7 +204,7 @@ Each method receives:
 - Required request body as a positional required argument named `body` (optional body → named `body`), typed and encoded according to its media type — see [Request and response media types](#request-and-response-media-types)
 - Query parameters as named arguments (`required` or optional matching the spec)
 - Header parameters as named arguments typed from their schema (`int?`, an enum, `List<int>?`, ...)
-- Dio override parameters: `cancelToken`, `headers`, `extra`, `validateStatus`
+- Override parameters: `cancelToken`, `headers`, `extra`, `validateStatus`
 - `onSendProgress` (omitted for GET, HEAD, DELETE, OPTIONS)
 - `onReceiveProgress` (omitted for HEAD and DELETE)
 
@@ -212,22 +214,22 @@ Example (from the example project):
 
 ```dart
 class UsersApi {
-  final dio_.Dio _dio;
-  const UsersApi(this._dio);
+  final ApiTransport _transport;
+  const UsersApi(this._transport);
 
   Future<User> createUser(
     User body, {
-    dio_.CancelToken? cancelToken,
+    ApiCancelToken? cancelToken,
     Map<String, dynamic>? headers,
     Map<String, dynamic>? extra,
-    dio_.ValidateStatus? validateStatus,
-    dio_.ProgressCallback? onSendProgress,
-    dio_.ProgressCallback? onReceiveProgress,
+    ApiValidateStatus? validateStatus,
+    ApiProgressCallback? onSendProgress,
+    ApiProgressCallback? onReceiveProgress,
   }) async { /* ... */ }
 
   Future<List<User>> listUsers({
     int? page,
-    dio_.CancelToken? cancelToken,
+    ApiCancelToken? cancelToken,
     // ...
   }) async { /* ... */ }
 }
@@ -237,7 +239,7 @@ Cookie parameters are typed named arguments like header parameters, sent togethe
 
 ### Streaming responses
 
-Server-sent events and JSON sequences are a `Stream`, typed from `itemSchema` and read from Dio's response stream as it arrives:
+Server-sent events and JSON sequences are a `Stream`, typed from `itemSchema` and read as it arrives:
 
 ```dart
 final subscription = client.chat.streamMessages().listen((event) {
@@ -277,7 +279,7 @@ try {
 }
 ```
 
-When Dio delivers a rejected response but the generated decoder of the typed body fails, a plain `ApiResponseException` is thrown. When Dio itself cannot decode or cast the response (malformed JSON, for example), it is an `ApiTransportException` of kind `unknown`. The `DioException` is kept as `cause`.
+When a rejected response arrives but its typed body cannot be decoded, a plain `ApiResponseException` is thrown. A response that cannot be read at all (malformed JSON, for example) is an `ApiTransportException` of kind `unknown`. What failed, usually a `DioException`, is kept as `cause`.
 
 ### Request and response media types
 
@@ -286,52 +288,67 @@ When a request body declares several media types, the generated method uses the 
 | Media type | Generated method |
 |------------|------------------|
 | JSON | `body` typed with its model, sent as `body.toJson()`. A media type other than plain `application/json` is set as `contentType`. |
-| `application/x-www-form-urlencoded` | `body` typed with its model, sent as `body.toJson()` with `contentType: Headers.formUrlEncodedContentType`. Null fields are omitted, booleans are `true`/`false`, dates and enums use their `toJson()` value, arrays repeat the field (`tags=a&tags=b`, or `ListFormat.csv`/`ssv`/`pipes` per the spec's `style`/`explode`), objects use bracket notation (`deepObject`). |
-| `multipart/form-data` | `body` typed with its model; a new `FormData` is built inside the method on every call, one part per property. `format: binary` (3.0) and `contentMediaType` (3.1) properties are `MultipartFile`s on the model, sent as a `clone()`; objects are `application/json` parts; `encoding.contentType` is honoured. |
+| `application/x-www-form-urlencoded` | `body` typed with its model, sent as an `ApiFormBody` of `body.toJson()`. Null fields are omitted, booleans are `true`/`false`, dates and enums use their `toJson()` value, arrays repeat the field (`tags=a&tags=b`, or joined as `csv`/`ssv`/`pipes` per the spec's `style`/`explode`), objects use bracket notation (`deepObject`). |
+| `multipart/form-data` | `body` typed with its model; one part per property. `format: binary` (3.0) and `contentMediaType` (3.1) properties are `ApiMultipartFile`s on the model, which can be sent more than once; objects are `application/json` parts; `encoding.contentType` is honoured. |
 | anything else (`application/octet-stream`, `text/plain`, `image/*`, ...) | `Object body` sent as it is, with a `String contentType` parameter defaulting to the spec's media type (required for a range such as `image/*`). |
 
-A `FormData` can be sent only once. An interceptor that sends a multipart request again — a token refresh, a retry — must send a copy:
-
-```dart
-if (options.data case final FormData data) options.data = data.clone();
-```
+A multipart request can be sent again as it is, by an `ApiInterceptor` that retries it for example. Only an interceptor of Dio itself has to copy its `FormData` first — see [Native Dio interceptors](https://docs.page/angeloavv/dart_openapi_generator/advanced#native-dio-interceptors).
 
 Every construct the generator cannot encode as the spec describes it is reported as a build warning naming the operation and the media type: nothing is dropped silently.
 
 ## Generated aggregator class
 
-The aggregator class (named by `client_name`) holds a `Dio` instance and one `late final` field per tag pointing to the corresponding service class.
+The aggregator class (named by `client_name`) holds the transport its requests go through and one `late final` field per tag pointing to the corresponding service class.
 
 ```dart
 class MyApiClient {
-  late dio_.Dio _dio;
+  final ApiTransport _transport;
   static const String _defaultBaseUrl = 'https://api.example.com/v1';
   static const List<String> servers = ['https://api.example.com/v1'];
 
-  late final UsersApi users = UsersApi(_dio);
+  late final UsersApi users = UsersApi(_transport);
   // ... one field per tag
 
   MyApiClient({
-    dio_.Dio? dio,
+    ApiTransport? transport,
     String? baseUrl,
-    List<dio_.Interceptor>? interceptors,
+    List<ApiInterceptor>? interceptors,
     Duration connectTimeout = const Duration(seconds: 30),
     Duration receiveTimeout = const Duration(seconds: 30),
-  }) { /* initializes _dio */ }
+  }) : /* initializes _transport */;
 }
 ```
 
+### HTTP transport
+
+The services build an `ApiRequest` and hand it to an `ApiTransport`. `DioTransport` translates it for Dio, and is the only generated code that imports it. Pass your own `Dio`, with its options, interceptors and adapter, through it:
+
+```dart
+final client = MyApiClient(
+  transport: DioTransport(dio),
+  interceptors: [
+    ApiInterceptor.from((request, next) async {
+      final response = await next(request.withHeader('X-Trace', traceId));
+      print('${request.method} ${response.uri}: ${response.statusCode}');
+      return response;
+    }),
+  ],
+);
+```
+
+See [HTTP transport](https://docs.page/angeloavv/dart_openapi_generator/advanced#http-transport) for interceptors that retry and for transports of your own.
+
 ### Auth helper factories
 
-Static factory methods are generated from `components/securitySchemes`. Each method returns an `Interceptor` that you pass via the `interceptors` constructor parameter. An interceptor only adds credentials to the operations that require its scheme: the operation's `security` (or the document's, when it has none) is honoured, and `security: []` sends no credentials. See [Authentication](docs/advanced.mdx).
+Static factory methods are generated from `components/securitySchemes`. Each method returns an `ApiInterceptor` that you pass via the `interceptors` constructor parameter. An interceptor only adds credentials to the operations that require its scheme: the operation's `security` (or the document's, when it has none) is honoured, and `security: []` sends no credentials. See [Authentication](docs/advanced.mdx).
 
 | Scheme type | Generated factory | Signature |
 |-------------|------------------|-----------|
-| `http` + `scheme: bearer` | `bearerAuth` | `static Interceptor bearerAuth(String token, {String scheme = 'bearer'})` |
-| `http` + `scheme: basic` | `basicAuth` | `static Interceptor basicAuth(String username, String password, {String scheme = 'basic'})` |
-| `apiKey` + `in: header` | `apiKeyAuth` | `static Interceptor apiKeyAuth(String apiKey, {String headerName = 'X-Api-Key', String scheme = 'apiKey'})` |
-| `oauth2` / `openIdConnect` | `oauth2Auth` | `static Interceptor oauth2Auth(Future<String> Function(List<String> scopes) tokenProvider, {String scheme = 'oauth'})` |
-| `apiKey` + `in: query` | `apiKeyQueryAuth` | `static Interceptor apiKeyQueryAuth(String apiKey, {String paramName = 'api_key', String scheme = 'apiKey'})` |
+| `http` + `scheme: bearer` | `bearerAuth` | `static ApiInterceptor bearerAuth(String token, {String scheme = 'bearer'})` |
+| `http` + `scheme: basic` | `basicAuth` | `static ApiInterceptor basicAuth(String username, String password, {String scheme = 'basic'})` |
+| `apiKey` + `in: header` | `apiKeyAuth` | `static ApiInterceptor apiKeyAuth(String apiKey, {String headerName = 'X-Api-Key', String scheme = 'apiKey'})` |
+| `oauth2` / `openIdConnect` | `oauth2Auth` | `static ApiInterceptor oauth2Auth(Future<String> Function(List<String> scopes) tokenProvider, {String scheme = 'oauth'})` |
+| `apiKey` + `in: query` | `apiKeyQueryAuth` | `static ApiInterceptor apiKeyQueryAuth(String apiKey, {String paramName = 'api_key', String scheme = 'apiKey'})` |
 
 The `scheme` defaults above are examples: the generated default is the name of the first scheme of that kind in `components/securitySchemes` (a scheme named `bearerAuth` gives `scheme = 'bearerAuth'`). An explicit `scheme` must match a scheme name exactly, otherwise the interceptor sends no credentials.
 
@@ -351,9 +368,9 @@ final client = MyApiClient(
 | Spec formats | YAML and JSON |
 | Spec sources | Local file only — no remote/HTTPS spec URLs |
 | `$ref` | Local YAML and JSON files, including chains and JSON Pointers, for schemas, parameters, request bodies, responses, headers, callbacks, links and path items. See [Splitting a spec across files](#splitting-a-spec-across-files) |
-| Names | Any spec name becomes a valid, unique Dart identifier: non-identifier characters (`.`, `@`, `$`, ...) separate words, a leading digit is prefixed, collisions (with each other, with generated members, with Dart core types or with generated classes and files) get a numeric suffix or a trailing `_`; `package:dio` is imported with the prefix `dio_`, so its exports (`Response`, `Options`, ...) never collide with a schema; wire names are kept |
+| Names | Any spec name becomes a valid, unique Dart identifier: non-identifier characters (`.`, `@`, `$`, ...) separate words, a leading digit is prefixed, collisions (with each other, with generated members, with Dart core types or with generated classes and files) get a numeric suffix or a trailing `_`; models and services do not import `package:dio`, so its exports (`Response`, `Options`, ...) never collide with a schema; wire names are kept |
 | Primitive types | `string`, `integer`, `number`, `boolean` |
-| Formats | `date-time` → `DateTime` (via `date_time_converter`); `uuid` → `UuidValue` (via `uuid_type`); `decimal` → `Decimal` (via `decimal_type`); `date` → `DateTime` at UTC midnight (via `date_type`); `uri` and `uri-reference` → `Uri`; in a `multipart/form-data` body, `binary` (3.0) and `contentMediaType` (3.1) → `MultipartFile`; all other formats ignored |
+| Formats | `date-time` → `DateTime` (via `date_time_converter`); `uuid` → `UuidValue` (via `uuid_type`); `decimal` → `Decimal` (via `decimal_type`); `date` → `DateTime` at UTC midnight (via `date_type`); `uri` and `uri-reference` → `Uri`; in a `multipart/form-data` body, `binary` (3.0) and `contentMediaType` (3.1) → `ApiMultipartFile`; all other formats ignored |
 | `type: null` | Parsed as `NullSchema`; top-level null schemas produce no file; as a response the method returns `Future<void>`, as a JSON request body it sends `null` |
 | `nullable: true` (3.0) | Supported |
 | `type: [T, 'null']` (3.1) | Supported |
@@ -390,12 +407,12 @@ final client = MyApiClient(
 | Cookie parameters | Supported (required and optional); sent in one `Cookie` header, `form` style (`explode` honoured), values percent-encoded; not sent on Flutter web |
 | Request body (JSON) | `application/json`, `; charset=…` and `*/*+json` resolved to a typed `body` parameter |
 | Request body (`application/x-www-form-urlencoded`) | Typed `body` parameter, url-encoded; `style`/`explode` of arrays honoured, unsupported encodings warned about |
-| Request body (`multipart/form-data`) | Typed `body` parameter, encoded into a new `FormData` per call; binary properties → `MultipartFile` |
+| Request body (`multipart/form-data`) | Typed `body` parameter, encoded into an `ApiMultipartBody`; binary properties → `ApiMultipartFile` |
 | Request body (other media types) | `Object body` sent as-is with a `contentType` parameter; build warning emitted |
 | Response types | Primary 2xx response body (200 preferred): JSON decoded, `text/*`/XML → `String`, other → `Uint8List` |
 | Streamed responses (`text/event-stream`, `application/jsonl`, `application/x-ndjson`, `application/json-seq`, or any with an `itemSchema`, except `multipart/*`) | `Stream<T>`, read as it arrives; server-sent events are `ApiServerSentEvent<T>`. When the response declares several media types, the JSON one, else the first, keeps the method name, and each other stream gets a method named after its media type (`<name>EventStream` for server-sent events, `<name>Jsonl` for JSON Lines) |
 | Status code and headers | `<name>WithResponse()` returns `ApiResponse<T>`, decoded by the actual status; declared response headers (also `components/headers`) are typed, `Content-Type` excepted |
-| Error responses | Sealed `ApiException`: an exception with a typed `body` for each declared `4xx`, `5xx`, range and `default` response; `ApiTransportException` when no response arrives or Dio cannot read it |
+| Error responses | Sealed `ApiException`: an exception with a typed `body` for each declared `4xx`, `5xx`, range and `default` response; `ApiTransportException` when no response arrives or it cannot be read |
 | Tags | One service class per tag; untagged ops → `DefaultApi` |
 | OpenAPI 3.2 `query` and `additionalOperations` | Supported — full methods with parameters, request body and typed response; a mixed-case method is sent in upper case (Dio and `dart:io` upper-case it) |
 | `webhooks` (3.1+) | Models of the request bodies and responses, named after the webhook; no handlers, services or parameters |

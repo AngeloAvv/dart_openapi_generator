@@ -45,8 +45,10 @@ class Recorder implements HttpClientAdapter {
 Future<void> main(List<String> args, SendPort port) async {
   final recorder = Recorder();
   final client = ApiClient(
-    dio: Dio(BaseOptions(baseUrl: 'http://localhost'))
-      ..httpClientAdapter = recorder,
+    transport: DioTransport(
+      Dio(BaseOptions(baseUrl: 'http://localhost'))
+        ..httpClientAdapter = recorder,
+    ),
   );
   final api = client.default_;
 

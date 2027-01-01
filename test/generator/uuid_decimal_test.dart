@@ -80,7 +80,7 @@ void main() {
       final api = files['services/rates_api.dart']!;
       expect(api, contains("import 'package:decimal/decimal.dart';"));
       expect(api, contains("import 'package:uuid/uuid_value.dart';"));
-      expect(api, contains('jsonEncode(body.toDouble())'));
+      expect(api, contains('ApiJsonBody(body.toDouble(),'));
       expect(api, contains('body.map((e0) => e0.uuid).toList()'));
     });
 

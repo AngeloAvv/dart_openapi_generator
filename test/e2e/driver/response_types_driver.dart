@@ -33,7 +33,7 @@ Future<void> main(List<String> args, SendPort port) async {
   final adapter = _CannedAdapter();
   final dio = Dio(BaseOptions(baseUrl: 'https://api.test'))
     ..httpClientAdapter = adapter;
-  final api = ApiClient(dio: dio).regression;
+  final api = ApiClient(transport: DioTransport(dio)).regression;
   final decoded = <String, String>{};
 
   // Enum values are reported by their wire value.

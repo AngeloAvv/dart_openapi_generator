@@ -73,18 +73,18 @@ SpecDocument _uploadDoc(
 
 void main() {
   group('ModelGenerator — binary properties of a multipart body', () {
-    test('a binary property is a MultipartFile, imported from Dio', () {
+    test('a binary property is an ApiMultipartFile', () {
       final src = _uploadModel('multipart/form-data');
-      expect(src, contains("import 'package:dio/dio.dart' as dio_;"));
-      expect(src, contains('final dio_.MultipartFile file;'));
-      expect(src, contains("json['file'] as dio_.MultipartFile"));
+      expect(src, contains("import '../api_transport.dart';"));
+      expect(src, contains('final ApiMultipartFile file;'));
+      expect(src, contains("json['file'] as ApiMultipartFile"));
       // toJson() hands the file over untouched.
       expect(src, contains("'file': file,"));
     });
 
     test('the same schema sent as JSON keeps a String', () {
       final src = _uploadModel('application/json');
-      expect(src, isNot(contains('dio')));
+      expect(src, isNot(contains('api_transport')));
       expect(src, contains('final String file;'));
     });
 
@@ -139,15 +139,15 @@ void main() {
 
     test('DocumentUpload has required and optional files', () {
       final src = files['models/document_upload.dart']!;
-      expect(src, contains('final dio_.MultipartFile file;'));
-      expect(src, contains('final dio_.MultipartFile? thumbnail;'));
+      expect(src, contains('final ApiMultipartFile file;'));
+      expect(src, contains('final ApiMultipartFile? thumbnail;'));
       expect(src, contains('final String title;'));
     });
 
     test('an allOf body merges an array of files', () {
       final src = files['models/attachments_upload.dart']!;
-      expect(src, contains('final List<dio_.MultipartFile> files;'));
-      expect(src, contains('.cast<dio_.MultipartFile>()'));
+      expect(src, contains('final List<ApiMultipartFile> files;'));
+      expect(src, contains('.cast<ApiMultipartFile>()'));
       expect(src, contains('final String owner;'));
     });
 
@@ -164,8 +164,8 @@ void main() {
       () async {
         final files = (await generateFixture('multipart_files_31.yaml')).files;
         final src = files['models/upload_avatar_request.dart']!;
-        expect(src, contains('final dio_.MultipartFile image;'));
-        expect(src, contains('final List<dio_.MultipartFile>? previews;'));
+        expect(src, contains('final ApiMultipartFile image;'));
+        expect(src, contains('final List<ApiMultipartFile>? previews;'));
         expect(src, contains('final String? signature;'));
         expect(src, contains('final String? caption;'));
       },

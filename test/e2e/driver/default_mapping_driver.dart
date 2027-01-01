@@ -37,7 +37,7 @@ class _CannedAdapter implements HttpClientAdapter {
 Future<Scene> _scene(Object body) {
   final dio = Dio(BaseOptions(baseUrl: 'https://api.test'))
     ..httpClientAdapter = _CannedAdapter(body);
-  return ApiClient(dio: dio).scene.getScene();
+  return ApiClient(transport: DioTransport(dio)).scene.getScene();
 }
 
 // An exhaustive switch: it only compiles when no `Unknown` variant exists.

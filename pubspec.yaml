@@ -1,7 +1,7 @@
 name: dart_openapi_generator
 description: >-
   Native-Dart, OpenAPI 3.x → Dart code generator. Generates
-  idiomatic Dio-based model classes and API client services via build_runner.
+  idiomatic model classes and Dio-based API client services via build_runner.
   No JVM. No Mustache. Generated code looks hand-written.
 version: 0.8.1
 repository: https://github.com/AngeloAvv/dart_openapi_generator

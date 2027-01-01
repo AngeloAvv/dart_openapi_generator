@@ -34,8 +34,10 @@ class _CannedAdapter implements HttpClientAdapter {
 }
 
 ApiClient _client(Object body) => ApiClient(
-  dio: Dio(BaseOptions(baseUrl: 'https://api.test'))
-    ..httpClientAdapter = _CannedAdapter(body),
+  transport: DioTransport(
+    Dio(BaseOptions(baseUrl: 'https://api.test'))
+      ..httpClientAdapter = _CannedAdapter(body),
+  ),
 );
 
 String _animal(Animal animal) => switch (animal) {

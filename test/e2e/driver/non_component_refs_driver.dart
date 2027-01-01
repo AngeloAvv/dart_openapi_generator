@@ -41,8 +41,10 @@ class _Adapter implements HttpClientAdapter {
 
 Future<void> main(List<String> args, SendPort port) async {
   final client = ApiClient(
-    dio: Dio(BaseOptions(baseUrl: 'https://api.example.com'))
-      ..httpClientAdapter = _Adapter(),
+    transport: DioTransport(
+      Dio(BaseOptions(baseUrl: 'https://api.example.com'))
+        ..httpClientAdapter = _Adapter(),
+    ),
   );
   final order = await client.orders.getOrder('o1');
   final OrderAddress2? billing = order.billing;

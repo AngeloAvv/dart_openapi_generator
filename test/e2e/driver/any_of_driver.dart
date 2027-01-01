@@ -71,8 +71,10 @@ const _answers = <String, Object?>{
 Future<void> main(List<String> args, SendPort port) async {
   final adapter = _CannedAdapter();
   final api = DefaultApi(
-    Dio(BaseOptions(baseUrl: 'https://api.test', contentType: 'text/plain'))
-      ..httpClientAdapter = adapter,
+    DioTransport(
+      Dio(BaseOptions(baseUrl: 'https://api.test', contentType: 'text/plain'))
+        ..httpClientAdapter = adapter,
+    ),
   );
 
   String describe(ListReadingsResponse response) => switch (response) {

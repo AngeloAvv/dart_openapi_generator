@@ -19,7 +19,7 @@ void main() {
       final method = methodSource(counts, 'createCountVndCountJson');
       final request = requestSource(counts, 'createCountVndCountJson');
       expect(method, contains('int? body'));
-      expect(request, contains('jsonEncode(body)'));
+      expect(request, contains('ApiJsonBody('));
       expect(request, isNot(contains('toJson')));
     });
 
@@ -27,13 +27,13 @@ void main() {
       final method = methodSource(counts, 'createTotalVndTotalJson');
       final request = requestSource(counts, 'createTotalVndTotalJson');
       expect(method, contains('int body'));
-      expect(request, contains('jsonEncode(body)'));
+      expect(request, contains('ApiJsonBody('));
       expect(request, isNot(contains('toJson')));
     });
 
     test('an inline enum body is sent as a JSON string', () {
       final method = requestSource(counts, 'createLevelVndLevelJson');
-      expect(method, contains('jsonEncode(body)'));
+      expect(method, contains('ApiJsonBody('));
       expect(method, isNot(contains('toJson')));
     });
 

@@ -196,7 +196,6 @@ extension _StreamGeneration on ServiceGenerator {
   /// uses.
   List<Spec> _buildStreamHelpers(bool Function(String) calls) {
     if (!calls('_openStream')) return const [];
-    final dio = dioRef;
     final events = calls('_serverSentEvents');
     final items = calls('_jsonItems');
     final sequence = calls('_jsonSequence');
@@ -207,10 +206,10 @@ extension _StreamGeneration on ServiceGenerator {
 /// The request gets a token of its own, so that cancelling the subscription
 /// aborts it at any time without cancelling [cancelToken], which may be shared.
 Stream<T> _openStream<T>(
-  ${dio('CancelToken')}? cancelToken,
-  Future<Stream<T>> Function(${dio('CancelToken')} token) open,
+  ApiCancelToken? cancelToken,
+  Future<Stream<T>> Function(ApiCancelToken token) open,
 ) {
-  final token = ${dio('CancelToken')}();
+  final token = ApiCancelToken();
   var isDone = false;
   void cancel([Object? reason]) {
     if (!isDone && !token.isCancelled) token.cancel(reason);
@@ -220,8 +219,10 @@ Stream<T> _openStream<T>(
   controller = StreamController<T>(
     onListen: () async {
       if (cancelToken != null) {
-        if (cancelToken.isCancelled) cancel(cancelToken.cancelError?.error);
-        unawaited(cancelToken.whenCancel.then((e) => cancel(e.error)));
+        if (cancelToken.isCancelled) cancel(cancelToken.reason);
+        unawaited(
+          cancelToken.whenCancelled.then((_) => cancel(cancelToken.reason)),
+        );
       }
       try {
         await controller.addStream(await open(token));
@@ -237,61 +238,24 @@ Stream<T> _openStream<T>(
 }
 
 '''),
-      Code('''
-/// Reads the body of a rejected response, which is a stream too, for the
-/// exception to hold it.
-Future<void> _readErrorBody(${dio('DioException')} e) async {
-  final response = e.response;
-  final body = response?.data;
-  if (response == null || body is! ${dio('ResponseBody')}) return;
-  try {
-    final bytes = BytesBuilder(copy: false);
-    await body.stream.forEach(bytes.add);
-    response.data = bytes.takeBytes();
-  } on ${dio('DioException')} catch (error) {
-    // Nor must the HTTP error hide a cancellation.
-    if (${dio('CancelToken')}.isCancel(error)) {
-      Error.throwWithStackTrace(_apiException(error), error.stackTrace);
-    }
-  } catch (_) {
-    // A body that cannot be read must not hide the HTTP error.
-  }
-}
-
-'''),
-      Code('''
+      const Code('''
 /// The text of the body of [response], as it arrives.
-Stream<String> _bodyText(${dio('Response')}<${dio('ResponseBody')}> response) =>
-    (response.data?.stream ?? const Stream<List<int>>.empty())
-        .cast<List<int>>()
-        .handleError((Object error, StackTrace stackTrace) {
-          Error.throwWithStackTrace(
-            _apiException(
-              error is ${dio('DioException')}
-                  ? error
-                  : ${dio('DioException')}(
-                    requestOptions: response.requestOptions,
-                    error: error,
-                    stackTrace: stackTrace,
-                  ),
-            ),
-            stackTrace,
-          );
-        })
+Stream<String> _bodyText(ApiRawResponse response) =>
+    (response.data as Stream<List<int>>? ?? const Stream<List<int>>.empty())
         .transform(const Utf8Decoder(allowMalformed: true));
 
 '''),
       if (events || items || calls('_bodyLines'))
         Code('''
 /// The lines of the body of [response], as they arrive.
-Stream<String> _bodyLines(${dio('Response')}<${dio('ResponseBody')}> response) =>
+Stream<String> _bodyLines(ApiRawResponse response) =>
     _bodyText(response).transform(const LineSplitter());
 
 '''),
       if (items)
         Code('''
 /// The JSON value of each line of the body of [response].
-Stream<dynamic> _jsonItems(${dio('Response')}<${dio('ResponseBody')}> response) =>
+Stream<dynamic> _jsonItems(ApiRawResponse response) =>
     _bodyLines(response)
         .where((line) => line.trim().isNotEmpty)
         .map<dynamic>(
@@ -304,7 +268,7 @@ Stream<dynamic> _jsonItems(${dio('Response')}<${dio('ResponseBody')}> response) 
 /// The values of the JSON text sequence (RFC 7464) of [response]: each text
 /// follows a record separator and may span several lines.
 Stream<dynamic> _jsonSequence(
-  ${dio('Response')}<${dio('ResponseBody')}> response,
+  ApiRawResponse response,
 ) {
   var text = '';
   // What is left when a text is over did not decode.
@@ -367,7 +331,7 @@ Stream<dynamic> _jsonSequence(
       if (calls('_jsonData'))
         Code('''
 /// The JSON value of the [text] of an event of [response].
-dynamic _jsonData(${dio('Response')}<Object?> response, String text) =>
+dynamic _jsonData(ApiRawResponse response, String text) =>
     _readBody<dynamic>(response, () => jsonDecode(text));
 
 '''),
@@ -376,7 +340,7 @@ dynamic _jsonData(${dio('Response')}<Object?> response, String text) =>
 /// The server-sent events of the body of [response]. An event without `data`
 /// is not delivered, nor is one the body ends in the middle of.
 Stream<ApiServerSentEvent<T>> _serverSentEvents<T>(
-  ${dio('Response')}<${dio('ResponseBody')}> response,
+  ApiRawResponse response,
   T Function(String event, String text) decode,
 ) {
   final data = <String>[];

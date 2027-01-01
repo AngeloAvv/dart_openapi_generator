@@ -217,9 +217,9 @@ void main() {
     expect(service, contains('    Object body, {'));
     expect(
       service,
-      contains('data: body is String ? jsonEncode(body) : body,'),
+      contains("ApiJsonBody(body, contentType: 'application/json')"),
     );
-    expect(service, contains('return response.data;'));
+    expect(service, contains('return _emptyAsNull(response.data);'));
   });
 
   test('no model class is generated for an untyped schema', () {

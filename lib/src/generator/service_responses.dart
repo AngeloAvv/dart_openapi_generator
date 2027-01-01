@@ -51,27 +51,15 @@ final class _SuccessPlan {
   /// The `T` of the `ApiResponse<T>` of the twin.
   final String dataType;
 
-  /// What the request asks Dio to deliver.
+  /// What the request asks the transport to deliver.
   final _ResponseKind requested;
-
-  /// The type argument of the Dio call.
-  final String dioType;
-
-  /// The type argument the call would have for [primary] alone: unless that
-  /// is `dynamic`, Dio is what reads an empty body as null and casts the rest.
-  final String primaryShape;
 
   const _SuccessPlan({
     required this.primary,
     required this.bodies,
     required this.dataType,
     required this.requested,
-    required this.dioType,
-    this.primaryShape = 'void',
   });
-
-  /// Whether this plan asks `dynamic` of Dio where [primary] alone would not.
-  bool get isWidened => dioType == 'dynamic' && primaryShape != 'dynamic';
 
   /// The plan of the plain method, whose request asks for [kind], the one of
   /// [primary], whatever the other responses are.
@@ -80,8 +68,6 @@ final class _SuccessPlan {
     bodies: bodies,
     dataType: dataType,
     requested: kind,
-    dioType: dioType,
-    primaryShape: primaryShape,
   );
 }
 
@@ -261,7 +247,6 @@ extension _ResponseGeneration on ServiceGenerator {
         bodies: [],
         dataType: 'void',
         requested: _ResponseKind.none,
-        dioType: 'void',
       );
     }
     if (_streamOf(op) case final stream?) {
@@ -270,8 +255,6 @@ extension _ResponseGeneration on ServiceGenerator {
         bodies: const [],
         dataType: 'Stream<${_streamItemType(op, stream)}>',
         requested: _ResponseKind.stream,
-        dioType: dioRef('ResponseBody'),
-        primaryShape: dioRef('ResponseBody'),
       );
     }
     final declared = [
@@ -314,27 +297,11 @@ extension _ResponseGeneration on ServiceGenerator {
             ? _ResponseKind.none
             : _ResponseKind.json;
 
-    // The request, shared with the plain method, is typed as declared.
-    final shapes = {
-      for (final (response, type) in declared)
-        _shapeOf(type, _kindOf(response)),
-    };
-    final primaryShape = _shapeOf(returnType, _kindOf(primary));
-    // Dio casts the body to the type argument, so it names one only when
-    // every response has that shape.
-    final dioType =
-        shapes.isEmpty
-            ? primaryShape
-            : shapes.length == 1
-            ? shapes.single
-            : 'dynamic';
     return _SuccessPlan(
       primary: primary,
       bodies: bodies,
       dataType: dataType,
       requested: requested,
-      dioType: dioType,
-      primaryShape: primaryShape,
     );
   }
 
@@ -373,15 +340,12 @@ extension _ResponseGeneration on ServiceGenerator {
     return isUntypedSchema(schema) ? parsesEmpty : takes(schema);
   }
 
-  /// The `ResponseType` a request of [plan] names, if it has to name one.
-  String? _responseTypeOf(_SuccessPlan plan) => switch (plan.requested) {
-    _ResponseKind.text => 'plain',
+  /// The `ApiResponseType` a request of [plan] names.
+  String _responseTypeOf(_SuccessPlan plan) => switch (plan.requested) {
+    _ResponseKind.text => 'text',
     _ResponseKind.bytes => 'bytes',
     _ResponseKind.stream => 'stream',
-    // Without a type argument Dio no longer sets `json` by itself, over the
-    // one of the `BaseOptions`.
-    _ when plan.isWidened => 'json',
-    _ => null,
+    _ => 'json',
   };
 
   /// The Dart type a body of [type] has before it is decoded.
@@ -414,7 +378,6 @@ extension _ResponseGeneration on ServiceGenerator {
     required _ResponseKind kind,
     required _ResponseKind requested,
     required String shape,
-    required String dataType,
     required bool emptyIsNull,
     required bool nullIsEmpty,
   }) {
@@ -424,15 +387,13 @@ extension _ResponseGeneration on ServiceGenerator {
       return CodeExpression(Code('_textBody($data)'));
     }
     var source = data;
-    var type = dataType;
     if (kind == _ResponseKind.json && undecodedRequest) {
       source = '_jsonBody($data)';
-      type = 'dynamic';
     }
     if (emptyIsNull) source = '_emptyAsNull($source)';
     if (nullIsEmpty) source = "$source ?? ''";
 
-    final cast = type != shape && shape != 'dynamic' && shape != 'Object?';
+    final cast = shape != 'dynamic' && shape != 'Object?';
     return CodeExpression(Code(cast ? '$source as $shape?' : source));
   }
 
@@ -453,20 +414,14 @@ extension _ResponseGeneration on ServiceGenerator {
     final undecoded =
         success.requested == _ResponseKind.text ||
         success.requested == _ResponseKind.bytes;
-    // Where Dio would have cast the body, a failure is the one it throws.
-    final casts =
-        success.isWidened &&
-        (shape == 'List<dynamic>' || shape == 'Map<String, dynamic>');
+    final casts = shape == 'List<dynamic>' || shape == 'Map<String, dynamic>';
     var source = _bodySource(
       'response.data',
       kind: kind,
       requested: success.requested,
       shape: shape,
-      dataType: success.dioType,
-      // Dio reads an empty body as null itself when the call names its type.
       emptyIsNull:
           isJson &&
-          (undecoded || success.dioType == 'dynamic') &&
           !_takesEmptyText(
             returnType,
             response.schema,
@@ -479,8 +434,8 @@ extension _ResponseGeneration on ServiceGenerator {
           _isPlainString(returnType) &&
           !returnType.isNullable,
     );
-    // A body that is no JSON, or of another shape, fails as it does when Dio
-    // is what reads it. What the model decoders throw stays outside.
+    // A body that is no JSON, or of another shape, fails as one the transport
+    // cannot read. What the model decoders throw stays outside.
     if (isJson && (undecoded || casts)) {
       source = CodeExpression(
         Code('_readBody(response, () => ${_emit(source)})'),
@@ -671,46 +626,43 @@ extension _ResponseGeneration on ServiceGenerator {
   /// the service uses.
   List<Spec> _buildResponseHelpers(bool Function(String) calls) {
     final requiredHeader = calls('_requiredHeader');
-    final dio = dioRef;
     return [
       if (calls('_apiResponse'))
         Code('''
-ApiResponse<T> _apiResponse<T>(${dio('Response')}<Object?> response, T data) =>
+ApiResponse<T> _apiResponse<T>(ApiRawResponse response, T data) =>
     ApiResponse<T>(
       data: data,
       statusCode: response.statusCode!,
-      headers: _headersOf(response.headers),
+      headers: response.headers,
     );
 
 '''),
       if (calls('_withHeaders'))
         Code('''
 ApiResponseWithHeaders<T, H> _withHeaders<T, H>(
-  ${dio('Response')}<Object?> response,
+  ApiRawResponse response,
   T data,
   H Function(Map<String, List<String>>) typed,
 ) {
-  final headers = _headersOf(response.headers);
   return ApiResponseWithHeaders<T, H>(
     data: data,
     statusCode: response.statusCode!,
-    headers: headers,
-    typedHeaders: typed(headers),
+    headers: response.headers,
+    typedHeaders: typed(response.headers),
   );
 }
 
 '''),
       if (calls('_errorJson'))
         Code('''
-/// The JSON value of an error body, however [request] asked for it.
-dynamic _errorJson(${dio('RequestOptions')} request, dynamic data) =>
-    request.responseType == ${dio('ResponseType')}.json ? data : _jsonBody(data);
+/// The JSON value of an error body the request asked for as [type].
+dynamic _errorJson(ApiResponseType type, dynamic data) =>
+    type == ApiResponseType.json ? data : _jsonBody(data);
 
 '''),
       if (calls('_emptyAsNull'))
         const Code('''
-/// [data], with an empty body as null, which is what Dio makes of one when
-/// the call names the type of the body.
+/// [data], with an empty body as null.
 dynamic _emptyAsNull(dynamic data) => data == '' ? null : data;
 
 '''),
@@ -719,19 +671,19 @@ dynamic _emptyAsNull(dynamic data) => data == '' ? null : data;
           calls('_jsonSequence') ||
           calls('_jsonData'))
         Code('''
-/// What [read] returns, failing as the cast of Dio does when the body of
-/// [response] has another shape.
-T _readBody<T>(${dio('Response')}<Object?> response, T Function() read) {
+/// What [read] returns, failing as the transport does on a body it cannot read
+/// when the one of [response] has another shape.
+T _readBody<T>(ApiRawResponse response, T Function() read) {
   try {
     return read();
   } catch (error, stackTrace) {
     Error.throwWithStackTrace(
-      _apiException(
-        ${dio('DioException')}(
-          requestOptions: response.requestOptions,
-          error: error,
-          stackTrace: stackTrace,
-        ),
+      ApiTransportException(
+        cause: error,
+        stackTrace: stackTrace,
+        method: response.request.method,
+        uri: response.uri,
+        kind: ApiTransportErrorKind.unknown,
       ),
       stackTrace,
     );
