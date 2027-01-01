@@ -42,7 +42,7 @@ Future<void> main(List<String> args, SendPort port) async {
   final adapter = Adapter();
   final dio = Dio(BaseOptions(baseUrl: 'https://api.test'))
     ..httpClientAdapter = adapter;
-  final api = ApiClient(dio: dio).default_;
+  final api = ApiClient(transport: DioTransport(dio)).default_;
   final Object? taken = (await api.takenNameWithResponse()).data;
   final shape = GetShape.fromJson({'status201_response': 'a'});
   final created = GetShapeStatus201response.fromJson({'url': 'u'});

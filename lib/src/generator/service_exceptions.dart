@@ -23,7 +23,21 @@ final class _Errors {
   /// The private function building the exception of a declared error.
   final String builderName;
 
-  const _Errors({required this.responses, required this.builderName});
+  /// Whether that function has to be told what the body was asked as, which
+  /// not every method of the operation does alike.
+  final bool readsResponseType;
+
+  const _Errors({
+    required this.responses,
+    required this.builderName,
+    this.readsResponseType = false,
+  });
+
+  _Errors readingResponseType() => _Errors(
+    responses: responses,
+    builderName: builderName,
+    readsResponseType: true,
+  );
 }
 
 final _successCode = RegExp(r'^2(\d\d|XX)$', caseSensitive: false);
@@ -106,6 +120,49 @@ extension _ExceptionGeneration on ServiceGenerator {
         '${description.isEmpty ? '.' : ': $description'}';
   }
 
+  bool _isRaw(_SuccessPlan plan) =>
+      plan.requested == _ResponseKind.text ||
+      plan.requested == _ResponseKind.bytes ||
+      plan.requested == _ResponseKind.stream;
+
+  /// Whether only some of the methods of [op], one of the [ops] of a service,
+  /// have the error body decoded by the transport. The plain method may ask
+  /// for another body than the twin, and so does the method of a stream the
+  /// response can also be read as.
+  bool _isSplit(OperationItem op, List<OperationItem> ops) {
+    final primary = _selectPrimary2xx(op);
+    if (primary == null) return false;
+    final success = _successPlan(op, _returnTypeOf(op, primary));
+    final undecoded = _isRaw(success);
+    return undecoded != _isRaw(success.asking(_responseKind(op))) ||
+        ops.any(
+          (o) =>
+              o.baseName == op.baseName &&
+              (undecoded
+                  ? _streamOf(op) != null && _streamOf(o) == null
+                  : _streamOf(o) != null),
+        );
+  }
+
+  /// The [errors] of [ops], told apart by what their functions have to read.
+  Map<String, _Errors> _errorsOf(
+    List<OperationItem> ops,
+    Map<String, _Errors> errors,
+  ) {
+    final result = <String, _Errors>{};
+    for (final op in ops) {
+      // The first of the variants is the one its declarations are built from.
+      if (result.containsKey(op.baseName)) continue;
+      final plan = errors[op.baseName]!;
+      final readsJson =
+          !_isHead(op) &&
+          plan.responses.any((e) => _kindOf(e.response) == _ResponseKind.json);
+      result[op.baseName] =
+          readsJson && _isSplit(op, ops) ? plan.readingResponseType() : plan;
+    }
+    return result;
+  }
+
   // ---------------------------------------------------------------------------
   // Declarations
   // ---------------------------------------------------------------------------
@@ -130,24 +187,8 @@ extension _ExceptionGeneration on ServiceGenerator {
         op,
         primary == null ? _ReturnType.void$ : _returnTypeOf(op, primary),
       );
-      bool isRaw(_SuccessPlan plan) =>
-          plan.requested == _ResponseKind.text ||
-          plan.requested == _ResponseKind.bytes ||
-          plan.requested == _ResponseKind.stream;
-      final undecoded = isRaw(success);
-      // The plain method may ask for another body than the twin: only one of
-      // the two then has the error body decoded by Dio.
-      // So does the method of a stream the response can also be read as.
-      final isSplit =
-          primary != null &&
-              undecoded != isRaw(success.asking(_responseKind(op))) ||
-          !undecoded &&
-              ops.any(
-                (o) => o.baseName == op.baseName && _streamOf(o) != null,
-              ) ||
-          undecoded &&
-              _streamOf(op) != null &&
-              ops.any((o) => o.baseName == op.baseName && _streamOf(o) == null);
+      final undecoded = _isRaw(success);
+      final isSplit = _isSplit(op, ops);
       final decoders = <Spec>[];
       final arms = <String>[];
       var hasBody = false;
@@ -165,21 +206,22 @@ extension _ExceptionGeneration on ServiceGenerator {
         if (type != null) {
           hasBody = true;
           if (kind == _ResponseKind.text) {
-            body = '_textBody(e.response?.data)';
+            body = '_textBody(e.rawBody)';
           } else {
             final decoder = '_${_lowerFirst(error.className)}Body';
-            // Dio delivers a JSON `""` and an absent body alike, as an empty
-            // text or as null: a string that cannot be null is then empty.
+            // A transport delivers a JSON `""` and an absent body alike, as an
+            // empty text or as null: a string that cannot be null is then
+            // empty.
             final keeps = _takesEmptyText(
               type,
               error.response.schema,
               parsesEmpty: undecoded && !isSplit,
             );
-            final data = keeps ? 'e.response?.data' : 'data';
+            final data = keeps ? 'e.rawBody' : 'data';
             readsData = readsData || !keeps;
             var source =
                 isSplit
-                    ? '_errorJson(e.requestOptions, $data)'
+                    ? '_errorJson(responseType, $data)'
                     : undecoded
                     ? '_jsonBody($data)'
                     : data;
@@ -204,40 +246,37 @@ extension _ExceptionGeneration on ServiceGenerator {
         // A rejected 2xx is not one of the declared errors.
         if (error.key == 'default') arms.add('>= 200 && < 300 => null');
         arms.add(
-          '$pattern => ${error.className}(cause: e, '
-          'stackTrace: e.stackTrace, method: e.requestOptions.method, '
-          'uri: e.requestOptions.uri, statusCode: status, headers: headers, '
-          'rawBody: e.response?.data${body == null ? '' : ', body: $body'},)',
+          '$pattern => ${error.className}(cause: e.cause, '
+          'stackTrace: e.stackTrace, method: e.method, '
+          'uri: e.uri, statusCode: e.statusCode, headers: e.headers, '
+          'rawBody: e.rawBody${body == null ? '' : ', body: $body'},)',
         );
       }
       if (plan.responses.last.key != 'default') arms.add('_ => null');
-      final switched = 'return switch (status) { ${arms.join(', ')}, };';
+      final switched = 'return switch (e.statusCode) { ${arms.join(', ')}, };';
       specs.add(
         Method((m) {
           m.docs.addAll([
-            '/// The exception of the error `$name` declares for [status], or null when',
-            '/// it declares none or the body does not decode.',
+            '/// The exception of the error `$name` declares for the status of [e], or',
+            '/// null when it declares none or the body does not decode.',
           ]);
           m.name = plan.builderName;
           m.returns = refer('ApiResponseException?');
           m.requiredParameters.addAll([
             Parameter((p) {
               p.name = 'e';
-              p.type = refer(dioRef('DioException'));
+              p.type = refer('ApiResponseException');
             }),
-            Parameter((p) {
-              p.name = 'status';
-              p.type = refer('int');
-            }),
-            Parameter((p) {
-              p.name = 'headers';
-              p.type = refer('Map<String, List<String>>');
-            }),
+            if (plan.readsResponseType)
+              Parameter((p) {
+                p.name = 'responseType';
+                p.type = refer('ApiResponseType');
+              }),
           ]);
           m.body =
               hasBody
                   ? Code(
-                    '${!readsData ? '' : "// An empty JSON body arrives as text.\nfinal data = e.response?.data == '' ? null : e.response?.data;\n"}'
+                    '${!readsData ? '' : "// An empty JSON body arrives as text.\nfinal data = e.rawBody == '' ? null : e.rawBody;\n"}'
                     'try { $switched } catch (_) {\n'
                     '  // A body that does not decode must not hide the HTTP error.\n'
                     '  return null;\n}',
@@ -334,64 +373,7 @@ extension _ExceptionGeneration on ServiceGenerator {
   });
 
   List<Spec> _buildHelpers(bool jsonBody, bool textBody) {
-    final dio = dioRef;
     return [
-      Code('''
-/// The [ApiException] standing for [e]; [declared] builds the exception of a
-/// declared error response.
-ApiException _apiException(
-  ${dio('DioException')} e, [
-  ApiResponseException? Function(
-    ${dio('DioException')} e,
-    int status,
-    Map<String, List<String>> headers,
-  )? declared,
-]) {
-  final request = e.requestOptions;
-  final response = e.response;
-  final status = response?.statusCode;
-  if (e.type == ${dio('DioExceptionType')}.badResponse &&
-      response != null &&
-      status != null) {
-    final headers = _headersOf(response.headers);
-    return declared?.call(e, status, headers) ??
-        ApiResponseException(
-          cause: e,
-          stackTrace: e.stackTrace,
-          method: request.method,
-          uri: request.uri,
-          statusCode: status,
-          headers: headers,
-          rawBody: response.data,
-        );
-  }
-  return ApiTransportException(
-    cause: e,
-    stackTrace: e.stackTrace,
-    method: request.method,
-    uri: request.uri,
-    kind: switch (e.type) {
-      ${dio('DioExceptionType')}.cancel => ApiTransportErrorKind.cancelled,
-      ${dio('DioExceptionType')}.connectionError => ApiTransportErrorKind.connection,
-      ${dio('DioExceptionType')}.badCertificate =>
-        ApiTransportErrorKind.badCertificate,
-      // By name: Dio adds kinds of timeout over time.
-      _ when e.type.name.endsWith('Timeout') => ApiTransportErrorKind.timeout,
-      _ => ApiTransportErrorKind.unknown,
-    },
-  );
-}
-
-'''),
-      Code('''
-/// [headers] with lower-case names, unmodifiable.
-Map<String, List<String>> _headersOf(${dio('Headers')} headers) =>
-    Map.unmodifiable({
-      for (final MapEntry(:key, :value) in headers.map.entries)
-        key.toLowerCase(): List<String>.unmodifiable(value),
-    });
-
-'''),
       if (jsonBody)
         const Code('''
 /// The JSON value of a body received as text or bytes; null when empty.
@@ -405,7 +387,7 @@ dynamic _jsonBody(dynamic data) {
       if (textBody)
         const Code('''
 /// The text of a body, received as text or bytes; empty when there is none.
-/// Malformed UTF-8 is read as Dio reads it.
+/// Malformed UTF-8 does not fail.
 String _textBody(Object? data) =>
     data is List<int>
         ? utf8.decode(data, allowMalformed: true)

@@ -50,7 +50,7 @@ void main() {
       expect(service, isNot(contains('Nothing body')));
       expect(service, isNot(contains('Nil body')));
       expect(service, isNot(contains('body.toJson')));
-      expect(service, contains("data: 'null'"));
+      expect(service, contains('ApiJsonBody(null,'));
     },
   );
 

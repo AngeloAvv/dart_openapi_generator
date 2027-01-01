@@ -39,7 +39,7 @@ Future<void> main(List<String> args, SendPort port) async {
   final adapter = _RecordingAdapter();
   final dio = Dio(BaseOptions(baseUrl: 'https://api.test'))
     ..httpClientAdapter = adapter;
-  final api = ApiClient(dio: dio).default_;
+  final api = ApiClient(transport: DioTransport(dio)).default_;
   final filter = Filter(
     a: 'x y&z',
     colors: const [Color.red, Color.darkBlue],
@@ -70,7 +70,9 @@ Future<void> main(List<String> args, SendPort port) async {
   final defaulted = Dio(
     BaseOptions(baseUrl: 'https://api.test', queryParameters: {'page': 1}),
   )..httpClientAdapter = adapter;
-  await ApiClient(dio: defaulted).default_.searchText(qs: 'page');
+  await ApiClient(
+    transport: DioTransport(defaulted),
+  ).default_.searchText(qs: 'page');
   await api.getMirrorA();
   await api.getMirrorB();
   await api.uploadForm(body: const UploadFormRequest(x: 'y'));
@@ -87,7 +89,7 @@ Future<void> main(List<String> args, SendPort port) async {
     await socket.close();
   });
   final wire = Dio(BaseOptions(baseUrl: 'http://127.0.0.1:${server.port}'));
-  await ApiClient(dio: wire).default_.propfindDocs();
+  await ApiClient(transport: DioTransport(wire)).default_.propfindDocs();
   wire.close();
   await server.close();
 

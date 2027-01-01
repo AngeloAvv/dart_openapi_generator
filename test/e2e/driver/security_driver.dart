@@ -34,8 +34,10 @@ class _RecordingAdapter implements HttpClientAdapter {
 Future<void> main(List<String> args, SendPort port) async {
   final adapter = _RecordingAdapter();
   final client = ApiClient(
-    dio: Dio(BaseOptions(baseUrl: 'https://api.test'))
-      ..httpClientAdapter = adapter,
+    transport: DioTransport(
+      Dio(BaseOptions(baseUrl: 'https://api.test'))
+        ..httpClientAdapter = adapter,
+    ),
     interceptors: [
       ApiClient.bearerAuth('tok'),
       ApiClient.apiKeyAuth('key'),

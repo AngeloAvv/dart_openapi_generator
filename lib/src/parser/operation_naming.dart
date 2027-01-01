@@ -72,7 +72,7 @@ String? requestBodySchemaName(OperationItem op) {
 /// one operation of [document].
 ///
 /// Their binary properties (`format: binary`, or a 3.1 `contentMediaType`)
-/// are generated as Dio `MultipartFile`s: only a multipart body can carry a
+/// are generated as `ApiMultipartFile`s: only a multipart body can carry a
 /// file, so models never used that way keep the plain `String` they always
 /// had.
 Set<String> multipartBodySchemaNames(SpecDocument document) => {
@@ -87,7 +87,7 @@ Set<String> multipartBodySchemaNames(SpecDocument document) => {
 /// body or in a JSON response, directly or nested in another schema, or
 /// nested in a multipart body (where it is sent as a JSON part).
 ///
-/// A model sent as a multipart body has `MultipartFile` fields, which no JSON
+/// A model sent as a multipart body has `ApiMultipartFile` fields, which no JSON
 /// payload can carry: every use listed here breaks at runtime.
 Map<String, List<String>> nonMultipartUses(
   Iterable<OperationItem> operations,
@@ -165,7 +165,7 @@ Map<String, List<String>> nonMultipartUses(
 /// [operations] where a `multipart/form-data` body of a further media type
 /// that is typed with a shared model of files gets a model of its own.
 ///
-/// Binary properties of a multipart body are `MultipartFile`s: a component
+/// Binary properties of a multipart body are `ApiMultipartFile`s: a component
 /// schema that is also used in a JSON body or response (see
 /// [nonMultipartUses]) would turn them into fields no JSON payload can carry.
 /// The body gets a copy of the schema named after it (`<Base><Suffix>Request`)

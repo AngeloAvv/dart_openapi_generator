@@ -29,7 +29,7 @@ Future<void> main(List<String> args, SendPort port) async {
   final adapter = _RecordingAdapter();
   final dio = Dio(BaseOptions(baseUrl: 'https://api.test'))
     ..httpClientAdapter = adapter;
-  final api = ApiClient(dio: dio);
+  final api = ApiClient(transport: DioTransport(dio));
   const filter = Filter(name: 'x', min: 1);
 
   await api.items.listItems(page: 1, ids: [1, 2]);
@@ -56,7 +56,9 @@ Future<void> main(List<String> args, SendPort port) async {
   final csvDio = Dio(
     BaseOptions(baseUrl: 'https://api.test', listFormat: ListFormat.csv),
   )..httpClientAdapter = csvAdapter;
-  await ApiClient(dio: csvDio).items.listItems(page: 1, ids: [1, 2]);
+  await ApiClient(
+    transport: DioTransport(csvDio),
+  ).items.listItems(page: 1, ids: [1, 2]);
 
   port.send([...adapter.queries, ...csvAdapter.queries]);
 }

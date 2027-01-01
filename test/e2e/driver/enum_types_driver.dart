@@ -80,8 +80,10 @@ Future<void> main(List<String> args, SendPort port) async {
   final adapter = _RecordingAdapter();
   final api =
       ApiClient(
-        dio: Dio(BaseOptions(baseUrl: 'https://api.example.com'))
-          ..httpClientAdapter = adapter,
+        transport: DioTransport(
+          Dio(BaseOptions(baseUrl: 'https://api.example.com'))
+            ..httpClientAdapter = adapter,
+        ),
       ).default_;
   await api.clearNothing();
   await api.resetNil();

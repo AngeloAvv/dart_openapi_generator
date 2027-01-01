@@ -27,7 +27,7 @@ Future<void> main(List<String> args, SendPort port) async {
   final adapter = _RecordingAdapter();
   final dio = Dio(BaseOptions(baseUrl: 'https://api.test'))
     ..httpClientAdapter = adapter;
-  final client = ApiClient(dio: dio).default_;
+  final client = ApiClient(transport: DioTransport(dio)).default_;
   await client.getThing();
   await client.getInterpolatedThing('a/b');
 

@@ -13,7 +13,7 @@ OpenAPI spec files are supported — no remote/HTTPS spec URLs.
 
     ```yaml title="pubspec.yaml"
     dependencies:
-      dio: ^5.0.0
+      dio: ^5.5.0
 
     dev_dependencies:
       dart_openapi_generator: ^0.8.1
@@ -70,6 +70,7 @@ OpenAPI spec files are supported — no remote/HTTPS spec URLs.
     - `api_client.dart` — the `MyApiClient` aggregator class
     - `models/` — one `.dart` file per schema, in alphabetical order
     - `services/` — one `.dart` file per OpenAPI tag, in alphabetical order
+    - `api_transport.dart` and `dio_transport.dart` — what the requests are sent through
     - `generated.dart` — a barrel that exports every generated file
   </Step>
 
@@ -93,8 +94,9 @@ OpenAPI spec files are supported — no remote/HTTPS spec URLs.
     final users = await client.users.listUsers();
     ```
 
-    The constructor also accepts `dio` (inject a pre-configured `Dio` instance), `interceptors`,
-    `connectTimeout`, and `receiveTimeout`.
+    The constructor also accepts `transport` (`DioTransport(dio)` injects a pre-configured `Dio`
+    instance), `interceptors`, `connectTimeout`, and `receiveTimeout`. See
+    [Advanced — HTTP transport](/advanced#http-transport).
   </Step>
 
   <Step title="Add authentication (optional)">

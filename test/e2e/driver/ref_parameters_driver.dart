@@ -30,7 +30,7 @@ Future<void> main(List<String> args, SendPort port) async {
   final capture = _Capture();
   final dio = Dio(BaseOptions(baseUrl: 'http://localhost'))
     ..httpClientAdapter = capture;
-  final api = ApiClient(dio: dio).default_;
+  final api = ApiClient(transport: DioTransport(dio)).default_;
   Map<String, Object?> sent() => {
     'url': capture.request.uri.toString(),
     'headers': {

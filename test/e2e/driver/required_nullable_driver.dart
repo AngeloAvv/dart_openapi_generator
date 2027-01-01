@@ -41,7 +41,7 @@ Future<void> main(List<String> args, SendPort port) async {
   final adapter = _RecordingAdapter();
   final dio = Dio(BaseOptions(baseUrl: 'https://api.test'))
     ..httpClientAdapter = adapter;
-  final api = ContactsApi(dio);
+  final api = ContactsApi(DioTransport(dio));
 
   final contact = Contact(
     phone: null,

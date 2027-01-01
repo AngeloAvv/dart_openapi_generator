@@ -1,12 +1,17 @@
+import 'transport_generator.dart';
+
 /// The files every client is generated with, whatever the specification: the
-/// types of its public API that are not per operation. They do not import Dio,
-/// whose types stay out of that API.
+/// types of its public API that are not per operation, and the transport its
+/// requests go through. Only `dio_transport.dart` imports Dio, whose types stay
+/// out of the rest.
 ///
 /// Their class names are the `kRuntimeClassNames` no schema may take.
 const Map<String, String> runtimeFiles = {
   'api_exception.dart': _apiException,
   'api_response.dart': _apiResponse,
   'api_server_sent_event.dart': _apiServerSentEvent,
+  'api_transport.dart': apiTransportSource,
+  'dio_transport.dart': dioTransportSource,
 };
 
 const _header =
@@ -98,7 +103,8 @@ sealed class ApiException implements Exception {
     required this.uri,
   });
 
-  /// The exception of the HTTP client.
+  /// What failed: the exception of the HTTP client, or the error met reading
+  /// the response or thrown by an interceptor.
   final Object cause;
 
   /// Where [cause] was thrown.

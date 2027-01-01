@@ -4,7 +4,7 @@ description: "Native-Dart OpenAPI 3.x → Dart code generator for Flutter and Da
 ---
 
 Reads a local OpenAPI 3.x spec (YAML or JSON) and generates idiomatic
-Dio-based model classes and API client services via `build_runner`. No Mustache.
+model classes and API client services that send their requests through Dio, via `build_runner`. No Mustache.
 Generated code looks like a developer wrote it by hand.
 
 ## Features
@@ -14,7 +14,8 @@ Generated code looks like a developer wrote it by hand.
 - Generates `sealed class` hierarchies for `oneOf` schemas, reusing referenced component schemas as branches
 - Flattens `allOf` schemas into a single merged class
 - Handles `additionalProperties` (typed or untyped)
-- Generates Dio-based service classes from OpenAPI paths — one file per tag
+- Generates service classes from OpenAPI paths — one file per tag
+- Keeps Dio behind a generated [transport](/advanced#http-transport): a single file imports it
 - Generates an aggregator client class with static auth-helper factories (Bearer, API key header/query, HTTP Basic)
 - Configured via `build.yaml` `options:` — no Dart annotation, no runtime annotation package
 - Generated files are tracked in build_runner's own asset graph, so a single `build_runner build` resolves correctly on the first pass — including for downstream builders that import generated types
@@ -25,7 +26,7 @@ Generated code looks like a developer wrote it by hand.
 
 ```yaml title="pubspec.yaml"
 dependencies:
-  dio: ^5.0.0
+  dio: ^5.5.0
 
 dev_dependencies:
   dart_openapi_generator: ^0.8.1

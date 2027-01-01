@@ -68,7 +68,6 @@ import 'generated/generated.dart';
 Future<void> main(List<String> args, SendPort port) async {
   final dio = Dio(BaseOptions(baseUrl: 'https://api.test'));
   late String sent;
-  dio.interceptors.add(Uri.apiKeyQueryAuth('secret'));
   dio.interceptors.add(
     InterceptorsWrapper(
       onRequest: (options, handler) {
@@ -77,7 +76,11 @@ Future<void> main(List<String> args, SendPort port) async {
       },
     ),
   );
-  await Uri(dio: dio).items.keyed(path: 'a', filter: KeyFilter(apiKey: 'x'));
+  final client = Uri(
+    transport: DioTransport(dio),
+    interceptors: [Uri.apiKeyQueryAuth('secret')],
+  );
+  await client.items.keyed(path: 'a', filter: KeyFilter(apiKey: 'x'));
   port.send(sent);
 }
 """);

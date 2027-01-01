@@ -48,8 +48,10 @@ Future<void> main(List<String> args, SendPort port) async {
   final adapter = _Adapter();
   final api =
       ApiClient(
-        dio: Dio(BaseOptions(baseUrl: 'https://api.test'))
-          ..httpClientAdapter = adapter,
+        transport: DioTransport(
+          Dio(BaseOptions(baseUrl: 'https://api.test'))
+            ..httpClientAdapter = adapter,
+        ),
       ).orders;
   adapter.reply = '{"summary":{"total":2},"failures":[{"reason":"r"}]}';
   final created = await api.createOrders([

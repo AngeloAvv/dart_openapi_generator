@@ -21,7 +21,7 @@ Future<void> main(List<String> args, SendPort port) async {
     });
     handler.resolve(Response(requestOptions: options, statusCode: 204));
   }));
-  final api = ApiClient(dio: dio).items;
+  final api = ApiClient(transport: DioTransport(dio)).items;
   ${calls.map((call) => 'await api.$call;').join('\n  ')}
   port.send(queries);
 }

@@ -56,8 +56,8 @@ String escapeMember(String identifier) =>
         ? '${identifier}_'
         : escapeKeyword(identifier);
 
-/// The classes of the runtime files (`api_response.dart`, `api_exception.dart`
-/// and `api_server_sent_event.dart`), exported from the barrel with everything else.
+/// The types of the runtime files (see `runtimeFiles`), exported from the barrel
+/// with everything else.
 const Set<String> kRuntimeClassNames = {
   'ApiResponse',
   'ApiResponseWithHeaders',
@@ -66,12 +66,30 @@ const Set<String> kRuntimeClassNames = {
   'ApiTransportException',
   'ApiTransportErrorKind',
   'ApiServerSentEvent',
+  'ApiTransport',
+  'ApiRequest',
+  'ApiRawResponse',
+  'ApiResponseType',
+  'ApiValidateStatus',
+  'ApiProgressCallback',
+  'ApiListFormat',
+  'ApiListParam',
+  'ApiBody',
+  'ApiJsonBody',
+  'ApiFormBody',
+  'ApiMultipartBody',
+  'ApiRawBody',
+  'ApiMultipartFile',
+  'ApiCancelToken',
+  'ApiHandler',
+  'ApiInterceptor',
+  'DioTransport',
 };
 
 /// Names the generated code refers to without a prefix and that a schema
 /// class must therefore not take: the Dart core types it spells out. The
-/// exports of `package:dio` are not among them: every generated file imports
-/// it with a prefix (see `dio_prefix.dart`).
+/// exports of `package:dio` are not among them: no generated service or model
+/// imports it.
 const Set<String> kReservedClassNames = {
   ...kRuntimeClassNames,
   // dart:core, dart:typed_data and dart:convert, as used by the generated code

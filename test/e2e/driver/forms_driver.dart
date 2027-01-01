@@ -64,7 +64,7 @@ Future<void> main(List<String> args, SendPort port) async {
   final adapter = _RecordingAdapter();
   final dio = Dio(BaseOptions(baseUrl: 'https://api.test'))
     ..httpClientAdapter = adapter;
-  // The retry recipe the generated dartdoc prescribes: a token refresh sends
+  // An interceptor of Dio that refreshes a token and sends the request again:
   // a copy of the FormData, never the one already sent.
   dio.interceptors.add(
     InterceptorsWrapper(
@@ -85,7 +85,7 @@ Future<void> main(List<String> args, SendPort port) async {
   );
 
   // application/x-www-form-urlencoded
-  final forms = form.ApiClient(dio: dio).forms;
+  final forms = form.ApiClient(transport: form.DioTransport(dio)).forms;
   final session = await forms.signIn(
     form.SignInBody(
       email: 'ada@example.com',
@@ -109,7 +109,9 @@ Future<void> main(List<String> args, SendPort port) async {
   await forms.sendFeedback();
 
   // multipart/form-data, text and JSON parts
-  final ticket = await multipart.ApiClient(dio: dio).tickets.createTicket(
+  final ticket = await multipart.ApiClient(
+    transport: multipart.DioTransport(dio),
+  ).tickets.createTicket(
     multipart.TicketForm(
       title: 'Printer on fire',
       priority: multipart.Priority.enum2,
@@ -123,7 +125,9 @@ Future<void> main(List<String> args, SendPort port) async {
     ),
   );
   // Inline maps of values without a `toJson`, alone and as array items
-  await multipart.ApiClient(dio: dio).tickets.createTicket(
+  await multipart.ApiClient(
+    transport: multipart.DioTransport(dio),
+  ).tickets.createTicket(
     multipart.TicketForm(
       title: 'Toner',
       priority: multipart.Priority.enum2,
@@ -138,12 +142,13 @@ Future<void> main(List<String> args, SendPort port) async {
   );
 
   // multipart/form-data with files: the same body sent twice
-  final documents = files.ApiClient(dio: dio).documents;
+  final documents =
+      files.ApiClient(transport: files.DioTransport(dio)).documents;
   final upload = files.DocumentUpload(
-    file: MultipartFile.fromBytes(
+    file: files.ApiMultipartFile.fromBytes(
       utf8.encode('%PDF-1.4 fake'),
       filename: 'report.pdf',
-      contentType: DioMediaType('application', 'pdf'),
+      contentType: 'application/pdf',
     ),
     title: 'Q3 report',
     pages: 12,
@@ -158,8 +163,8 @@ Future<void> main(List<String> args, SendPort port) async {
     files.AttachmentsUpload(
       owner: 'ada',
       files: [
-        MultipartFile.fromBytes([1, 2, 3], filename: 'a.bin'),
-        MultipartFile.fromBytes([4, 5], filename: 'b.bin'),
+        files.ApiMultipartFile.fromBytes([1, 2, 3], filename: 'a.bin'),
+        files.ApiMultipartFile.fromBytes([4, 5], filename: 'b.bin'),
       ],
     ),
   );

@@ -37,7 +37,7 @@ Future<void> main(List<String> args, SendPort port) async {
   final recorder = _Recorder();
   final dio = Dio(BaseOptions(baseUrl: 'https://api.test'))
     ..httpClientAdapter = recorder;
-  final client = ApiClient(dio: dio);
+  final client = ApiClient(transport: DioTransport(dio));
   final dates = {'from': DateTime.utc(2026, 1, 2)};
   final at = dates['from'];
   await client.events.listEvents(

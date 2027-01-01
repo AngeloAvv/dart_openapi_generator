@@ -15,8 +15,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Models for `webhooks` and `callbacks`, and documented `links`.** The request bodies and responses of `webhooks` (OpenAPI 3.1+) and `callbacks`, nested and referenced ones included, are generated as models named after the webhook or callback (`OrderShippedRequest`), followed by the method when there are several. No handlers or services are generated. They never rename an existing model: a taken name is numbered. Response `links` are doc comments on the method, with the generated method to call and the values to pass. A broken or remote `$ref` in a webhook, callback or link, ignored until now, fails the build. ([#65](https://github.com/AngeloAvv/dart_openapi_generator/issues/65))
 - **Streamed responses.** `itemSchema` (OpenAPI 3.2) types the items of a response, and `ApiServerSentEvent<T>` exposes `data`, `event`, `id` and `retry` of a server-sent event. Items are decoded as they arrive. Cancelling the subscription closes the connection, and the existing `cancelToken` works too. A `receiveTimeout` argument, without a limit by default, keeps a quiet stream open. A response that also declares JSON keeps its method, and each stream gets one of its own (`chatEventStream`). Events with a type of `data` each are a sealed union, decoded by the name of the event. ([#62](https://github.com/AngeloAvv/dart_openapi_generator/issues/62))
 
+- **A transport between the generated code and Dio.** The services send an `ApiRequest` through an `ApiTransport`, and `dio_transport.dart` is the only generated file that imports Dio. A client takes any `ApiTransport`, a fake one in a test for example. An `ApiInterceptor` wraps the whole exchange, so it can also retry a request, multipart ones included, or answer it. ([#151](https://github.com/AngeloAvv/dart_openapi_generator/issues/151))
+
 ### Changed (breaking)
 
+- **The generated API has no Dio types.** What is sent does not change; what you pass to the client and to its methods does:
+
+  | Before | Now |
+  |--------|-----|
+  | `ApiClient(dio: dio)` | `ApiClient(transport: DioTransport(dio))` |
+  | `UsersApi(dio)` | `UsersApi(DioTransport(dio))` |
+  | `CancelToken()` | `ApiCancelToken()` |
+  | `MultipartFile.fromBytes(bytes, contentType: DioMediaType('image', 'png'))` | `ApiMultipartFile.fromBytes(bytes, contentType: 'image/png')` |
+  | `await MultipartFile.fromFile(path)` | `ApiMultipartFile.fromStream(File(path).openRead, await File(path).length(), filename: name)` |
+  | `ValidateStatus`, `ProgressCallback` | `ApiValidateStatus`, `ApiProgressCallback` |
+  | `Interceptor` of an auth helper, `interceptors: [Interceptor]` | `ApiInterceptor` |
+
+  Migrating an interceptor:
+
+  - A Dio interceptor goes on the `Dio` you pass: `DioTransport(dio..interceptors.add(mine))`. It finds the query parameters and the JSON body as before.
+  - To make it an `ApiInterceptor`, `handler.next(options)` becomes `next(request)`, `onError` a `catch` of `ApiException` around it, and a retry a second `next(request)`.
+  - An auth helper cannot be added to a `Dio` any more: pass it in `interceptors`.
+  - `interceptors` now run before those of the `Dio`, not after, and are not added to it. A Dio interceptor therefore sees the credentials, and one that sends a request again after refreshing the token has to replace the header itself.
+
+  Other differences:
+
+  - Dio 5.5.0 or later is needed.
+  - A schema named like one of the new types (`ApiTransport`, `ApiRequest`, `ApiRawResponse`, `ApiResponseType`, `ApiValidateStatus`, `ApiProgressCallback`, `ApiListFormat`, `ApiListParam`, `ApiBody`, `ApiJsonBody`, `ApiFormBody`, `ApiMultipartBody`, `ApiRawBody`, `ApiMultipartFile`, `ApiCancelToken`, `ApiHandler`, `ApiInterceptor`, `DioTransport`) gets a numeric suffix, and a `client_name` of one of those fails the build.
+  - The `responseType` of the `BaseOptions` no longer changes how a JSON response is read.
+
+  ([#151](https://github.com/AngeloAvv/dart_openapi_generator/issues/151))
 - **Sequential media types return a `Stream`.** `text/event-stream` (a `String` before), `application/jsonl`, `application/x-ndjson` and `application/json-seq` (a `Uint8List`), and any response with an `itemSchema` (except `multipart/*`), were buffered and returned whole. `ApiServerSentEvent` is now a taken name, like `ApiResponse`, and so are the `dart:` classes that read streams, such as `StackTrace` and `StreamController`. ([#62](https://github.com/AngeloAvv/dart_openapi_generator/issues/62))
 - **`patternProperties` are typed maps.** In an OpenAPI 3.1+ spec the keyword was ignored, so an inline object with only `patternProperties` was a `Map<String, dynamic>`. It is now a `Map<String, T>`, where `T` is the type the pattern schemas and a typed `additionalProperties` share, or a union of them. A component, or an object that also has `properties`, is still a class, and its `additionalProperties` field has that type; in an `allOf` it covers the patterns of every member. With `additionalProperties: true` beside the patterns the map stays a `Map<String, dynamic>`. The patterns are not enforced. ([#67](https://github.com/AngeloAvv/dart_openapi_generator/issues/67))
 - **Inline objects and unions have a class.** An inline object with `properties` in a property, an array item or a map value was a `Map<String, dynamic>`, and an inline `allOf` was `dynamic`. They now have a generated class named after their position (`OrderNested`, `OrderLinesItem`, `OrderStockValue`), at any depth and in component arrays and maps, request and response bodies and union branches too. As in a component, an undeclared key of such an object is only kept when it allows `additionalProperties` or is a map value. An inline union in array items or map values, which was `Object?` where it had no class, is a sealed class: in the array items of a property it is renamed from `<Parent><Property>` to `<Parent><Property>Item`, and a JSON array body takes its variants (`PostBatchRequestItemString('a')`) instead of the plain values. The enums of response items and of inline union branches are generated too. Parameters keep their types. Names never collide with a component, and a `$ref` to an inline schema shares its class. ([#52](https://github.com/AngeloAvv/dart_openapi_generator/issues/52))

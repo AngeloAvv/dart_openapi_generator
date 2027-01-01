@@ -4,7 +4,8 @@
 // ignore_for_file: deprecated_member_use, deprecated_member_use_from_same_package
 
 import 'dart:convert';
-import 'package:dio/dio.dart' as dio_;
+import 'api_transport.dart';
+import 'dio_transport.dart';
 import 'services/auth_api.dart';
 import 'services/categories_api.dart';
 import 'services/debug_api.dart';
@@ -12,143 +13,85 @@ import 'services/users_api.dart';
 
 /// Generated API client for ExampleApiClient.
 class ExampleApiClient {
+  /// Sends the requests through [transport], or else through one of its own,
+  /// which is what [baseUrl] and the timeouts are for. The [interceptors] see
+  /// them first.
   ExampleApiClient({
-    dio_.Dio? dio,
+    ApiTransport? transport,
     String? baseUrl,
-    List<dio_.Interceptor>? interceptors,
+    List<ApiInterceptor>? interceptors,
     Duration connectTimeout = const Duration(seconds: 30),
     Duration receiveTimeout = const Duration(seconds: 30),
-  }) {
-    _dio = dio ??
-        dio_.Dio(dio_.BaseOptions(
-          baseUrl: baseUrl ?? _defaultBaseUrl,
-          connectTimeout: connectTimeout,
-          receiveTimeout: receiveTimeout,
-        ));
-    if (interceptors != null) {
-      _dio.interceptors.addAll(interceptors);
-    }
-  }
+  }) : _transport = ApiTransport.intercepted(
+          transport ??
+              DioTransport.create(
+                baseUrl: baseUrl ?? _defaultBaseUrl,
+                connectTimeout: connectTimeout,
+                receiveTimeout: receiveTimeout,
+              ),
+          interceptors ?? const [],
+        );
 
-  late dio_.Dio _dio;
+  final ApiTransport _transport;
 
   static const String _defaultBaseUrl = 'https://api.example.com/v1';
 
   /// Every server of the spec, with the default value of its variables.
   static const List<String> servers = ['https://api.example.com/v1'];
 
-  late final AuthApi auth = AuthApi(_dio);
+  late final AuthApi auth = AuthApi(_transport);
 
-  late final CategoriesApi categories = CategoriesApi(_dio);
+  late final CategoriesApi categories = CategoriesApi(_transport);
 
-  late final DebugApi debug = DebugApi(_dio);
+  late final DebugApi debug = DebugApi(_transport);
 
-  late final UsersApi users = UsersApi(_dio);
+  late final UsersApi users = UsersApi(_transport);
 
-  /// Returns an [dio_.Interceptor] that adds an API key header to the requests of
-  /// the operations that require the security scheme [scheme].
-  static dio_.Interceptor apiKeyAuth(
+  /// Returns an [ApiInterceptor] that adds an API key header to the requests
+  /// of the operations that require the security scheme [scheme].
+  static ApiInterceptor apiKeyAuth(
     String apiKey, {
     String headerName = 'X-Api-Key',
     String scheme = 'apiKeyHeader',
   }) =>
-      dio_.InterceptorsWrapper(
-        onRequest: (dio_.RequestOptions options,
-            dio_.RequestInterceptorHandler handler) {
-          if (_requires(options, scheme)) {
-            options.headers[headerName] = apiKey;
-          }
-          handler.next(options);
-        },
-      );
+      ApiInterceptor.from((request, next) {
+        if (!request.requires(scheme)) return next(request);
+        return next(request.withHeader(headerName, apiKey));
+      });
 
-  /// Returns an [dio_.Interceptor] that adds an API key query parameter to the
-  /// requests of the operations that require the security scheme [scheme].
-  static dio_.Interceptor apiKeyQueryAuth(
+  /// Returns an [ApiInterceptor] that adds an API key query parameter to the requests
+  /// of the operations that require the security scheme [scheme].
+  static ApiInterceptor apiKeyQueryAuth(
     String apiKey, {
     String paramName = 'api_key',
     String scheme = 'apiKeyQuery',
   }) =>
-      dio_.InterceptorsWrapper(
-        onRequest: (dio_.RequestOptions options,
-            dio_.RequestInterceptorHandler handler) {
-          if (_requires(options, scheme)) {
-            // The fragment is never sent, and Dio would append the key to it.
-            options.path =
-                _withoutQueryPair(options.path.split('#').first, paramName);
-            options.queryParameters[paramName] = apiKey;
-          }
-          handler.next(options);
-        },
-      );
+      ApiInterceptor.from((request, next) {
+        if (!request.requires(scheme)) return next(request);
+        return next(request.withQueryParameter(paramName, apiKey));
+      });
 
-  /// Returns an [dio_.Interceptor] that adds HTTP Basic auth to the requests of the
-  /// operations that require the security scheme [scheme].
-  static dio_.Interceptor basicAuth(
+  /// Returns an [ApiInterceptor] that adds HTTP Basic auth to the requests
+  /// of the operations that require the security scheme [scheme].
+  static ApiInterceptor basicAuth(
     String username,
     String password, {
     String scheme = 'basicAuth',
   }) =>
-      dio_.InterceptorsWrapper(
-        onRequest: (dio_.RequestOptions options,
-            dio_.RequestInterceptorHandler handler) {
-          if (_requires(options, scheme)) {
-            final credentials =
-                base64.encode(utf8.encode('$username:$password'));
-            options.headers['Authorization'] = 'Basic $credentials';
-          }
-          handler.next(options);
-        },
-      );
+      ApiInterceptor.from((request, next) {
+        if (!request.requires(scheme)) return next(request);
+        final credentials = base64.encode(utf8.encode('$username:$password'));
+        return next(request.withHeader('Authorization', 'Basic $credentials'));
+      });
 
-  /// Returns an [dio_.Interceptor] that adds a Bearer token to the requests of the
-  /// operations that require the security scheme [scheme].
-  static dio_.Interceptor bearerAuth(
+  /// Returns an [ApiInterceptor] that adds a Bearer token to the requests
+  /// of the operations that require the security scheme [scheme].
+  static ApiInterceptor bearerAuth(
     String token, {
     String scheme = 'bearerAuth',
   }) =>
-      dio_.InterceptorsWrapper(
-        onRequest: (dio_.RequestOptions options,
-            dio_.RequestInterceptorHandler handler) {
-          if (_requires(options, scheme)) {
-            options.headers['Authorization'] = 'Bearer $token';
-          }
-          handler.next(options);
-        },
-      );
-
-  /// Whether the operation behind [options] requires the security scheme [scheme].
-  static bool _requires(
-    dio_.RequestOptions options,
-    String scheme,
-  ) {
-    final security = options.extra['security'];
-    return security is List &&
-        security.any(
-          (requirement) =>
-              requirement is Map && requirement.containsKey(scheme),
-        );
-  }
-
-  /// [path] without the query pairs whose decoded name is [name].
-  static String _withoutQueryPair(
-    String path,
-    String name,
-  ) {
-    final start = path.indexOf('?');
-    if (start < 0) return path;
-    bool isNamed(String pair) {
-      try {
-        return Uri.decodeQueryComponent(pair.split('=').first) == name;
-      } catch (_) {
-        // A malformed escape names no parameter.
-        return false;
-      }
-    }
-
-    final pairs = path.substring(start + 1).split('&');
-    if (!pairs.any(isNamed)) return path;
-    final kept = pairs.where((p) => p.isNotEmpty && !isNamed(p)).join('&');
-    return path.substring(0, start) + (kept.isEmpty ? '' : '?$kept');
-  }
+      ApiInterceptor.from((request, next) {
+        if (!request.requires(scheme)) return next(request);
+        return next(request.withHeader('Authorization', 'Bearer $token'));
+      });
 }

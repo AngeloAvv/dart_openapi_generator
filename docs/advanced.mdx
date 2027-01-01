@@ -1,6 +1,6 @@
 ---
 title: "Advanced"
-description: "Auth schemes, date_time_converter, supported OpenAPI features, name collisions, and known limitations."
+description: "Auth schemes, HTTP transport, date_time_converter, supported OpenAPI features, name collisions, and known limitations."
 ---
 
 This page covers advanced configuration and features. If you haven't completed the basics yet,
@@ -17,7 +17,7 @@ via the `interceptors:` constructor parameter.
 ### Which requests carry credentials
 
 The factories do not add credentials to every request. Each generated method writes the
-security requirements of its operation to `Options.extra['security']`, and an interceptor only
+security requirements of its operation to `ApiRequest.extra['security']`, and an interceptor only
 adds credentials when the operation requires its scheme:
 
 - The operation's own `security` wins; without one, the document-level `security` applies.
@@ -45,8 +45,8 @@ The `extra` you pass to a method is merged over the generated one, so it can ove
 
 ### Bearer Token
 
-Emitted when the spec declares `type: http, scheme: bearer`. The factory returns a Dio
-`Interceptor` that sets `Authorization: Bearer <token>` on the requests that require the scheme.
+Emitted when the spec declares `type: http, scheme: bearer`. The factory returns an
+`ApiInterceptor` that sets `Authorization: Bearer <token>` on the requests that require the scheme.
 
 ```dart
 final client = ExampleApiClient(
@@ -59,15 +59,11 @@ final client = ExampleApiClient(
 Generated factory:
 
 ```dart
-static dio_.Interceptor bearerAuth(String token, {String scheme = 'bearer'}) =>
-    dio_.InterceptorsWrapper(
-      onRequest: (dio_.RequestOptions options, dio_.RequestInterceptorHandler handler) {
-        if (_requires(options, scheme)) {
-          options.headers['Authorization'] = 'Bearer $token';
-        }
-        handler.next(options);
-      },
-    );
+static ApiInterceptor bearerAuth(String token, {String scheme = 'bearer'}) =>
+    ApiInterceptor.from((request, next) {
+      if (!request.requires(scheme)) return next(request);
+      return next(request.withHeader('Authorization', 'Bearer $token'));
+    });
 ```
 
 <Warning>
@@ -91,16 +87,12 @@ ExampleApiClient(
 Generated factory:
 
 ```dart
-static dio_.Interceptor apiKeyAuth(String apiKey,
+static ApiInterceptor apiKeyAuth(String apiKey,
         {String headerName = 'X-Api-Key', String scheme = 'apiKey'}) =>
-    dio_.InterceptorsWrapper(
-      onRequest: (dio_.RequestOptions options, dio_.RequestInterceptorHandler handler) {
-        if (_requires(options, scheme)) {
-          options.headers[headerName] = apiKey;
-        }
-        handler.next(options);
-      },
-    );
+    ApiInterceptor.from((request, next) {
+      if (!request.requires(scheme)) return next(request);
+      return next(request.withHeader(headerName, apiKey));
+    });
 ```
 
 ### API Key (Query Parameter)
@@ -161,8 +153,7 @@ ExampleApiClient(
 ```
 
 If the provider throws, the request is not sent: the method throws an `ApiTransportException`
-of kind `unknown`, whose `cause` is a `DioException` carrying what the provider threw as
-`error`. Operations with `security: []`, or that do not name the scheme, never call the
+of kind `unknown`, whose `cause` is what the provider threw. Operations with `security: []`, or that do not name the scheme, never call the
 provider. Pass `scheme:` to serve a second OAuth2 or OpenID Connect scheme with its own
 provider.
 
@@ -189,7 +180,7 @@ dio.httpClientAdapter = IOHttpClientAdapter(
   },
 );
 
-final client = ExampleApiClient(dio: dio);
+final client = ExampleApiClient(transport: DioTransport(dio));
 ```
 
 This works on the Dart VM and on Flutter Android, macOS, Windows and Linux. On iOS,
@@ -249,11 +240,12 @@ try {
 } on ApiResponseException catch (e) {
   print('API error ${e.statusCode}: ${e.rawBody}');
 } on ApiTransportException catch (e) {
-  print('No usable response: ${e.kind.name}'); // also one Dio cannot decode
+  print('No usable response: ${e.kind.name}'); // also one that cannot be read
 }
 ```
 
-- The `DioException` is kept as `cause`; the public API of a client does not need it
+- What failed is kept as `cause`: a `DioException`, or the error met reading the response or thrown
+  by an interceptor. The public API of a client does not need it
 - `toString()` leaves out the query, the fragment and the user info of the URL, which may hold
   credentials, and the message of the `cause`, which may quote the URL. `uri`, `rawBody` and
   `cause` keep everything
@@ -355,18 +347,84 @@ setUpAll(() {
 
 ---
 
-## Multipart Requests and Retrying Interceptors
+## HTTP transport
 
-A generated method that sends a `multipart/form-data` body builds a new `FormData` on every call,
-and clones every `MultipartFile` it is given — calling the method twice with the same body works.
+The generated services do not call Dio. They build an `ApiRequest` and hand it to an
+`ApiTransport`, and `DioTransport` translates it for Dio. `dio_transport.dart` is the only generated
+file that imports `package:dio`.
 
-An interceptor that sends the *same request* again is a different matter: a `FormData` can be sent
-only once, and `RequestOptions.data` still holds the one already sent. A token refresh or a retry
-interceptor has to send a copy:
+Without a `transport` the client creates a `Dio` of its own from `baseUrl`, `connectTimeout` and
+`receiveTimeout`. To use yours, with its options, interceptors and adapter, pass it through the
+transport; the three other arguments are then ignored:
 
 ```dart
-class RetryOnUnauthorized extends Interceptor {
-  RetryOnUnauthorized(this._dio);
+final dio = Dio(BaseOptions(baseUrl: 'https://api.example.com'));
+final client = ExampleApiClient(transport: DioTransport(dio));
+```
+
+### Interceptors
+
+An `ApiInterceptor` sees every request of the client and its response. It calls `next` to send the
+request on, and the first interceptor of the list is the outermost:
+
+```dart
+class Logging extends ApiInterceptor {
+  @override
+  Future<ApiRawResponse> intercept(ApiRequest request, ApiHandler next) async {
+    final response = await next(request.withHeader('X-Trace', newTraceId()));
+    print('${request.method} ${response.uri}: ${response.statusCode}');
+    return response;
+  }
+}
+```
+
+`ApiInterceptor.from((request, next) => ...)` does the same without a class. An `ApiRequest` is
+immutable: `copyWith`, `withHeader` and `withQueryParameter` return a changed one. An interceptor can
+also answer without calling `next`, or call it again. This one refreshes an expired token:
+
+```dart
+class RetryOnUnauthorized extends ApiInterceptor {
+  @override
+  Future<ApiRawResponse> intercept(ApiRequest request, ApiHandler next) async {
+    try {
+      return await next(request);
+    } on ApiResponseException catch (e) {
+      if (e.statusCode != 401) rethrow;
+      await refreshToken();
+      return next(request);
+    }
+  }
+}
+
+final client = ExampleApiClient(
+  interceptors: [
+    RetryOnUnauthorized(), // around the next one, which is asked for the token again
+    ExampleApiClient.oauth2Auth((scopes) => tokenStore.accessToken(scopes)),
+  ],
+);
+```
+
+An interceptor sees the plain `ApiResponseException`: the subclass with the typed `body`
+(`GetUser404Exception`) is made from it afterwards, by the method. An error that is not an
+`ApiException` reaches the caller as an `ApiTransportException` of kind `unknown`, with the error as
+its `cause`.
+
+A multipart body can be sent again: each time it is encoded anew, and an `ApiMultipartFile` opens its
+content again. A raw body that is a `Stream` cannot.
+
+### Native Dio interceptors
+
+The interceptors of your `Dio` keep working, after those of the client. They find the query in
+`queryParameters` and a JSON body as the value it was built from, not as text. The
+[`allowReserved`](/generated-code#service) parameters are the exception: they are in `path`.
+
+One that sends the *same request again* has to copy a multipart body, since a `FormData` can be sent only
+once. Credentials were already added when it runs, so one that refreshes a token has to replace
+the header itself:
+
+```dart
+class NativeRetry extends Interceptor {
+  NativeRetry(this._dio);
 
   final Dio _dio;
 
@@ -377,14 +435,44 @@ class RetryOnUnauthorized extends Interceptor {
   ) async {
     if (err.response?.statusCode != 401) return handler.next(err);
     final options = err.requestOptions;
-    // await refreshToken(); ...
+    options.headers['Authorization'] = 'Bearer ${await refreshToken()}';
     if (options.data case final FormData data) options.data = data.clone();
-    handler.resolve(await _dio.fetch<dynamic>(options));
+    try {
+      handler.resolve(await _dio.fetch<dynamic>(options));
+    } on DioException catch (e) {
+      handler.next(e);
+    }
   }
 }
 ```
 
-Every generated multipart method states this in its dartdoc.
+### A transport of your own
+
+`ApiTransport` is an interface of two methods, so a test can answer without a server:
+
+```dart
+class FakeTransport implements ApiTransport {
+  @override
+  Uri resolve(ApiRequest request) => Uri.parse('https://fake${request.path}');
+
+  @override
+  Future<ApiRawResponse> send(ApiRequest request) async => ApiRawResponse(
+        request: request,
+        uri: resolve(request),
+        statusCode: 200,
+        headers: const {},
+        data: [
+          {'id': '1', 'name': 'Alice', 'email': 'alice@example.com'},
+        ],
+      );
+}
+
+final users = await ExampleApiClient(transport: FakeTransport()).users.listUsers();
+```
+
+`data` is what the `responseType` of the request asks for: a decoded JSON value, a `String`, a
+`Uint8List` or a `Stream<List<int>>`. A transport throws an `ApiResponseException` for a status it
+does not accept, after the `validateStatus` of the request.
 
 ---
 
@@ -437,7 +525,7 @@ Every generated multipart method states this in its dartdoc.
 | `in: cookie` parameters | Supported — typed named params, sent in one `Cookie` header (`form` style, percent-encoded); not sent on Flutter web |
 | `requestBody` with a JSON media type (`application/json`, `; charset=…`, `*/*+json`) | Supported — typed `body` |
 | `requestBody` with `application/x-www-form-urlencoded` content | Supported — typed `body`, url-encoded (see [Generated Code](/generated-code#request-bodies)) |
-| `requestBody` with `multipart/form-data` content | Supported — typed `body`, encoded into a new `FormData` per call; binary properties are `MultipartFile`s |
+| `requestBody` with `multipart/form-data` content | Supported — typed `body`, encoded into an `ApiMultipartBody`; binary properties are `ApiMultipartFile`s |
 | `requestBody` with any other media type | `Object body` sent as-is with a `contentType` parameter; a warning is logged |
 | Several media types on one body | The preferred one (JSON → url-encoded → multipart → first declared) keeps the method name; every other one gets a suffixed variant (`createItemMultipart`, `createItemForm`, ...) |
 | Several media types on one response | JSON → url-encoded → multipart → first declared; every other one that is streamed gets a suffixed method (`chatEventStream`) |
@@ -516,8 +604,9 @@ When two spec names convert to the same Dart name (`user_request` and `UserReque
 keeps it and the others get a numeric suffix in spec order (`UserRequest2`). A schema named like a
 generated class (the client, `<Tag>Api`) or like a Dart core type (`List`, `Map`, `Uri`, `Error`,
 ...) gets the same suffix: `Map` becomes `Map2`. These are the only names a schema cannot take. The
-exports of `package:dio` (`Response`, `Options`, `FormData`, ...) are not among them: every generated
-file imports Dio with the prefix `dio_`, so schemas named `Response` or `Options` keep their name.
+types of the generated runtime files (`ApiRequest`, `ApiInterceptor`, `DioTransport`, ...) are among them. The
+exports of `package:dio` (`Response`, `Options`, `FormData`, ...) are not: no model or service
+imports Dio, so schemas named `Response` or `Options` keep their name.
 Two schemas never share a model file either (`AB` and `ab` are `ab.dart` and `ab3.dart`).
 
 **Services, methods and parameters:**
@@ -536,7 +625,6 @@ Two schemas never share a model file either (`AB` and `ab` are `ab.dart` and `ab
 - Parameters that convert to the same name (`a.b`, `a/b`), or to the name of a parameter the
   method declares itself (`cancel.token` and `cancelToken`), get a numeric suffix; the wire name
   is unchanged.
-- A client named `dio_` imports Dio with the prefix `dio__` instead.
 
 **Field names:**
 

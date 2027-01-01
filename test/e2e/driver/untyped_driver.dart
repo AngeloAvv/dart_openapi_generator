@@ -130,8 +130,10 @@ Future<void> main(List<String> args, SendPort port) async {
   final adapter = _RecordingAdapter();
   final api =
       ApiClient(
-        dio: Dio(BaseOptions(baseUrl: 'https://api.example.com'))
-          ..httpClientAdapter = adapter,
+        transport: DioTransport(
+          Dio(BaseOptions(baseUrl: 'https://api.example.com'))
+            ..httpClientAdapter = adapter,
+        ),
       ).default_;
   await api.echoAnything('on', headers: {'x-case': 'string'});
   await api.echoAnything({'a': 1}, headers: {'x-case': 'map'});
@@ -155,7 +157,7 @@ Future<void> main(List<String> args, SendPort port) async {
   // A form body typed by an untyped schema is sent as it is.
   await api.sendFormAlias({'a': '1', 'b': 'x y'}, headers: {'x-case': 'form'});
   await api.sendMultipartAlias(
-    FormData.fromMap({'k': 'v'}),
+    ApiMultipartBody.fromMap({'k': 'v'}),
     headers: {'x-case': 'multipart'},
   );
   results['form body'] = utf8.decode(adapter.bodies['form']!);

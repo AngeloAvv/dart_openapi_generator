@@ -36,7 +36,7 @@ Future<void> main(List<String> args, SendPort port) async {
   final adapter = _RecordingAdapter();
   final dio = Dio(BaseOptions(baseUrl: 'https://api.test'))
     ..httpClientAdapter = adapter;
-  final items = ApiClient(dio: dio).items;
+  final items = ApiClient(transport: DioTransport(dio)).items;
   const filter = Filter(name: 'x', min: 1);
 
   await items.simpleArray([1, 2]);
@@ -88,34 +88,37 @@ Future<void> main(List<String> args, SendPort port) async {
   await items.search(page: '1');
 
   dio.options.queryParameters.clear();
-  dio.interceptors.add(
-    ApiClient.apiKeyQueryAuth('secret', paramName: 'api_key'),
-  );
-  await items.keyed(filter: const KeyFilter(apiKey: 'other'));
-  await items.keyed(filter: const KeyFilter(q: 'a&admin=true'));
-  await items.keyed(path: 'a&admin=true');
-  await items.keyed(path: 'a+b c/d?e=f');
-  await items.keyed(
+  final auth = ApiClient.apiKeyQueryAuth('secret', paramName: 'api_key');
+  final authorized =
+      ApiClient(transport: DioTransport(dio), interceptors: [auth]).items;
+  await authorized.keyed(filter: const KeyFilter(apiKey: 'other'));
+  await authorized.keyed(filter: const KeyFilter(q: 'a&admin=true'));
+  await authorized.keyed(path: 'a&admin=true');
+  await authorized.keyed(path: 'a+b c/d?e=f');
+  await authorized.keyed(
     filter: const KeyFilter(apiKey: 'other', q: 'x'),
     path: 'y',
   );
   // A hand-written request: the interceptor must keep the other pairs as they
   // are, and not throw on a malformed escape.
-  final keyed = Options(
-    extra: {
-      'security': [
-        {'key': <String>[]},
-      ],
-    },
+  final transport = ApiTransport.intercepted(DioTransport(dio), [auth]);
+  Future<void> send(String path, {bool isKeyed = true}) => transport.send(
+    ApiRequest(
+      method: 'GET',
+      path: path,
+      extra: {
+        if (isKeyed)
+          'security': [
+            {'key': <String>[]},
+          ],
+      },
+    ),
   );
-  await dio.get<void>(
-    '/keyed?z=%2f&api%5Fkey=1&&bad%zz=%&api_key&b=c%20d',
-    options: keyed,
-  );
-  await dio.get<void>('/keyed?api_key=1&api_key=2', options: keyed);
-  await dio.get<void>('/keyed?api_key=mine');
-  await dio.get<void>('/keyed?api_key=old#frag&keep=1', options: keyed);
-  await dio.get<void>('/keyed#frag', options: keyed);
+  await send('/keyed?z=%2f&api%5Fkey=1&&bad%zz=%&api_key&b=c%20d');
+  await send('/keyed?api_key=1&api_key=2');
+  await send('/keyed?api_key=mine', isKeyed: false);
+  await send('/keyed?api_key=old#frag&keep=1');
+  await send('/keyed#frag');
 
   port.send([pathCount, adapter.targets, adapter.headers]);
 }

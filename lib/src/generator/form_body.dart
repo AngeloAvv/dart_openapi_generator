@@ -8,7 +8,6 @@ import '../name_registry/name_registry.dart';
 import 'strong_scalars.dart';
 import 'code_builder_helpers.dart';
 import 'const_default.dart';
-import 'dio_prefix.dart';
 
 /// One property of a form body model (`application/x-www-form-urlencoded` or
 /// `multipart/form-data`), as the service method encodes it.
@@ -133,11 +132,11 @@ final class FormBodyEncoder {
   // application/x-www-form-urlencoded
   // ---------------------------------------------------------------------------
 
-  /// The `ListFormat` of each array property whose serialization differs from
-  /// Dio's default (`ListFormat.multi`, i.e. `tags=a&tags=b` — the OpenAPI
+  /// The `ApiListFormat` of each array property whose serialization differs from
+  /// the default (`ApiListFormat.multi`, i.e. `tags=a&tags=b` — the OpenAPI
   /// default `style: form`, `explode: true`), keyed by wire name.
   ///
-  /// The body itself is sent as `body.toJson()`, which Dio encodes:
+  /// The body itself is sent as `body.toJson()`, which the transport encodes:
   /// scalars as text (`true`/`false` for booleans), date-times and enums
   /// through their `toJson()` wire value, nested objects in bracket notation
   /// (`meta%5Bkey%5D=value`, the `deepObject` style). Every construct whose
@@ -188,9 +187,9 @@ final class FormBodyEncoder {
           );
         } else if (!explode) {
           final format = switch (style) {
-            'form' => '${dioRef('ListFormat')}.csv',
-            'spaceDelimited' => '${dioRef('ListFormat')}.ssv',
-            'pipeDelimited' => '${dioRef('ListFormat')}.pipes',
+            'form' => 'ApiListFormat.csv',
+            'spaceDelimited' => 'ApiListFormat.ssv',
+            'pipeDelimited' => 'ApiListFormat.pipes',
             _ => null,
           };
           if (format == null) {
@@ -212,14 +211,12 @@ final class FormBodyEncoder {
   // multipart/form-data
   // ---------------------------------------------------------------------------
 
-  /// The statements adding every property of `body` to a `FormData` named
+  /// The statements adding every property of `body` to an `ApiMultipartBody` named
   /// `formData`.
   ///
   /// One part per property, in spec order; an array is sent as one part per
   /// item, all under the property name. Following the Encoding Object
-  /// defaults: a scalar is a text field, a binary property is a file part (a
-  /// `clone()` of the caller's `MultipartFile`, which is therefore never used
-  /// up), an object is an `application/json` part. A declared
+  /// defaults: a scalar is a text field, a binary property is a file part, an object is an `application/json` part. A declared
   /// `encoding.contentType` turns a scalar into a part of that type.
   List<String> multipartStatements(List<FormProperty> properties) {
     final lines = <String>[];
@@ -262,7 +259,7 @@ final class FormBodyEncoder {
       } else if (schema is ArraySchema) {
         adds = [
           'for (final item in $value) {',
-          'formData.files.add(MapEntry(${dartStringLiteral(p.wireName)}, item.clone()));',
+          'formData.files.add(MapEntry(${dartStringLiteral(p.wireName)}, item));',
           '}',
         ];
       } else {
@@ -302,7 +299,7 @@ final class FormBodyEncoder {
     final name = dartStringLiteral(property.wireName);
 
     if (isBinarySchema(schema)) {
-      return 'formData.files.add(MapEntry($name, $value.clone()));';
+      return 'formData.files.add(MapEntry($name, $value));';
     }
 
     if (schema is OneOfSchema) {
@@ -368,8 +365,8 @@ final class FormBodyEncoder {
       contentType == null
           ? 'formData.fields.add(MapEntry($name, $text));'
           : 'formData.files.add(MapEntry($name, '
-              '${dioRef('MultipartFile')}.fromString($text, '
-              'contentType: ${dioRef('DioMediaType')}.parse(${dartStringLiteral(contentType)}))));';
+              'ApiMultipartFile.fromString($text, '
+              'contentType: ${dartStringLiteral(contentType)})));';
 
   /// The statement adding the JSON part [json], as [contentType] when that is
   /// a JSON type.
@@ -377,10 +374,11 @@ final class FormBodyEncoder {
     final partType =
         contentType != null &&
                 classifyMediaType(contentType) == MediaTypeKind.json
-            ? '${dioRef('DioMediaType')}.parse(${dartStringLiteral(contentType)})'
-            : "${dioRef('DioMediaType')}('application', 'json')";
+            ? contentType
+            : 'application/json';
     return 'formData.files.add(MapEntry($name, '
-        '${dioRef('MultipartFile')}.fromString(jsonEncode($json), contentType: $partType)));';
+        'ApiMultipartFile.fromString(jsonEncode($json), '
+        'contentType: ${dartStringLiteral(partType)})));';
   }
 
   /// The media type of the part sent for [property], from its
@@ -388,7 +386,7 @@ final class FormBodyEncoder {
   ///
   /// The Encoding Object allows a comma-separated list and media type ranges,
   /// but a part is sent with a single, concrete type, which
-  /// `DioMediaType.parse` must accept: the first concrete entry of a list is
+  /// the transport must be able to parse: the first concrete entry of a list is
   /// used, and a value without one falls back to the default. Both cases are
   /// warned about.
   String? _partContentType(FormProperty property) {

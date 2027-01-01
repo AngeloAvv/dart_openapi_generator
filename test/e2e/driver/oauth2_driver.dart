@@ -32,8 +32,10 @@ Future<void> main(List<String> args, SendPort port) async {
   final adapter = _RecordingAdapter();
   final scopesAsked = <List<String>>[];
   final client = ApiClient(
-    dio: Dio(BaseOptions(baseUrl: 'https://api.test'))
-      ..httpClientAdapter = adapter,
+    transport: DioTransport(
+      Dio(BaseOptions(baseUrl: 'https://api.test'))
+        ..httpClientAdapter = adapter,
+    ),
     interceptors: [
       ApiClient.oauth2Auth((scopes) async {
         scopesAsked.add(scopes);
@@ -59,7 +61,7 @@ Future<void> main(List<String> args, SendPort port) async {
   try {
     await client.auth.getBroken();
   } on ApiTransportException catch (error) {
-    failure = (error.cause as DioException).error is StateError;
+    failure = error.cause is StateError;
   }
 
   port.send({

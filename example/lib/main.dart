@@ -25,7 +25,13 @@ void main() {
   // Sent as multipart/form-data, the file as one part:
   // await client.users.uploadAvatar(
   //   'user-id',
-  //   UploadAvatarRequest(image: await MultipartFile.fromFile('avatar.png')),
+  //   UploadAvatarRequest(
+  //     image: ApiMultipartFile.fromBytes(
+  //       await File('avatar.png').readAsBytes(),
+  //       filename: 'avatar.png',
+  //       contentType: 'image/png',
+  //     ),
+  //   ),
   // );
   // await client.categories.listCategories();
 

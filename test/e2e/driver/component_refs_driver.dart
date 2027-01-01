@@ -48,7 +48,7 @@ Future<void> main(List<String> args, SendPort port) async {
   final adapter = _RecordingAdapter();
   final dio = Dio(BaseOptions(baseUrl: 'https://api.example.com'))
     ..httpClientAdapter = adapter;
-  final client = ApiClient(dio: dio);
+  final client = ApiClient(transport: DioTransport(dio));
 
   final created = await client.items.createItem(const Item(id: 'a'));
   final latest = await client.items.createLatestItem(const Item(id: 'b'));

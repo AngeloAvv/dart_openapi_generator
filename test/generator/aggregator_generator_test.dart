@@ -95,10 +95,13 @@ void main() {
           ],
         );
         final source = _generate(doc);
-        expect(source, contains('late final UsersApi users = UsersApi(_dio)'));
         expect(
           source,
-          contains('late final ProductsApi products = ProductsApi(_dio)'),
+          contains('late final UsersApi users = UsersApi(_transport)'),
+        );
+        expect(
+          source,
+          contains('late final ProductsApi products = ProductsApi(_transport)'),
         );
       },
     );
@@ -149,19 +152,19 @@ void main() {
   // Constructor signature
   // -------------------------------------------------------------------------
   group('constructor signature', () {
-    test('package:dio is imported with a prefix', () {
+    test('the HTTP client is reached through its transport', () {
       final source = _generate(_makeDoc());
-      expect(source, contains("import 'package:dio/dio.dart' as dio_;"));
-      expect(source, isNot(contains("import 'package:dio/dio.dart';")));
+      expect(source, contains("import 'dio_transport.dart';"));
+      expect(source, isNot(contains('package:dio')));
     });
 
     test('constructor contains all required parameter types', () {
       final source = _generate(_makeDoc());
       expect(source, contains('ApiClient({'));
-      expect(source, contains('dio_.Dio? dio'));
-      expect(source, contains('dio_.Dio(dio_.BaseOptions('));
+      expect(source, contains('ApiTransport? transport'));
+      expect(source, contains('DioTransport.create('));
       expect(source, contains('String? baseUrl'));
-      expect(source, contains('List<dio_.Interceptor>? interceptors'));
+      expect(source, contains('List<ApiInterceptor>? interceptors'));
       expect(source, contains('Duration connectTimeout'));
       expect(source, contains('Duration receiveTimeout'));
     });
@@ -266,7 +269,7 @@ void main() {
   // -------------------------------------------------------------------------
   group('bearerAuth factory', () {
     test(
-      'http/bearer scheme → source contains static Interceptor bearerAuth',
+      'http/bearer scheme → source contains static ApiInterceptor bearerAuth',
       () {
         final doc = _makeDoc(
           securitySchemes: {
@@ -278,7 +281,7 @@ void main() {
           },
         );
         final source = _generate(doc);
-        expect(source, contains('static dio_.Interceptor bearerAuth('));
+        expect(source, contains('static ApiInterceptor bearerAuth('));
         expect(source, contains("String scheme = 'bearerAuth'"));
       },
     );
@@ -296,12 +299,11 @@ void main() {
           },
         );
         final source = _generate(doc);
-        expect(source, contains('static bool _requires('));
         expect(
           source.replaceAll(RegExp(r'\s+'), ''),
           contains(
-            "if(_requires(options,scheme)){"
-            "options.headers['Authorization']='Bearer\$token';",
+            'if(!request.requires(scheme))returnnext(request);'
+            "returnnext(request.withHeader('Authorization','Bearer\$token'));",
           ),
         );
       },
@@ -318,19 +320,21 @@ void main() {
   // -------------------------------------------------------------------------
   group('oauth2Auth factory', () {
     for (final type in ['oauth2', 'openIdConnect']) {
-      test('$type scheme → source contains static Interceptor oauth2Auth', () {
-        final doc = _makeDoc(
-          securitySchemes: {'sso': SecurityScheme(name: 'sso', type: type)},
-        );
-        final source = _generate(doc);
-        expect(source, contains('static dio_.Interceptor oauth2Auth('));
-        expect(
-          source.replaceAll(RegExp(r'\s+'), ''),
-          contains('Future<String>Function(List<String>scopes)tokenProvider'),
-        );
-        expect(source, contains("String scheme = 'sso'"));
-        expect(source, contains('static bool _requires('));
-      });
+      test(
+        '$type scheme → source contains static ApiInterceptor oauth2Auth',
+        () {
+          final doc = _makeDoc(
+            securitySchemes: {'sso': SecurityScheme(name: 'sso', type: type)},
+          );
+          final source = _generate(doc);
+          expect(source, contains('static ApiInterceptor oauth2Auth('));
+          expect(
+            source.replaceAll(RegExp(r'\s+'), ''),
+            contains('Future<String>Function(List<String>scopes)tokenProvider'),
+          );
+          expect(source, contains("String scheme = 'sso'"));
+        },
+      );
     }
 
     test(
@@ -345,9 +349,9 @@ void main() {
         expect(
           compact,
           contains(
-            "if(_requires(options,scheme)){"
-            "try{finaltoken=awaittokenProvider(_scopes(options,scheme));"
-            "options.headers['Authorization']='Bearer\$token';",
+            'if(!request.requires(scheme))returnnext(request);'
+            'finaltoken=awaittokenProvider(request.scopesOf(scheme));'
+            "returnnext(request.withHeader('Authorization','Bearer\$token'));",
           ),
         );
       },
@@ -362,7 +366,7 @@ void main() {
           },
         ),
       );
-      expect(source, contains('static dio_.Interceptor oauth2Auth('));
+      expect(source, contains('static ApiInterceptor oauth2Auth('));
       expect(source, contains('late final Oauth2AuthApi oauth2Auth2'));
       expect(source, isNot(contains('late final Oauth2AuthApi oauth2Auth ')));
     });
@@ -376,7 +380,7 @@ void main() {
       );
       final source = _generate(doc);
       expect(
-        'static dio_.Interceptor oauth2Auth('.allMatches(source),
+        'static ApiInterceptor oauth2Auth('.allMatches(source),
         hasLength(1),
       );
       expect(source, contains("String scheme = 'a'"));
@@ -392,7 +396,7 @@ void main() {
   // -------------------------------------------------------------------------
   group('apiKeyAuth factory', () {
     test(
-      'apiKey in:header → source contains static Interceptor apiKeyAuth',
+      'apiKey in:header → source contains static ApiInterceptor apiKeyAuth',
       () {
         final doc = _makeDoc(
           securitySchemes: {
@@ -405,7 +409,7 @@ void main() {
           },
         );
         final source = _generate(doc);
-        expect(source, contains('static dio_.Interceptor apiKeyAuth'));
+        expect(source, contains('static ApiInterceptor apiKeyAuth'));
         expect(source, contains('String apiKey'));
         expect(source, contains('String headerName'));
       },
@@ -422,7 +426,7 @@ void main() {
   // -------------------------------------------------------------------------
   group('apiKeyQueryAuth factory', () {
     test(
-      'apiKey in:query → source contains static Interceptor apiKeyQueryAuth',
+      'apiKey in:query → source contains static ApiInterceptor apiKeyQueryAuth',
       () {
         final doc = _makeDoc(
           securitySchemes: {
@@ -435,7 +439,7 @@ void main() {
           },
         );
         final source = _generate(doc);
-        expect(source, contains('static dio_.Interceptor apiKeyQueryAuth'));
+        expect(source, contains('static ApiInterceptor apiKeyQueryAuth'));
         expect(source, contains('String apiKey'));
         expect(source, contains('String paramName'));
       },
@@ -452,7 +456,7 @@ void main() {
   // -------------------------------------------------------------------------
   group('basicAuth factory', () {
     test(
-      'http/basic scheme → source contains static Interceptor basicAuth',
+      'http/basic scheme → source contains static ApiInterceptor basicAuth',
       () {
         final doc = _makeDoc(
           securitySchemes: {
@@ -464,7 +468,7 @@ void main() {
           },
         );
         final source = _generate(doc);
-        expect(source, contains('static dio_.Interceptor basicAuth'));
+        expect(source, contains('static ApiInterceptor basicAuth'));
         expect(source, contains('String username'));
         expect(source, contains('String password'));
       },
@@ -480,14 +484,11 @@ void main() {
   // Interceptors wired
   // -------------------------------------------------------------------------
   group('interceptors wired', () {
-    test(
-      'constructor body contains _dio.interceptors.addAll inside if block',
-      () {
-        final source = _generate(_makeDoc());
-        expect(source, contains('_dio.interceptors.addAll(interceptors)'));
-        expect(source, contains('if (interceptors != null)'));
-      },
-    );
+    test('the transport is wrapped in the interceptors', () {
+      final source = _generate(_makeDoc());
+      expect(source, contains('_transport = ApiTransport.intercepted('));
+      expect(source, contains('interceptors ?? const []'));
+    });
   });
 
   // -------------------------------------------------------------------------
@@ -512,7 +513,7 @@ void main() {
       );
       final source = _generate(doc);
       final matches = RegExp(
-        'static dio_.Interceptor bearerAuth',
+        'static ApiInterceptor bearerAuth',
       ).allMatches(source);
       expect(
         matches.length,
