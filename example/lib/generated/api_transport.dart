@@ -429,6 +429,18 @@ final class _FunctionInterceptor extends ApiInterceptor {
       _intercept(request, next);
 }
 
+/// Calls back when a token is cancelled. A token may outlive many requests and
+/// keeps its listeners: once disposed, this one holds on to nothing.
+final class _CancelListener {
+  _CancelListener(ApiCancelToken token, void Function() this._onCancel) {
+    token.whenCancelled.then((_) => _onCancel?.call());
+  }
+
+  void Function()? _onCancel;
+
+  void dispose() => _onCancel = null;
+}
+
 final class _InterceptedTransport implements ApiTransport {
   _InterceptedTransport(this._inner, List<ApiInterceptor> interceptors)
       : _interceptors = List.unmodifiable(interceptors);
@@ -445,6 +457,7 @@ final class _InterceptedTransport implements ApiTransport {
 
     final token = request.cancelToken;
     final result = Completer<ApiRawResponse>();
+    _CancelListener? listener;
     var sending = 0;
     Object? innerError;
 
@@ -493,9 +506,11 @@ final class _InterceptedTransport implements ApiTransport {
 
     run(0, request).then(
       (response) {
+        listener?.dispose();
         if (!result.isCompleted) result.complete(response);
       },
       onError: (Object error, StackTrace stackTrace) {
+        listener?.dispose();
         if (result.isCompleted) return;
         result.completeError(
           error is ApiException || identical(error, innerError)
@@ -507,11 +522,13 @@ final class _InterceptedTransport implements ApiTransport {
     );
     // The HTTP client ends a request it is sending, not an interceptor that is
     // waiting for something else.
-    token?.whenCancelled.then((_) {
-      if (sending == 0 && !result.isCompleted) {
-        result.completeError(cancelled(), StackTrace.current);
-      }
-    });
+    if (token != null) {
+      listener = _CancelListener(token, () {
+        if (sending == 0 && !result.isCompleted) {
+          result.completeError(cancelled(), StackTrace.current);
+        }
+      });
+    }
     return result.future;
   }
 }

@@ -13,7 +13,7 @@ OpenAPI spec files are supported — no remote/HTTPS spec URLs.
 
     ```yaml title="pubspec.yaml"
     dependencies:
-      dio: ^5.5.0
+      dio: ^5.5.0 # or http: ^1.5.0, with `http_client: http`
 
     dev_dependencies:
       dart_openapi_generator: ^0.8.1
@@ -70,7 +70,7 @@ OpenAPI spec files are supported — no remote/HTTPS spec URLs.
     - `api_client.dart` — the `MyApiClient` aggregator class
     - `models/` — one `.dart` file per schema, in alphabetical order
     - `services/` — one `.dart` file per OpenAPI tag, in alphabetical order
-    - `api_transport.dart` and `dio_transport.dart` — what the requests are sent through
+    - `api_transport.dart` and `dio_transport.dart` (or `http_transport.dart`) — what the requests are sent through
     - `generated.dart` — a barrel that exports every generated file
   </Step>
 

@@ -1,0 +1,143 @@
+openapi: 3.2.0
+info: {title: Wire, version: 1.0.0}
+servers: [{url: 'http://localhost'}]
+paths:
+  /items/{id}:
+    get:
+      operationId: getItem
+      tags: [wire]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: q, in: query, schema: {type: string}}
+        - {name: n, in: query, schema: {type: number}}
+        - {name: multi, in: query, schema: {type: array, items: {type: string}}}
+        - {name: csv, in: query, explode: false, schema: {type: array, items: {type: string}}}
+        - {name: ssv, in: query, style: spaceDelimited, explode: false, schema: {type: array, items: {type: string}}}
+        - {name: pipes, in: query, style: pipeDelimited, explode: false, schema: {type: array, items: {type: string}}}
+        - {name: deep, in: query, style: deepObject, schema: {type: object, additionalProperties: {type: string}}}
+        - {name: raw, in: query, allowReserved: true, schema: {type: string}}
+        - {name: X-List, in: header, schema: {type: array, items: {type: integer}}}
+        - {name: session, in: cookie, schema: {type: string}}
+      responses:
+        '200': {$ref: '#/components/responses/Item'}
+  /json:
+    post:
+      operationId: sendJson
+      tags: [wire]
+      requestBody:
+        required: true
+        content:
+          application/json: {schema: {$ref: '#/components/schemas/Item'}}
+          application/vnd.item+json: {schema: {$ref: '#/components/schemas/Item'}}
+      responses:
+        '204': {description: Done}
+  /text:
+    post:
+      operationId: sendString
+      tags: [wire]
+      requestBody:
+        required: true
+        content:
+          application/json: {schema: {type: string}}
+      responses:
+        '204': {description: Done}
+  /form:
+    post:
+      operationId: sendForm
+      tags: [wire]
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: {type: string}
+                tags: {type: array, items: {type: string}}
+                joined: {type: array, items: {type: string}}
+                owner:
+                  type: object
+                  properties: {city: {type: string}}
+            encoding:
+              joined: {style: form, explode: false}
+              owner: {style: deepObject, explode: true}
+      responses:
+        '204': {description: Done}
+  /multipart:
+    post:
+      operationId: sendMultipart
+      tags: [wire]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [title, file]
+              properties:
+                title: {type: string}
+                file: {type: string, contentMediaType: application/octet-stream}
+                meta: {$ref: '#/components/schemas/Item'}
+      responses:
+        '204': {description: Done}
+  /binary:
+    post:
+      operationId: sendBinary
+      tags: [wire]
+      requestBody:
+        required: true
+        content:
+          application/octet-stream: {}
+      responses:
+        '204': {description: Done}
+  /respond/{how}:
+    get:
+      operationId: respond
+      tags: [wire]
+      parameters:
+        - {name: how, in: path, required: true, schema: {type: string}}
+      responses:
+        '200': {$ref: '#/components/responses/Item'}
+        '404':
+          description: None
+          content:
+            application/json:
+              schema: {type: object, required: [reason], properties: {reason: {type: string}}}
+  /plain:
+    get:
+      operationId: getText
+      tags: [wire]
+      responses:
+        '200': {description: Text, content: {text/plain: {schema: {type: string}}}}
+  /bytes:
+    get:
+      operationId: getBytes
+      tags: [wire]
+      responses:
+        '200': {description: Bytes, content: {application/octet-stream: {}}}
+  /events/{how}:
+    get:
+      operationId: events
+      tags: [wire]
+      parameters:
+        - {name: how, in: path, required: true, schema: {type: string}}
+      responses:
+        '200': {description: Events, content: {text/event-stream: {itemSchema: {type: object, properties: {data: {type: string}}}}}}
+        '404':
+          description: None
+          content:
+            application/json:
+              schema: {type: object, required: [reason], properties: {reason: {type: string}}}
+components:
+  responses:
+    Item:
+      description: An item
+      headers:
+        X-Values: {schema: {type: array, items: {type: string}}}
+      content:
+        application/json: {schema: {$ref: '#/components/schemas/Item'}}
+  schemas:
+    Item:
+      type: object
+      properties: {id: {type: string}, name: {type: string}}

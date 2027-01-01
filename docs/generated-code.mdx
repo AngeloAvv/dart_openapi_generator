@@ -14,7 +14,7 @@ lib/generated/
 ├── api_response.dart     ← what the WithResponse methods return
 ├── api_server_sent_event.dart
 ├── api_transport.dart    ← requests, interceptors, cancellation, files
-├── dio_transport.dart    ← sends the requests; the only file importing Dio
+├── dio_transport.dart    ← sends the requests; the only file importing Dio (http_transport.dart with `http_client: http`)
 ├── generated.dart        ← barrel: exports everything alphabetically
 ├── models/
 │   └── *.dart            ← one file per schema (alphabetical)
@@ -1125,7 +1125,7 @@ The `WithResponse` twin is a `Future<ApiResponse<Stream<T>>>` that completes wit
 headers. The connection is then open: listen to `data`, or cancel the `cancelToken`.
 
 The `Accept` header is set to the media type; one in `headers` wins. On the web, Dio's browser adapter
-delivers the body only once it is complete.
+delivers the body only once it is complete; `http_client: http` streams it.
 
 **Several media types.** When a response declares JSON and streams, the method keeps returning the JSON
 and each stream gets a method of its own, named like the [request body](#request-bodies) variants:
@@ -1197,7 +1197,7 @@ Constructor parameters:
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| `transport` | `ApiTransport?` | What sends the requests: `DioTransport(dio)` for a pre-configured `Dio` instance. If `null`, the client creates one from `baseUrl` and the timeouts, which are otherwise ignored. See [HTTP transport](/advanced#http-transport). |
+| `transport` | `ApiTransport?` | What sends the requests: `DioTransport(dio)` for a pre-configured `Dio` instance, or `HttpTransport(client, baseUrl: ...)` with `http_client: http`. If `null`, the client creates one from `baseUrl` and the timeouts, which are otherwise ignored. See [HTTP transport](/advanced#http-transport). |
 | `baseUrl` | `String?` | Override the base URL. Defaults to `servers[0].url` from the spec, with the default value of each server variable substituted. |
 | `interceptors` | `List<ApiInterceptor>?` | Interceptors every request goes through before the transport. |
 | `connectTimeout` | `Duration` | Default: `Duration(seconds: 30)`. |

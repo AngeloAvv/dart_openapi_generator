@@ -161,7 +161,7 @@ provider.
 
 `type: mutualTLS` has no factory: the client certificate is part of the TLS handshake, not of the
 request. A warning is logged at build time. Configure the certificate on the HTTP client of the
-`Dio` you inject (`IOHttpClientAdapter.createHttpClient` needs `dio` 5.2 or later):
+`Dio` you inject, or of the `IOClient` with `http_client: http` (`IOHttpClientAdapter.createHttpClient` needs `dio` 5.2 or later):
 
 ```dart
 import 'dart:io';
@@ -351,7 +351,8 @@ setUpAll(() {
 
 The generated services do not call Dio. They build an `ApiRequest` and hand it to an
 `ApiTransport`, and `DioTransport` translates it for Dio. `dio_transport.dart` is the only generated
-file that imports `package:dio`.
+file that imports `package:dio`. With [`http_client: http`](/options-reference#http_client-1) an
+`HttpTransport` takes its place, for `package:http`: see [Dio or http](#dio-or-http).
 
 Without a `transport` the client creates a `Dio` of its own from `baseUrl`, `connectTimeout` and
 `receiveTimeout`. To use yours, with its options, interceptors and adapter, pass it through the
@@ -446,6 +447,39 @@ class NativeRetry extends Interceptor {
   }
 }
 ```
+
+### Dio or http
+
+With `http_client: http`, pass the `Client` to use through its transport. It can be any of
+`package:http`, such as those of [`cupertino_http`](https://pub.dev/packages/cupertino_http) and
+[`cronet_http`](https://pub.dev/packages/cronet_http). A `Client` has no options, so the base URL and the timeout
+are arguments of the transport:
+
+```dart
+final client = ExampleApiClient(
+  transport: HttpTransport(
+    CupertinoClient.defaultSessionConfiguration(),
+    baseUrl: ExampleApiClient.servers.first,
+    receiveTimeout: const Duration(seconds: 30),
+  ),
+);
+```
+
+Both send the same requests and throw the same exceptions. What differs:
+
+| | Dio | `package:http` |
+|-|-----|----------------|
+| Interceptors | `ApiInterceptor`s and those of the `Dio` | `ApiInterceptor`s |
+| `cause` of an exception | A `DioException` | What the client threw, such as a `ClientException`; a `TimeoutException` for `receiveTimeout`, the `reason` of the token for a cancellation |
+| `connectTimeout` | Applied | Applied by the client that is created without a `transport`, except on the web. For yours, configure it on the client |
+| Repeated response header | One value each | Joined with commas by the client, except `set-cookie` |
+| Connection lost while reading the body | `unknown` | `connection` |
+| Rejected certificate | `badCertificate` when `validateCertificate` rejects it, `unknown` for a failed handshake | `badCertificate` when the error of `dart:io` says so, otherwise `connection`. Other clients and browsers do not tell, so it is `connection` |
+| Response on the web | Delivered once complete | Streamed as it arrives |
+| Large JSON body | May be decoded in another isolate | Decoded in the current one |
+
+Cancelling and timing out abort the request when the `Client` supports it, as those of `package:http` do. With one that
+does not, the method still ends at once, and the response is discarded when it arrives.
 
 ### A transport of your own
 
@@ -662,7 +696,7 @@ Two schemas never share a model file either (`AB` and `ab` are `ab.dart` and `ab
 - **`webhooks` and `callbacks` only generate models.** The API sends these requests, so there are no handlers, and their parameters are not generated. See [Webhooks and callbacks](/generated-code#webhooks-and-callbacks).
 - **Some form encodings are approximated.** In an `application/x-www-form-urlencoded` body, an object property is always sent in bracket notation (`deepObject`) and `allowReserved` is ignored; per-part `headers` of a multipart body are not generated. Each case is a build warning.
 - **Request bodies and responses outside JSON and forms are untyped.** Any other request media type is an `Object body`; a non-JSON response that is not streamed is a `String` or a `Uint8List`.
-- **Streams are not incremental on the web.** Dio's browser adapter delivers a response only once it is complete.
+- **With Dio, streams are not incremental on the web.** Its browser adapter delivers a response only once it is complete. `http_client: http` streams it.
 
 ---
 

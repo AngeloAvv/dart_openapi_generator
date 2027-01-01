@@ -1,17 +1,34 @@
+import '../http_client_type.dart';
+import 'http_transport_generator.dart';
 import 'transport_generator.dart';
 
 /// The files every client is generated with, whatever the specification: the
 /// types of its public API that are not per operation, and the transport its
-/// requests go through. Only `dio_transport.dart` imports Dio, whose types stay
-/// out of the rest.
+/// requests go through. Only the latter imports the HTTP client, whose types
+/// stay out of the rest.
 ///
-/// Their class names are the `kRuntimeClassNames` no schema may take.
-const Map<String, String> runtimeFiles = {
+/// Their class names are the `kRuntimeClassNames` no schema may take, whatever
+/// the client is: the models do not depend on it.
+Map<String, String> runtimeFiles(HttpClientType client) => {
   'api_exception.dart': _apiException,
   'api_response.dart': _apiResponse,
   'api_server_sent_event.dart': _apiServerSentEvent,
   'api_transport.dart': apiTransportSource,
-  'dio_transport.dart': dioTransportSource,
+  ...switch (client) {
+    HttpClientType.dio => const {'dio_transport.dart': dioTransportSource},
+    HttpClientType.http => const {
+      'http_transport.dart': httpTransportSource,
+      'http_platform_io.dart': httpPlatformIoSource,
+      'http_platform_stub.dart': httpPlatformStubSource,
+    },
+  },
+};
+
+/// The runtime files the barrel does not export: the two are each other's
+/// alternative.
+const Set<String> internalRuntimeFiles = {
+  'http_platform_io.dart',
+  'http_platform_stub.dart',
 };
 
 const _header =

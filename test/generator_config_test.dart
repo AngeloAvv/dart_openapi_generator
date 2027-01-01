@@ -3,6 +3,7 @@ import 'package:dart_openapi_generator/src/date_time_converter.dart';
 import 'package:dart_openapi_generator/src/date_type.dart';
 import 'package:dart_openapi_generator/src/decimal_type.dart';
 import 'package:dart_openapi_generator/src/generator_config.dart';
+import 'package:dart_openapi_generator/src/http_client_type.dart';
 import 'package:dart_openapi_generator/src/model_class_modifier.dart';
 import 'package:dart_openapi_generator/src/unknown_discriminator.dart';
 import 'package:dart_openapi_generator/src/uuid_type.dart';
@@ -13,6 +14,27 @@ GeneratorConfig _fromConfig(Map<String, dynamic> config) =>
 
 void main() {
   _strongTypeOptions();
+  test('http_client selects the client, dio unless set', () {
+    const base = {'input_spec': 'a.yaml', 'output_dir': 'lib/generated'};
+    expect(_fromConfig(base).httpClient, HttpClientType.dio);
+    for (final client in HttpClientType.values) {
+      expect(
+        _fromConfig({...base, 'http_client': client.name}).httpClient,
+        client,
+      );
+    }
+    expect(
+      () => _fromConfig({...base, 'http_client': 'chopper'}),
+      throwsA(
+        isA<ArgumentError>().having(
+          (e) => e.message,
+          'message',
+          allOf(contains('http_client'), contains('dio, http')),
+        ),
+      ),
+    );
+  });
+
   group('required fields', () {
     test('missing input_spec throws ArgumentError', () {
       expect(

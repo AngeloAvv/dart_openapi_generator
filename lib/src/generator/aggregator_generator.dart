@@ -1,6 +1,7 @@
 import 'package:code_builder/code_builder.dart';
 
 import '../generator_config.dart';
+import '../http_client_type.dart';
 import '../model/spec_document.dart';
 import '../name_registry/keyword_escaper.dart';
 import '../name_registry/name_converter.dart';
@@ -68,7 +69,9 @@ final class AggregatorGenerator {
     return Library((lib) {
       if (needsConvert) lib.directives.add(Directive.import('dart:convert'));
       lib.directives.add(Directive.import('api_transport.dart'));
-      lib.directives.add(Directive.import('dio_transport.dart'));
+      lib.directives.add(
+        Directive.import('${config.httpClient.name}_transport.dart'),
+      );
       for (final tag in sortedTags) {
         lib.directives.add(Directive.import(services.of(tag).fileName));
       }
@@ -103,7 +106,7 @@ final class AggregatorGenerator {
       for (final tag in sortedTags) {
         c.fields.add(_buildServiceField(services.of(tag)));
       }
-      c.constructors.add(_buildMainConstructor());
+      c.constructors.add(_buildMainConstructor(config));
       c.methods.addAll(_buildServerMethods(doc, services, config));
       c.methods.addAll(_buildAuthMethods(doc));
     });
@@ -375,7 +378,7 @@ final class AggregatorGenerator {
   // Constructor builder
   // ---------------------------------------------------------------------------
 
-  Constructor _buildMainConstructor() {
+  Constructor _buildMainConstructor(GeneratorConfig config) {
     return Constructor((c) {
       c.optionalParameters.addAll([
         Parameter((p) {
@@ -412,9 +415,12 @@ final class AggregatorGenerator {
         '/// them first.',
       ]);
       c.initializers.add(
-        const Code('''
+        Code('''
 _transport = ApiTransport.intercepted(
-  transport ?? DioTransport.create(
+  transport ?? ${switch (config.httpClient) {
+          HttpClientType.dio => 'DioTransport',
+          HttpClientType.http => 'HttpTransport',
+        }}.create(
     baseUrl: baseUrl ?? _defaultBaseUrl,
     connectTimeout: connectTimeout,
     receiveTimeout: receiveTimeout,

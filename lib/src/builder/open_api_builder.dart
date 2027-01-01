@@ -83,6 +83,7 @@ final class OpenApiBuilder implements Builder {
       decimalType: config.decimalType,
     );
 
+    checkHttpClientDependency(config);
     checkStrongTypeDependencies(config, [
       sniffResult.map,
       ...documents.targets,
@@ -99,7 +100,8 @@ final class OpenApiBuilder implements Builder {
       );
     }
     final barrelFileName = '${barrelBaseName(config.outputDir)}.dart';
-    if (runtimeFiles.containsKey(barrelFileName)) {
+    final runtime = runtimeFiles(config.httpClient);
+    if (runtime.containsKey(barrelFileName)) {
       throw ArgumentError(
         'dart_openapi_generator: the barrel of "output_dir" '
         '"${config.outputDir}" would replace the generated "$barrelFileName". '
@@ -179,7 +181,7 @@ final class OpenApiBuilder implements Builder {
     final aggregatorFiles = aggregator.generate(parseResult.document, config);
 
     final allFiles = {
-      ...runtimeFiles,
+      ...runtime,
       ...modelFiles,
       ...serviceFiles,
       ...aggregatorFiles,
@@ -187,7 +189,11 @@ final class OpenApiBuilder implements Builder {
     final files = FileWriter(
       onLog: config.debugLogging ? onWarning : null,
       onWarning: onWarning,
-    ).prepare(allFiles, barrelFileName: barrelFileName);
+    ).prepare(
+      allFiles,
+      barrelFileName: barrelFileName,
+      internal: internalRuntimeFiles,
+    );
     return (files: files, warnings: warnings);
   }
 
