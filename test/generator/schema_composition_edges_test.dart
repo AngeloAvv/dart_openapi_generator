@@ -834,4 +834,127 @@ void main() {
       );
     });
   });
+
+  group('`null` beside a \$ref:', () {
+    final nullable = {
+      'type': ['object', 'null'],
+      'properties': {'x': _string},
+    };
+    final extra = {
+      'properties': {'extra': _string},
+    };
+    for (final (what, siblings, admits) in [
+      (
+        'an untyped allOf member',
+        {
+          'allOf': [extra],
+        },
+        true,
+      ),
+      (
+        'a member with a type listing null',
+        {
+          'allOf': [
+            {
+              ...extra,
+              'type': ['object', 'null'],
+            },
+            _ref('Base'),
+          ],
+        },
+        true,
+      ),
+      (
+        'a member with a type excluding null',
+        {
+          'allOf': [
+            {...extra, 'type': 'object'},
+          ],
+        },
+        false,
+      ),
+      ('a sibling type excluding null', {...extra, 'type': 'object'}, false),
+      (
+        'a sibling type excluding null that adds nothing',
+        {
+          'type': 'object',
+          'properties': {'x': _string},
+        },
+        false,
+      ),
+    ]) {
+      test(what, () async {
+        final schemas = {
+          'Base': nullable,
+          'Alias': _ref('Base', siblings),
+          'Holder': {
+            ..._object({
+              'inline': _ref('Base', siblings),
+              'named': _ref('Alias'),
+            }),
+            'required': ['inline', 'named'],
+          },
+        };
+        final holder = (await _generate(schemas)).files['models/holder.dart']!;
+        for (final field in ['inline', 'named']) {
+          expect(
+            holder,
+            matches(RegExp('final \\w+${admits ? r'\?' : ''} $field;')),
+          );
+        }
+      });
+    }
+
+    test('union branches beside the \$ref', () async {
+      final result = await _evaluate({
+        'Base': nullable,
+        'Holder': {
+          ..._object({
+            'base': _ref('Base', {
+              'anyOf': [
+                extra,
+                {
+                  'properties': {'other': _string},
+                },
+              ],
+            }),
+          }),
+          'required': ['base'],
+        },
+      }, "Holder.fromJson({'base': null}).toJson()");
+      expect(result, {'base': null});
+    });
+
+    test('the value round-trips', () async {
+      final result = await _evaluate({
+        'Base': nullable,
+        'Holder': {
+          ..._object({
+            'base': _ref('Base', {
+              'allOf': [extra],
+            }),
+          }),
+          'required': ['base'],
+        },
+      }, "Holder.fromJson({'base': null}).toJson()");
+      expect(result, {'base': null});
+    });
+  });
+
+  test('`additionalProperties: true` beside a \$ref keeps the keys', () async {
+    final open = _ref('Base', {'additionalProperties': true});
+    final result = await _evaluate(
+      {
+        'Base': _object({'id': _string}),
+        'Open': open,
+        'Holder': _object({'inline': open, 'named': _ref('Open')}),
+      },
+      "Holder.fromJson({'inline': {'id': 'a', 'extra': 1}, "
+      "'named': {'extra': 2}}).toJson()",
+    );
+    expect(result, {
+      'inline': {'extra': 1, 'id': 'a'},
+      'named': {'extra': 2},
+    });
+  });
 }

@@ -461,10 +461,13 @@ final class SchemaParser {
     // by itself. When no member is an object (an alias of an enum, a primitive
     // or an array) the siblings are ignored, so the alias keeps being typed as
     // the schema it references.
+    // Beside a `$ref`, `additionalProperties: true` opens the referenced schema.
     final siblingRequired = raw['required'];
     final addsFields = _addsFields(raw);
     final addsMembers =
-        addsFields || (siblingRequired is List && siblingRequired.isNotEmpty);
+        addsFields ||
+        (siblingRequired is List && siblingRequired.isNotEmpty) ||
+        raw[r'$ref'] is String && raw['additionalProperties'] == true;
     // Siblings that only declare the schema an object (`type: object`, a
     // boolean `additionalProperties`, an empty `properties`) add no member of
     // their own, but keep an `allOf` of only untyped members an object class
@@ -473,7 +476,11 @@ final class SchemaParser {
     final normalizedType =
         rawType is List ? _normalizeTypeArray(rawType, raw, pointer) : null;
     final effectiveType = normalizedType != null ? normalizedType.$1 : rawType;
-    final allOfNullable = raw['nullable'] == true || normalizedType?.$2 == true;
+    // With a `$ref` beside them, every part has to let `null` through.
+    final allOfNullable =
+        raw[r'$ref'] is String
+            ? _admitsNull(raw, pointer, {}) ?? false
+            : raw['nullable'] == true || normalizedType?.$2 == true;
     final definesObject =
         effectiveType == 'object' ||
         raw.containsKey('additionalProperties') ||
@@ -521,12 +528,13 @@ final class SchemaParser {
     }
     // An inline `$ref` whose siblings would change nothing in a class, or have
     // no class to change, is the plain reference.
-    var nullableTarget = false;
     if (name == null && besideRef) {
       final target = schemas.last;
       if (switch (schemas.length) {
         1 => !identical(target, sibling),
-        _ => _addsNothing(target, [schemas.first], null, pointer),
+        _ =>
+          allOfNullable == isNullableThroughAliases(target) &&
+              _addsNothing(target, [schemas.first], null, pointer),
       }) {
         return _parseKeywords(
           {...raw}..removeWhere((k, _) => _refSiblingKeywords.contains(k)),
@@ -536,9 +544,6 @@ final class SchemaParser {
           isParameter: isParameter,
         );
       }
-      // `null` still passes the siblings, unless a `type` rules it out.
-      nullableTarget =
-          !raw.containsKey('type') && isNullableThroughAliases(target);
     }
     _combinePatterns(schemas, pointer);
     // A component that only wraps an inline enum is that enum: an object class
@@ -575,8 +580,55 @@ final class SchemaParser {
       name: name,
       description: _descriptionOf(raw, name),
       schemas: schemas,
-      isNullable: allOfNullable || nullableTarget,
+      isNullable: allOfNullable,
     );
+  }
+
+  /// Whether the schema [raw] at [pointer] lets `null` through; null when
+  /// nothing in it says either way. It does when a part says so and none rules
+  /// it out.
+  bool? _admitsNull(Object? raw, String pointer, Set<String> seen) {
+    if (raw == false) return false;
+    if (raw is! Map) return null;
+    if (raw['nullable'] == true) return true;
+    bool? every(List<bool?> parts) =>
+        parts.contains(false)
+            ? false
+            : parts.contains(true)
+            ? true
+            : null;
+    final parts = <bool?>[
+      if (raw['type'] case final Object type)
+        type == 'null' || type is List && type.contains('null'),
+      if (raw['enum'] case final List values) values.contains(null),
+      if (raw['allOf'] case final List members)
+        for (final (i, member) in members.indexed)
+          _admitsNull(member, '$pointer/allOf/$i', seen),
+    ];
+    if (raw[r'$ref'] case final String ref) {
+      final target = _refResolver.location(ref, pointer);
+      if (seen.add(target)) {
+        parts.add(
+          _admitsNull(_refResolver.valueAt(target, pointer), target, seen),
+        );
+      }
+    }
+    for (final key in const ['anyOf', 'oneOf']) {
+      if (raw[key] case final List branches) {
+        final any = [
+          for (final (i, branch) in branches.indexed)
+            _admitsNull(branch, '$pointer/$key/$i', seen),
+        ];
+        parts.add(
+          any.contains(true)
+              ? true
+              : any.every((v) => v == false)
+              ? false
+              : null,
+        );
+      }
+    }
+    return every(parts);
   }
 
   /// Whether the component [name] is a branch of [union], which has keywords
@@ -873,6 +925,8 @@ final class SchemaParser {
     // unless a `type` next to the anyOf rules it out (`type: object`).
     final isNullable =
         raw['nullable'] == true ||
+        // A nullable `$ref` beside the branches counts when all of them agree.
+        (extendsRef(raw) && _admitsNull(raw, pointer, {}) == true) ||
         (_siblingTypeAllowsNull(raw) &&
             (hasNullBranch || variants.any(isNullableThroughAliases)));
 
