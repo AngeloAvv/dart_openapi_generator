@@ -146,7 +146,7 @@ final class FormBodyEncoder {
     final formats = <String, String>{};
     for (final p in properties) {
       final encoding = p.encoding;
-      final schema = _effective(p.schema);
+      final schema = referencedSchema(p.schema);
       final style = encoding?.style ?? 'form';
       final explode = encoding?.explode ?? style == 'form';
 
@@ -178,8 +178,8 @@ final class FormBodyEncoder {
       // list is formatted when it is one.
       if (schema is ArraySchema || schema is OneOfSchema && shapes.list) {
         if (schema is ArraySchema &&
-            _isObjectLike(_effective(schema.items)) &&
-            !isClasslessValueUnion(_effective(schema.items))) {
+            _isObjectLike(referencedSchema(schema.items)) &&
+            !isClasslessValueUnion(referencedSchema(schema.items))) {
           _warn(
             'form property "${p.wireName}" is an array of objects, which '
             'OpenAPI does not define for forms; it is sent in bracket '
@@ -231,7 +231,11 @@ final class FormBodyEncoder {
       }
       final access = 'body.${p.fieldName}';
       final value = p.isNullable ? '$access!' : access;
-      final schema = _effective(p.schema);
+      // A file, or a list of them, whatever component declares it.
+      final schema =
+          isBinarySchema(p.schema)
+              ? aliasTarget(p.schema)
+              : referencedSchema(p.schema);
       // Nested lists and maps can hold Dart values that `jsonEncode`
       // cannot write: its wire form is taken from the codec of the body.
       String? wire;
@@ -246,7 +250,7 @@ final class FormBodyEncoder {
       if (schema is ArraySchema && !isBinarySchema(schema)) {
         final itemAdd = _partAdd(
           p,
-          _effective(schema.items),
+          referencedSchema(schema.items),
           'item',
           isItem: true,
         );
@@ -278,10 +282,12 @@ final class FormBodyEncoder {
   }
 
   /// Whether a JSON part needs the recursive conversions of the model.
-  bool _needsBodyCodec(SchemaObject schema) => switch (_effective(schema)) {
+  bool _needsBodyCodec(SchemaObject schema) => switch (referencedSchema(
+    schema,
+  )) {
     ArraySchema(:final items) =>
-      _effective(items) is ArraySchema
-          ? !isBinarySchema(_effective(items))
+      referencedSchema(items) is ArraySchema
+          ? !isBinarySchema(referencedSchema(items))
           : _needsBodyCodec(items),
     ObjectSchema(name: null, properties: [], :final additionalProperties) =>
       additionalProperties is SchemaObject,
@@ -465,11 +471,3 @@ bool _isObjectLike(SchemaObject schema) =>
     schema is ObjectSchema ||
     schema is AllOfSchema ||
     schema is OneOfSchema;
-
-/// Unwraps an anonymous single-member `allOf` (the OpenAPI 3.0 `nullable`
-/// pattern, `allOf: [$ref]`) to the schema carrying the type.
-SchemaObject _effective(SchemaObject schema) => switch (schema) {
-  AllOfSchema() when schema.name == null && schema.schemas.length == 1 =>
-    schema.schemas.first,
-  _ => schema,
-};

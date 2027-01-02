@@ -174,8 +174,8 @@ void main() {
           r'${Uri.encodeComponent(day.toIso8601String().substring(0, 10))}',
         ),
       );
-      expect(api, contains('since?.toIso8601String().substring(0, 10)'));
-      expect(api, contains('callback?.toString()'));
+      expect(api, contains('since.toIso8601String().substring(0, 10)'));
+      expect(api, contains('callback.toString()'));
     });
 
     test('a date branch of a oneOf is wrapped as <Union>Date', () {

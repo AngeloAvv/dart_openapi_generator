@@ -357,10 +357,13 @@ bool isBytesSchema(SchemaObject schema) => switch (aliasTarget(schema)) {
 };
 
 /// Whether [schema] is raw binary content (see [PrimitiveSchema.isBinary]),
-/// or an array of it.
-bool isBinarySchema(SchemaObject schema) => switch (schema) {
-  PrimitiveSchema() => schema.isBinary,
-  ArraySchema(:final items) => items is PrimitiveSchema && items.isBinary,
+/// an array of it, or an alias of either.
+bool isBinarySchema(SchemaObject schema) => switch (aliasTarget(schema)) {
+  PrimitiveSchema(:final isBinary) => isBinary,
+  ArraySchema(:final items) => switch (aliasTarget(items)) {
+    PrimitiveSchema(:final isBinary) => isBinary,
+    _ => false,
+  },
   _ => false,
 };
 
@@ -443,6 +446,17 @@ bool _isValueBranch(SchemaObject variant) {
 /// Follow single-member aliases without flattening object compositions.
 SchemaObject aliasTarget(SchemaObject schema) => switch (schema) {
   AllOfSchema(schemas: [final member]) => aliasTarget(member),
+  _ => schema,
+};
+
+/// [schema] without the one-member `allOf` a reference is parsed into
+/// (`allOf: [$ref]`, `anyOf: [$ref, null]`), which has no name or the one of its
+/// target. A component that wraps another has a name of its own and is kept.
+/// The nullability of the wrapper is not carried over.
+SchemaObject referencedSchema(SchemaObject schema) => switch (schema) {
+  AllOfSchema(:final name, schemas: [final member])
+      when name == null || name == member.name =>
+    referencedSchema(member),
   _ => schema,
 };
 

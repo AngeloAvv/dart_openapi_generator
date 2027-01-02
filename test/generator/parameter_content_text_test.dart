@@ -30,7 +30,7 @@ void main() {
     test('a date-time text header is sent as ISO-8601 text', () {
       final source = requestSource(service('stamps'), 'stamped');
       expect(source, contains("'X-Since': xSince.toIso8601String()"));
-      expect(source, contains('xUntil?.toIso8601String()'));
+      expect(source, contains('xUntil.toIso8601String()'));
     });
 
     test('a date text header is sent as date-only text', () {
@@ -38,7 +38,7 @@ void main() {
       expect(source, isNot(contains("'X-Day': xDay,")));
       expect(source, isNot(contains("'X-Other-Day': xOtherDay,")));
       expect(source, contains('xDay.toIso8601String().substring(0, 10)'));
-      expect(source, contains('xOtherDay?.toIso8601String().substring(0, 10)'));
+      expect(source, contains('xOtherDay.toIso8601String().substring(0, 10)'));
     });
 
     test('a strong-typed text header imports its type', () {

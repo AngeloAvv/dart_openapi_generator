@@ -892,20 +892,21 @@ final class OperationParser {
 
       // Only surviving parameters claim names. Cache the result so operations
       // inheriting the same path parameter share a single model.
+      late final schema =
+          usedSchema is Map
+              ? _schemaParser.parseParameter(
+                Map<String, dynamic>.from(usedSchema),
+                schemaPointer,
+                owner,
+                name,
+              )
+              : const PrimitiveSchema(primitiveType: 'string');
       late final parameter = ParameterObject(
         name: name,
         location: location,
         description: description ?? _refSiblingDescription(usedSchema),
         required: required,
-        schema:
-            usedSchema is Map
-                ? _schemaParser.parseParameter(
-                  Map<String, dynamic>.from(usedSchema),
-                  schemaPointer,
-                  owner,
-                  name,
-                )
-                : const PrimitiveSchema(primitiveType: 'string'),
+        schema: schema,
         style: style,
         explode: explode,
         contentMediaType: contentMediaType,
@@ -917,13 +918,25 @@ final class OperationParser {
         isNullable:
             location != 'path' &&
             usedSchema is Map &&
-            usedSchema[r'$ref'] is String &&
-            usedSchema['nullable'] == true,
+            (usedSchema[r'$ref'] is String && usedSchema['nullable'] == true ||
+                _isNullableValueReference(schema)),
       );
       params[(name, location)] = () => parameter;
     }
     return params;
   }
+
+  /// Whether [schema] is `anyOf: [$ref, null]`, or a nullable `allOf: [$ref]`,
+  /// around a scalar, an enum or an array: a value that `null` can stand for.
+  static bool _isNullableValueReference(SchemaObject schema) =>
+      schema is AllOfSchema &&
+      schema.name != null &&
+      schema.isNullable &&
+      !identical(referencedSchema(schema), schema) &&
+      switch (aliasTarget(schema)) {
+        PrimitiveSchema() || EnumSchema() || ArraySchema() => true,
+        _ => false,
+      };
 
   /// The description written next to the `$ref` of a parameter [schema], never
   /// the one of the component it references.

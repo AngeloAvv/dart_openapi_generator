@@ -193,7 +193,7 @@ final class ServiceGenerator {
           ops.any(
             (op) => op.parameters.any(
               (p) =>
-                  _isJsonParam(p) ||
+                  _isJsonParam(p) && !_isDecimalText(p.schema) ||
                   _isQuerystringForm(p) ||
                   _isUntypedQuerystringForm(p),
             ),
@@ -404,8 +404,10 @@ final class ServiceGenerator {
   /// inspecting the first schema in the list.
   void _addParamSchemaImport(SchemaObject schema, Set<String> importSet) {
     final effective = _effectiveSchema(schema);
+    // An array component is typed as a `List`: only its items need an import.
     if (effective is ArraySchema) {
       _addParamSchemaImport(effective.items, importSet);
+      return;
     }
     if (effective.name == null) return;
     // PrimitiveSchema aliases (e.g. LocalDate → String) have no generated model file.
@@ -2081,6 +2083,7 @@ final class ServiceGenerator {
     required bool isUndecoded,
     required Expression source,
     required Expression Function(Expression) wrap,
+    bool isNeverNull = false,
   }) {
     Code returns(Expression value) => wrap(value).returned.statement;
     // An untyped response is whatever the server sent, `null` included.
@@ -2128,17 +2131,18 @@ final class ServiceGenerator {
 
     return [
       declareFinal('data').assign(source).statement,
-      ifStatement(
-        refer('data').equalTo(literalNull),
-        then: Block.of([
-          if (returnType.isNullable)
-            returns(literalNull)
-          else
-            refer(
-              'StateError',
-            ).call([literalString(errorMsg)]).thrown.statement,
-        ]),
-      ),
+      if (!isNeverNull)
+        ifStatement(
+          refer('data').equalTo(literalNull),
+          then: Block.of([
+            if (returnType.isNullable)
+              returns(literalNull)
+            else
+              refer(
+                'StateError',
+              ).call([literalString(errorMsg)]).thrown.statement,
+          ]),
+        ),
       // Untyped items: whatever the server sent, `null` included.
       if (isList && innerType == 'Object?')
         returns(refer('data'))
@@ -2390,6 +2394,16 @@ final class ServiceGenerator {
     _ => false,
   };
 
+  /// Whether the JSON text of [schema], a `type: number` Decimal or a list of
+  /// them, is made of its digits alone, without `jsonEncode`.
+  bool _isDecimalText(SchemaObject schema) => switch (_effectiveSchema(
+    schema,
+  )) {
+    ArraySchema(:final items) => _isDecimalText(items),
+    PrimitiveSchema() => _hasJsonNumberDecimal(schema),
+    _ => false,
+  };
+
   /// The expression writing [value], of [schema], as JSON text, with every
   /// `type: number` Decimal as a JSON number.
   String _jsonText(
@@ -2511,41 +2525,21 @@ final class ServiceGenerator {
         return CodeExpression(Code('($wire)'));
       }
     }
-    // An optional parameter is only read once it is known not to be null.
+    // An optional parameter is only read once it is known not to be null, so
+    // no access below is null-aware.
     if (_mapWire(p.schema, dart, false, 0) case final wire?) {
       return CodeExpression(Code(wire));
     }
     // A transport stringifies query values with toString(), which for a DateTime emits
     // "2026-08-18 10:00:00.000" instead of an ISO-8601 instant.
-    if (_effectiveSchema(p.schema) case PrimitiveSchema(
-      :final primitiveType,
-      :final format,
-    ) when _scalars.isStrong(primitiveType, format)) {
-      // `dart?` makes the whole chain null-aware for an optional parameter.
-      return CodeExpression(
-        Code(
-          _scalars.text(
-            primitiveType,
-            format,
-            // The one of bytes, an extension, would warn about a `?.` on a
-            // parameter known not to be null.
-            p.isAlwaysSent || _scalars.isBytes(primitiveType, format)
-                ? dart
-                : '$dart?',
-          )!,
-        ),
-      );
+    if (_strongText(p.schema, dart) case final text?) {
+      return CodeExpression(Code(text));
     }
     if (_paramIsDateTime(p.schema)) {
-      return p.isAlwaysSent
-          ? refer(dart).property('toIso8601String').call([])
-          : refer(dart).nullSafeProperty('toIso8601String').call([]);
+      return refer(dart).property('toIso8601String').call([]);
     }
-    final needsJson = _paramNeedsToJson(p.schema);
-    if (!needsJson) return refer(dart);
-    return p.isAlwaysSent
-        ? refer(dart).property('toJson').call([])
-        : refer(dart).nullSafeProperty('toJson').call([]);
+    if (!_paramNeedsToJson(p.schema)) return refer(dart);
+    return refer(dart).property('toJson').call([]);
   }
 
   // ---------------------------------------------------------------------------
@@ -3413,6 +3407,9 @@ final class ServiceGenerator {
       );
       return targetClass;
     }
+    // A reference is typed after its target, which may have no class.
+    final target = referencedSchema(schema);
+    if (!identical(target, schema)) return _paramBaseType(target);
     return switch (schema) {
       PrimitiveSchema(:final primitiveType, :final format)
           when _scalars.isStrong(primitiveType, format) =>
@@ -3547,19 +3544,14 @@ final class ServiceGenerator {
       .replaceAll('\n', r'\n')
       .replaceAll('\r', r'\r');
 
-  /// Unwraps anonymous compositions and references to scalar or array aliases.
-  /// Named compositions with a generated class keep their own representation.
-  SchemaObject _effectiveSchema(SchemaObject schema) {
-    if (schema is! AllOfSchema || schema.schemas.isEmpty) return schema;
-    final member = _effectiveSchema(schema.schemas.first);
-    if (schema.name == null ||
-        (schema.schemas.length == 1 &&
-            schema.name == schema.schemas.single.name &&
-            (member is PrimitiveSchema || member is ArraySchema))) {
-      return member;
-    }
-    return schema;
-  }
+  /// Unwraps anonymous compositions and reference wrappers (see
+  /// [referencedSchema]). Named compositions keep their own representation.
+  SchemaObject _effectiveSchema(SchemaObject schema) =>
+      switch (referencedSchema(schema)) {
+        AllOfSchema(name: null, schemas: [final first, ...]) =>
+          _effectiveSchema(first),
+        final target => target,
+      };
 
   /// Whether [schema] already produces a Dart `String`, i.e. needs no
   /// conversion before [Uri.encodeComponent].

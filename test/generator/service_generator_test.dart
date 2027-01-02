@@ -2203,7 +2203,7 @@ void main() {
       );
       final src = _source(doc, 'services/event_api.dart');
       expect(src, contains('since.toIso8601String()'));
-      expect(src, contains('until?.toIso8601String()'));
+      expect(src, contains('until.toIso8601String()'));
     });
   });
 
