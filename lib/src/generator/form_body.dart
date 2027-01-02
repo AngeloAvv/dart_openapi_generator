@@ -231,7 +231,11 @@ final class FormBodyEncoder {
       }
       final access = 'body.${p.fieldName}';
       final value = p.isNullable ? '$access!' : access;
-      final schema = referencedSchema(p.schema);
+      // A file, or a list of them, whatever component declares it.
+      final schema =
+          isBinarySchema(p.schema)
+              ? aliasTarget(p.schema)
+              : referencedSchema(p.schema);
       // Nested lists and maps can hold Dart values that `jsonEncode`
       // cannot write: its wire form is taken from the codec of the body.
       String? wire;

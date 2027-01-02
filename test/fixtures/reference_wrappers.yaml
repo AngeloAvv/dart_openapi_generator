@@ -57,6 +57,7 @@ paths:
                 box: {$ref: '#/components/schemas/Box'}
                 file: {$ref: '#/components/schemas/File'}
                 files: {$ref: '#/components/schemas/Files'}
+                uploads: {$ref: '#/components/schemas/Uploads'}
             encoding:
               typed: {contentType: text/plain}
       responses: {'204': {description: ok}}
@@ -114,6 +115,7 @@ paths:
                 box: {allOf: [{$ref: '#/components/schemas/Box'}]}
                 file: {allOf: [{$ref: '#/components/schemas/File'}]}
                 files: {allOf: [{$ref: '#/components/schemas/Files'}]}
+                uploads: {allOf: [{$ref: '#/components/schemas/Uploads'}]}
             encoding:
               typed: {contentType: text/plain}
       responses: {'204': {description: ok}}
@@ -171,6 +173,7 @@ paths:
                 box: {anyOf: [{$ref: '#/components/schemas/Box'}, {type: 'null'}]}
                 file: {anyOf: [{$ref: '#/components/schemas/File'}, {type: 'null'}]}
                 files: {anyOf: [{$ref: '#/components/schemas/Files'}, {type: 'null'}]}
+                uploads: {anyOf: [{$ref: '#/components/schemas/Uploads'}, {type: 'null'}]}
             encoding:
               typed: {contentType: text/plain}
       responses: {'204': {description: ok}}
@@ -195,6 +198,7 @@ components:
     Blob: {type: string, format: byte}
     Tags: {type: array, items: {type: string}}
     File: {type: string, format: binary}
+    Uploads: {allOf: [{type: array, items: {type: string, format: binary}}]}
     Files: {type: array, items: {allOf: [{$ref: '#/components/schemas/File'}]}}
     Sort: {type: string, enum: [asc, desc]}
     Box: {type: object, properties: {label: {type: string}}}

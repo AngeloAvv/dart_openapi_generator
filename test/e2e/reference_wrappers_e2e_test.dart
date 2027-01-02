@@ -69,9 +69,9 @@ void main() {
 
       test('multipart properties are sent as with a plain reference', () {
         final plain = sent('plain form')['parts']! as List<Object?>;
-        // One part for each property, and for each of the two tags and files.
-        expect(plain, hasLength(18));
-        for (final name in ['a.bin', 'b.bin', 'c.bin']) {
+        // One part for each property, and for each of the two items of a list.
+        expect(plain, hasLength(20));
+        for (final name in ['a.bin', 'b.bin', 'c.bin', 'd.bin', 'e.bin']) {
           expect(plain, contains(contains('filename="$name"')));
         }
         expect(sent('allOf form')['parts'], plain);

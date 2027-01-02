@@ -161,6 +161,7 @@ Future<void> main(List<String> args, SendPort port) async {
         box: Box(label: 'l'),
         file: file('a.bin'),
         files: [file('b.bin'), file('c.bin')],
+        uploads: [file('d.bin'), file('e.bin')],
       ),
     ),
   );
@@ -183,6 +184,7 @@ Future<void> main(List<String> args, SendPort port) async {
         box: Box(label: 'l'),
         file: file('a.bin'),
         files: [file('b.bin'), file('c.bin')],
+        uploads: [file('d.bin'), file('e.bin')],
       ),
     ),
   );
@@ -205,6 +207,7 @@ Future<void> main(List<String> args, SendPort port) async {
         box: Box(label: 'l'),
         file: file('a.bin'),
         files: [file('b.bin'), file('c.bin')],
+        uploads: [file('d.bin'), file('e.bin')],
       ),
     ),
   );
