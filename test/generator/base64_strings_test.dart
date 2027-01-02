@@ -35,6 +35,7 @@ components:
             - {type: array, items: {type: string, format: byte}}
             - {type: string, format: byte}
         bad: {type: string, format: byte, default: '!'}
+        padded: {type: string, format: byte, default: 'AB=='}
         good: {type: string, format: byte, default: aGk}
     UrlModel:
       type: object
@@ -75,6 +76,9 @@ components:
     expect(model, contains("json['good'] : 'aGk'"));
     expect(model, isNot(contains("json['bad'] : '!'")));
     expect(warnings, contains(contains('bad')));
+    // Only a real decoding sees the padding bits.
+    expect(model, isNot(contains("json['padded'] : 'AB=='")));
+    expect(warnings, contains(contains('padded')));
   });
 
   test('both alphabets in one map are one type', () {

@@ -225,6 +225,7 @@ A `type: string` with `format: byte`, or with `contentEncoding: base64` or `base
 are generated as without it, and `format: binary` is not affected.
 
 ```yaml
+required: [signature, token]
 properties:
   signature: {type: string, format: byte}
   token: {type: string, contentEncoding: base64url}

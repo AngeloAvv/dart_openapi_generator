@@ -87,6 +87,14 @@ void main() {
         }
       });
 
+      test('an interceptor restores the path prefix of a proxy', () {
+        expectUrls('proxy', {
+          'root': '/proxy$root',
+          'network': 'http://other.example.com/api/network',
+          'none': '/proxy/v1/none',
+        });
+      });
+
       test('a relative or empty base URL is not joined twice', () {
         // Dio takes no relative base URL outside a browser.
         final bases =

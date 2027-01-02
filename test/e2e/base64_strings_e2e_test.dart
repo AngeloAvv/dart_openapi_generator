@@ -164,6 +164,21 @@ void main() {
         expect(parts, isNot(contains('filename')));
       });
 
+      test('bytes nested in a map-only form are base64 text', () {
+        expect(
+          result('multipart map sent'),
+          contains('name="outer[inner]"\r\n\r\naGk=\r\n'),
+        );
+        final parts = result('multipart objects sent')! as String;
+        expect(parts, contains('name="outer[b]"\r\n\r\naGk=\r\n'));
+        expect(parts, contains('name="outer[u]"\r\n\r\neW8=\r\n'));
+      });
+
+      test('bytes in a union that also takes a list stay bytes', () {
+        expect(result('union one'), '"/w=="');
+        expect(result('union many'), '["/w=="]');
+      });
+
       test('stream items are decoded', () {
         expect(result('lines'), 'hi,yo');
       });

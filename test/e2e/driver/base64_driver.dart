@@ -211,6 +211,39 @@ Future<void> main(List<String> args, SendPort port) async {
   );
   out['multipart sent'] = sent;
 
+  // Bytes under the values of a map-only form.
+  await run(
+    'multipart map',
+    () => api.sendMultipartMap(
+      SendMultipartMapRequest(
+        additionalProperties: {
+          'outer': {'inner': text('hi')},
+        },
+      ),
+    ),
+  );
+  out['multipart map sent'] = sent;
+  await run(
+    'multipart objects',
+    () => api.sendMultipartObjects(
+      SendMultipartObjectsRequest(
+        additionalProperties: {
+          'outer': SendMultipartObjectsRequestValue(
+            b: text('hi'),
+            u: SendMultipartObjectsRequestValueUbytes(text('yo')),
+          ),
+        },
+      ),
+    ),
+  );
+  out['multipart objects sent'] = sent;
+
+  // Bytes in a union that also takes a list, written as JSON text.
+  final one = Uint8List.fromList([255]);
+  await run('union params', () => api.getUnionParams(one: one, many: [one]));
+  out['union one'] = received.uri.queryParameters['one'];
+  out['union many'] = received.uri.queryParameters['many'];
+
   // Stream items.
   answer(200, '"aGk="\n"eW8"\n', 'application/jsonl');
   await run(

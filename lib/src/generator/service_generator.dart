@@ -2454,7 +2454,9 @@ final class ServiceGenerator {
         if (branch is PrimitiveSchema && _hasJsonNumberDecimal(branch))
           '$value is ${_paramBaseType(branch)} ? $value.toString() : ',
       if (items.any(_hasJsonNumberDecimal))
-        "$value is List ? '[' + $value.map(($item) => "
+        // Bytes are a List too, but their text is the one of `jsonEncode`.
+        "${branches.any(isBytesSchema) ? '$value is! Uint8List && ' : ''}"
+            "$value is List ? '[' + $value.map(($item) => "
             "${_unionJsonText(item, items, depth + 1)}).join(',') + ']' : ",
       if (values.any(_hasJsonNumberDecimal))
         '$value is Map ? ${_mapJsonText(value, branches, depth)} : ',
@@ -3107,7 +3109,7 @@ final class ServiceGenerator {
         // Bytes are encoded by `toJson()`, which is the map too.
         final isEncoded =
             additionalProperties is SchemaObject &&
-            _holdsBytes(additionalProperties);
+            _layout.jsonMayHoldBytes(additionalProperties);
         final map = _formMapExpr(
           isEncoded ? 'toJson()' : 'additionalProperties',
           isMultipart,
@@ -3215,11 +3217,6 @@ final class ServiceGenerator {
       ),
     );
   }
-
-  bool _holdsBytes(SchemaObject schema) => switch (aliasTarget(schema)) {
-    ArraySchema(:final items) => _holdsBytes(items),
-    _ => isBytesSchema(schema),
-  };
 
   /// The body of a form sent as a map: `body` itself, or its [member] when
   /// given.

@@ -169,6 +169,38 @@ final class ModelLayout {
     return visit(schema);
   }
 
+  /// Whether the JSON of [schema] may hold base64 text, at any depth: what a
+  /// `Uint8List` is only turned into by a `toJson()` or a wire conversion.
+  bool jsonMayHoldBytes(SchemaObject schema) {
+    final visited = Set<SchemaObject>.identity();
+    bool visit(Object? schema) {
+      if (schema is! SchemaObject || !visited.add(schema)) return false;
+      if (isCyclicRef(schema)) {
+        return visit(_schemas[cyclicRefTargetName(schema)]);
+      }
+      // The value of a discriminated base is one of its subtypes.
+      final name = schema.name;
+      if (name != null &&
+          oneOfPlan
+              .branchesOf(name)
+              .whereType<ReusedRefBranch>()
+              .any((branch) => visit(_schemas[branch.specName]))) {
+        return true;
+      }
+      return switch (schema) {
+        PrimitiveSchema(:final isBytes) => isBytes,
+        ArraySchema(:final items) => visit(items),
+        ObjectSchema(:final properties, :final additionalProperties) =>
+          properties.any((p) => visit(p.schema)) || visit(additionalProperties),
+        AllOfSchema(:final schemas) => schemas.any(visit),
+        OneOfSchema(:final variants) => variants.any(visit),
+        _ => false,
+      };
+    }
+
+    return visit(schema);
+  }
+
   /// `null` unless [schema] refers back to an array component; otherwise
   /// whether that component accepts `null`. Its typedef cannot be recursive,
   /// so the list stays as received from there on.

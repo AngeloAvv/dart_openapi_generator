@@ -727,7 +727,8 @@ final class DefaultDecoder {
   /// Whether the generated decoder of bytes takes [text].
   static bool _isBase64(String text) {
     try {
-      base64.normalize(text.replaceAll(RegExp(r'\s'), ''));
+      // Decoded too: `normalize` does not check the padding bits.
+      base64Decode(base64.normalize(text.replaceAll(RegExp(r'\s'), '')));
       return true;
     } on FormatException {
       return false;

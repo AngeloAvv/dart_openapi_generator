@@ -130,6 +130,59 @@ paths:
             schema: {$ref: '#/components/schemas/FormMap'}
       responses:
         '204': {description: ok}
+  /multipart-map:
+    post:
+      operationId: sendMultipartMap
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties:
+                type: object
+                additionalProperties: {type: string, format: byte}
+  /multipart-objects:
+    post:
+      operationId: sendMultipartObjects
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties:
+                type: object
+                properties:
+                  b: {type: string, format: byte}
+                  u:
+                    oneOf:
+                      - {type: string, format: byte}
+                      - {type: integer}
+  /union-params:
+    get:
+      operationId: getUnionParams
+      parameters:
+        - name: one
+          in: query
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - {type: string, format: byte}
+                  - {type: array, items: {type: number, format: decimal}}
+        - name: many
+          in: query
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  oneOf:
+                    - {type: string, format: byte}
+                    - {type: array, items: {type: number, format: decimal}}
+      responses:
+        '204': {description: ok}
   /multipart:
     post:
       operationId: sendMultipart

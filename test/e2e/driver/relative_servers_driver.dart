@@ -22,6 +22,7 @@ Future<void> main(List<String> args, SendPort port) async {
   Future<void> run(String base, {required bool send}) async {
     final transport = DioTransport.create(baseUrl: base);
     late Uri resolved;
+    var isLocal = true;
     final api =
         ApiClient(
           transport: transport,
@@ -30,7 +31,9 @@ Future<void> main(List<String> args, SendPort port) async {
               // A copy keeps the server.
               final copy = request.withHeader('x-copy', '1');
               resolved = transport.resolve(copy);
-              if (!send) throw StateError('not sent');
+              // Only what stays on the local server is sent.
+              isLocal = send && resolved.host == '127.0.0.1';
+              if (!isLocal) throw StateError('not sent');
               return next(copy);
             }),
           ],
@@ -47,17 +50,15 @@ Future<void> main(List<String> args, SendPort port) async {
       'absolute': api.absolute,
     };
     for (final MapEntry(:key, :value) in calls.entries) {
-      // Only what stays on the local server is sent.
-      final isSent = send && key != 'network' && key != 'absolute';
       final label = '${base.replaceFirst(origin, '')} $key';
       received = '';
       try {
         await value();
       } on ApiException catch (e) {
-        if (isSent) out['$label error'] = '$e';
+        if (isLocal) out['$label error'] = '$e';
       }
       out['$label resolved'] = '$resolved'.replaceFirst(origin, '');
-      if (isSent) out['$label sent'] = received;
+      if (isLocal) out['$label sent'] = received;
     }
   }
 
@@ -71,6 +72,39 @@ Future<void> main(List<String> args, SendPort port) async {
       // Dio takes no relative base URL outside a browser.
       out['$base error'] = '${error.runtimeType}';
     }
+  }
+
+  // The interceptor of the CHANGELOG, for a reverse proxy under `/proxy`.
+  final transport = DioTransport.create(baseUrl: '$origin/proxy/v1');
+  late Uri resolved;
+  final api =
+      ApiClient(
+        transport: transport,
+        interceptors: [
+          ApiInterceptor.from(
+            (request, next) => next(switch (request.server) {
+              final server?
+                  when server.startsWith('/') && !server.startsWith('//') =>
+                request.copyWith(server: '/proxy$server'),
+              _ => request,
+            }),
+          ),
+          ApiInterceptor.from((request, next) {
+            resolved = transport.resolve(request);
+            throw StateError('not sent');
+          }),
+        ],
+      ).default_;
+  for (final MapEntry(:key, :value)
+      in {
+        'root': () => api.rootRelative('a/b', q: 'x y', r: 'c//d:e'),
+        'network': api.network,
+        'none': api.none,
+      }.entries) {
+    try {
+      await value();
+    } on ApiException catch (_) {}
+    out['proxy $key'] = '$resolved'.replaceFirst(origin, '');
   }
 
   await server.close(force: true);
