@@ -611,6 +611,8 @@ final class SchemaParser {
         parts.add(
           _admitsNull(_refResolver.valueAt(target, pointer), target, seen),
         );
+        // Only a cycle is skipped: another branch may reference the target too.
+        seen.remove(target);
       }
     }
     for (final key in const ['anyOf', 'oneOf']) {

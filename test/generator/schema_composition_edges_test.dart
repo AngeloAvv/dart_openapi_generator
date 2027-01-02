@@ -925,6 +925,47 @@ void main() {
       expect(result, {'base': null});
     });
 
+    for (final (order, reversed) in [('first', false), ('second', true)]) {
+      test('a target two branches reference, nullable one $order', () async {
+        final branches = [
+          _ref('N', {
+            ..._object({'a': _string}),
+          }),
+          _ref('N', {
+            'properties': {'b': _string},
+          }),
+        ];
+        final result = await _evaluate({
+          'N': nullable,
+          'Base': {
+            'properties': {'common': _string},
+            'anyOf': reversed ? branches.reversed.toList() : branches,
+          },
+          'Holder': {
+            ..._object({'base': _ref('Base', extra)}),
+            'required': ['base'],
+          },
+        }, "Holder.fromJson({'base': null}).toJson()");
+        expect(result, {'base': null});
+      });
+    }
+
+    test('a branch referencing its own union terminates', () async {
+      final generated = await _generate({
+        'Base': {
+          'anyOf': [
+            _ref('Base', extra),
+            {
+              ..._object({'a': _string}),
+              'type': ['object', 'null'],
+            },
+          ],
+        },
+        'Holder': _object({'base': _ref('Base', extra)}),
+      });
+      expect(generated.files, contains('models/holder.dart'));
+    });
+
     test('the value round-trips', () async {
       final result = await _evaluate({
         'Base': nullable,
