@@ -164,18 +164,28 @@ final class ModelGenerator {
       }
       if (body.isEmpty) continue;
       imports.addAll(_scalars.usedImports);
+      final helpers = _scalars.helpersIn(
+        Library(
+          (lib) => lib.body.addAll(body),
+        ).accept(DartEmitter()).toString(),
+      );
+      if (helpers.isNotEmpty) {
+        imports.addAll(['dart:convert', 'dart:typed_data']);
+      }
 
       result['models/$file'] = emitLibrary(
         Library((lib) {
-          // Package imports come before the relative ones.
+          // `dart:` imports come first, then package and relative ones.
+          int rank(String url) =>
+              url.startsWith('dart:')
+                  ? 0
+                  : url.startsWith('package:')
+                  ? 1
+                  : 2;
           final sorted =
               imports.toList()..sort(
                 (a, b) =>
-                    a.startsWith('package:') == b.startsWith('package:')
-                        ? a.compareTo(b)
-                        : a.startsWith('package:')
-                        ? -1
-                        : 1,
+                    rank(a) == rank(b) ? a.compareTo(b) : rank(a) - rank(b),
               );
           for (final imp in sorted) {
             lib.directives.add(Directive.import(imp));
@@ -191,6 +201,7 @@ final class ModelGenerator {
           if (_needsMapFromJson) lib.body.add(_mapFromJsonMethod());
           if (_needsIntFromJson) lib.body.add(intFromJsonMethod());
           if (_needsDecimalToJson) lib.body.add(_decimalToJsonMethod());
+          lib.body.addAll(helpers);
           lib.body.addAll(body);
         }),
       );
@@ -566,7 +577,7 @@ final class ModelGenerator {
         if (allProps.any((p) => p.isFile)) '../api_transport.dart',
       },
       needsUndefined: needsUndefined,
-      needsDeepEquals: allProps.any((p) => p.isListType || p.isMapType),
+      needsDeepEquals: allProps.any((p) => p.isDeep),
     );
   }
 
@@ -1005,7 +1016,7 @@ final class ModelGenerator {
                 final p = iv.$2;
                 final isLast = iv.$1 == props.length - 1;
                 final suffix = isLast ? '' : ' &&';
-                if (p.isListType || p.isMapType) {
+                if (p.isDeep) {
                   return '    _deepEquals(${p.fieldName}, other.${p.fieldName})$suffix';
                 } else {
                   return '    ${p.fieldName} == other.${p.fieldName}$suffix';
@@ -1038,7 +1049,7 @@ final class ModelGenerator {
         m.body = Code('runtimeType.hashCode');
       } else if (props.length == 1) {
         final p = props.first;
-        if (p.isListType || p.isMapType) {
+        if (p.isDeep) {
           m.body = Code('_deepHash(${p.fieldName})');
         } else {
           m.body = Code('${p.fieldName}.hashCode');
@@ -1046,7 +1057,7 @@ final class ModelGenerator {
       } else {
         final hashLines = <String>[];
         for (final p in props) {
-          if (p.isListType || p.isMapType) {
+          if (p.isDeep) {
             hashLines.add('  _deepHash(${p.fieldName}),');
           } else {
             hashLines.add('  ${p.fieldName},');
@@ -1562,7 +1573,7 @@ final class ModelGenerator {
     // Value-holding variants for branches that cannot implement the wrapper.
     for (final v in valueVariants) {
       final valueProp = _resolveValueProp(specName, v.schema);
-      if (valueProp.isListType || valueProp.isMapType) needsDeepEquals = true;
+      if (valueProp.isDeep) needsDeepEquals = true;
       _addImportForSchema(selfFile, v.schema, imports);
       body.add(
         _withDescription(
@@ -1778,7 +1789,7 @@ final class ModelGenerator {
           );
           m.lambda = true;
           final cmp =
-              valueProp.isListType || valueProp.isMapType
+              valueProp.isDeep
                   ? '_deepEquals(value, other.value)'
                   : 'value == other.value';
           m.body = Code(
@@ -1794,9 +1805,7 @@ final class ModelGenerator {
           m.returns = refer('int');
           m.lambda = true;
           m.body = Code(
-            valueProp.isListType || valueProp.isMapType
-                ? '_deepHash(value)'
-                : 'value.hashCode',
+            valueProp.isDeep ? '_deepHash(value)' : 'value.hashCode',
           );
         }),
       );
@@ -2997,6 +3006,11 @@ final class _ResolvedProp {
   final bool dateTimeIsTimestamp;
   final bool isListOfGenerated;
   final bool isMapOfGenerated;
+
+  /// Whether `==` and `hashCode` have to look inside the value: a list, a map
+  /// or bytes.
+  bool get isDeep =>
+      isListType || isMapType || schema != null && isBytesSchema(schema!);
 
   /// A `required` `writeOnly` property: the field is nullable, since a
   /// response omits it, but the caller must still supply it.

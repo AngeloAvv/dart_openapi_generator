@@ -1,9 +1,12 @@
+import 'package:code_builder/code_builder.dart';
+
 import '../date_type.dart';
 import '../decimal_type.dart';
+import '../model/schema_object.dart';
 import '../uuid_type.dart';
 
-/// The Dart types that stand for `format: uuid`, `decimal`, `date` and `uri`,
-/// and how they are read from and written to JSON.
+/// The Dart types that stand for `format: uuid`, `decimal`, `date`, `uri` and
+/// base64 strings, and how they are read from and written to JSON.
 ///
 /// Every method takes the schema's `type` and `format` and answers null when
 /// the schema is not one the configured options turn into a strong type, so a
@@ -48,36 +51,81 @@ final class StrongScalars {
   bool isUri(String type, String? format) =>
       type == 'string' && (format == 'uri' || format == 'uri-reference');
 
+  /// Whether [type]/[format] is a base64 string, read as a `Uint8List`.
+  bool isBytes(String type, String? format) =>
+      type == 'string' && (format == base64Format || format == base64UrlFormat);
+
   /// Whether [type]/[format] is mapped to a strong type.
   bool isStrong(String type, String? format) =>
       _isUuid(type, format) ||
       _isDecimal(type, format) ||
       _isDate(type, format) ||
-      isUri(type, format);
+      isUri(type, format) ||
+      isBytes(type, format);
 
-  /// The package import of the strong type of [type]/[format], without
-  /// recording it; null for the types of `dart:core`.
+  /// The import of the strong type of [type]/[format], without recording it;
+  /// null for the types of `dart:core`.
   String? importOf(String type, String? format) =>
       _isUuid(type, format)
           ? uuidImport
           : _isDecimal(type, format)
           ? decimalImport
+          : isBytes(type, format)
+          ? 'dart:typed_data'
           : null;
 
-  /// The package imports of the strong types named by the generated [source].
-  /// The same word in a comment or in the text of a string, such as a doc, a
-  /// path or a key, is not a type.
-  List<String> importsIn(String source) {
+  /// The members of the generated extension on `Uint8List`, by name, and the
+  /// `dart:convert` function each one calls.
+  static const _encoders = {
+    '_toBase64': 'base64Encode',
+    '_toBase64Url': 'base64UrlEncode',
+  };
+
+  /// The file-level declarations the generated [source] calls.
+  List<Code> helpersIn(String source) {
     final code = _codeOf(source);
-    bool names(String type) =>
-        RegExp('(?<![\\w\$])$type(?![\\w\$])').hasMatch(code);
+    final encoders = [
+      for (final MapEntry(:key, :value) in _encoders.entries)
+        if (_names(code, key)) 'String $key() => $value(this);',
+    ];
     return [
-      if (decimalType == DecimalType.decimal && names('Decimal')) decimalImport,
-      if (uuidType == UuidType.uuidValue && names('UuidValue')) uuidImport,
+      if (encoders.isNotEmpty)
+        Code('extension on Uint8List { ${encoders.join()} }'),
+      if (_names(code, '_bytesFromJson'))
+        const Code(
+          '/// The bytes of a base64 string: either alphabet, padded or not, '
+          'with or\n'
+          '/// without line breaks.\n'
+          'Uint8List _bytesFromJson(Object? value) => base64Decode('
+          r"base64.normalize((value as String).replaceAll(RegExp(r'\s'), '')),"
+          ');',
+        ),
     ];
   }
 
-  /// `UuidValue`, `Decimal`, `DateTime` or `Uri`.
+  static bool _names(String code, String name) =>
+      RegExp('(?<![\\w\$])$name(?![\\w\$])').hasMatch(code);
+
+  /// The imports of the strong types named by the generated [source], and of
+  /// what its [helpersIn] need. The same word in a comment or in the text of a
+  /// string, such as a doc, a path or a key, is not a type.
+  List<String> importsIn(String source) {
+    final code = _codeOf(source);
+    final hasHelpers = [
+      ..._encoders.keys,
+      '_bytesFromJson',
+    ].any((name) => _names(code, name));
+    return [
+      if (hasHelpers) 'dart:convert',
+      if (hasHelpers || _names(code, 'Uint8List')) 'dart:typed_data',
+      if (decimalType == DecimalType.decimal && _names(code, 'Decimal'))
+        decimalImport,
+      if (uuidType == UuidType.uuidValue && _names(code, 'UuidValue'))
+        uuidImport,
+    ];
+  }
+
+  /// `UuidValue`, `Decimal`, `DateTime`, `Uri` or `Uint8List`.
   String? dartType(String type, String? format) {
     if (!isStrong(type, format)) return null;
     final import = importOf(type, format);
@@ -88,6 +136,8 @@ final class StrongScalars {
         ? 'Decimal'
         : _isDate(type, format)
         ? 'DateTime'
+        : isBytes(type, format)
+        ? 'Uint8List'
         : 'Uri';
   }
 
@@ -103,6 +153,7 @@ final class StrongScalars {
       return "DateTime.parse(($access as String) + 'T00:00:00Z')";
     }
     if (isUri(type, format)) return 'Uri.parse($access as String)';
+    if (isBytes(type, format)) return '_bytesFromJson($access)';
     // A `type: number` arrives as an int or a double; `toString()` keeps the
     // digits the server sent, where `toDouble()` would round them.
     return type == 'string'
@@ -116,6 +167,7 @@ final class StrongScalars {
     if (_isUuid(type, format)) return '$access.uuid';
     if (_isDate(type, format)) return _dateText(access);
     if (isUri(type, format)) return '$access.toString()';
+    if (isBytes(type, format)) return _base64Text(format, access);
     return type == 'string' ? '$access.toString()' : '$access.toDouble()';
   }
 
@@ -123,8 +175,13 @@ final class StrongScalars {
   /// query parameter, a form field).
   String? text(String type, String? format, String access) {
     if (!isStrong(type, format)) return null;
+    if (isBytes(type, format)) return _base64Text(format, access);
     return _isDate(type, format) ? _dateText(access) : '$access.toString()';
   }
+
+  /// An [access] ending in `?` stays null-aware.
+  String _base64Text(String? format, String access) =>
+      '$access.${format == base64UrlFormat ? '_toBase64Url' : '_toBase64'}()';
 
   /// A `date` is written as `yyyy-MM-dd`.
   String _dateText(String access) =>

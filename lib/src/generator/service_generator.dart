@@ -301,15 +301,25 @@ final class ServiceGenerator {
     final strongImports = _scalars.importsIn(source);
     final needsIntFromJson = source.contains('_intFromJson(');
     final needsWithoutNulls = source.contains('_withoutNulls');
+    final helpers = _scalars.helpersIn(source);
     if (strongImports.isEmpty && !needsIntFromJson && !needsWithoutNulls) {
       return source;
     }
+    bool isDart(String url) => url.startsWith('dart:');
+    final allDartImports = {...dartImports, ...strongImports.where(isDart)};
     return emitLibrary(
       withImports.rebuild((lib) {
-        lib.directives.insertAll(dartImports.length, [
-          for (final imp in strongImports.toList()..sort())
-            Directive.import(imp),
-        ]);
+        final others = lib.directives.build().skip(dartImports.length).toList();
+        lib.directives
+          ..clear()
+          ..addAll([
+            for (final imp in allDartImports.toList()..sort())
+              Directive.import(imp),
+            for (final imp in strongImports.toList()..sort())
+              if (!isDart(imp)) Directive.import(imp),
+            ...others,
+          ]);
+        lib.body.addAll(helpers);
         if (needsIntFromJson) lib.body.add(intFromJsonMethod());
         if (needsWithoutNulls) lib.body.add(withoutNullsMethod());
       }),
@@ -2014,6 +2024,8 @@ final class ServiceGenerator {
                 'path': CodeExpression(
                   Code(hasReservedQuery ? 'requestPath' : pathExpr),
                 ),
+                if (_relativeServer(op) case final server?)
+                  'server': CodeExpression(Code(dartStringLiteral(server))),
                 if (hasReservedQuery || hasOrdinaryQuery)
                   'queryParameters': refer('queryParameters'),
                 'headers':
@@ -2442,7 +2454,9 @@ final class ServiceGenerator {
         if (branch is PrimitiveSchema && _hasJsonNumberDecimal(branch))
           '$value is ${_paramBaseType(branch)} ? $value.toString() : ',
       if (items.any(_hasJsonNumberDecimal))
-        "$value is List ? '[' + $value.map(($item) => "
+        // Bytes are a List too, but their text is the one of `jsonEncode`.
+        "${branches.any(isBytesSchema) ? '$value is! Uint8List && ' : ''}"
+            "$value is List ? '[' + $value.map(($item) => "
             "${_unionJsonText(item, items, depth + 1)}).join(',') + ']' : ",
       if (values.any(_hasJsonNumberDecimal))
         '$value is Map ? ${_mapJsonText(value, branches, depth)} : ',
@@ -2477,6 +2491,11 @@ final class ServiceGenerator {
         (_paramIsDateTime(p.schema) || _paramIsDate(p.schema))) {
       return _qpValueExpr(p, names);
     }
+    // Bytes go out as text, not as the list they are.
+    if (p.contentMediaType != null &&
+        isBytesSchema(_effectiveSchema(p.schema))) {
+      return CodeExpression(Code(_strongText(p.schema, names[p]!)!));
+    }
     if (p.contentMediaType != null) {
       return _classlessUnion(p.schema) == null
           ? refer(names[p]!)
@@ -2508,7 +2527,11 @@ final class ServiceGenerator {
           _scalars.text(
             primitiveType,
             format,
-            p.isAlwaysSent ? dart : '$dart?',
+            // The one of bytes, an extension, would warn about a `?.` on a
+            // parameter known not to be null.
+            p.isAlwaysSent || _scalars.isBytes(primitiveType, format)
+                ? dart
+                : '$dart?',
           )!,
         ),
       );
@@ -3083,8 +3106,12 @@ final class ServiceGenerator {
             declared.every((p) => p.specName != 'additionalProperties')) {
       // A model that is nothing but a map sends that map.
       if (properties.isEmpty) {
+        // Bytes are encoded by `toJson()`, which is the map too.
+        final isEncoded =
+            additionalProperties is SchemaObject &&
+            _layout.jsonMayHoldBytes(additionalProperties);
         final map = _formMapExpr(
-          'additionalProperties',
+          isEncoded ? 'toJson()' : 'additionalProperties',
           isMultipart,
           required,
           withoutNulls: !isMultipart && _layout.jsonMayHoldNull(formSchema),
@@ -3458,9 +3485,19 @@ final class ServiceGenerator {
   // Path interpolation
   // ---------------------------------------------------------------------------
 
-  /// The path of the request: the interpolated path, made absolute
-  /// with the first of the operation's own `servers` (declared on the
-  /// operation or its path item) so it does not follow the client's base URL.
+  /// The first of the operation's own `servers` (declared on the operation or
+  /// its path item) when it is a relative reference: the transport resolves it
+  /// against its base URL. Null when there is none.
+  String? _relativeServer(OperationItem op) {
+    final url = op.servers.firstOrNull?.defaultUrl ?? '';
+    return url.isEmpty || _urlScheme.hasMatch(url) ? null : url;
+  }
+
+  static final _urlScheme = RegExp(r'^[a-zA-Z][a-zA-Z0-9+.-]*:');
+
+  /// The path of the request: the interpolated path, made absolute with the
+  /// server of the operation when that one is absolute, so it does not follow
+  /// the client's base URL. See [_relativeServer] for a relative one.
   String _requestPath(
     OperationItem op,
     List<ParameterObject> pathParams,
@@ -3469,7 +3506,7 @@ final class ServiceGenerator {
   }) {
     final path = _interpolatePath(op.path, pathParams, names);
     final own = servers ?? op.servers;
-    if (own.isEmpty) return path;
+    if (own.isEmpty || !_urlScheme.hasMatch(own.first.defaultUrl)) return path;
     var server = own.first.defaultUrl;
     while (server.endsWith('/')) {
       server = server.substring(0, server.length - 1);

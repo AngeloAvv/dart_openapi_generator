@@ -166,7 +166,7 @@ void main() {
         final src = files['models/upload_avatar_request.dart']!;
         expect(src, contains('final ApiMultipartFile image;'));
         expect(src, contains('final List<ApiMultipartFile>? previews;'));
-        expect(src, contains('final String? signature;'));
+        expect(src, contains('final Uint8List? signature;'));
         expect(src, contains('final String? caption;'));
       },
     );

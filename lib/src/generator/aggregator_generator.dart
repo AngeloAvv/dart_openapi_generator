@@ -485,6 +485,14 @@ _transport = ApiTransport.intercepted(
     return methods;
   }
 
+  static const _hasAuthorization = "request.header('Authorization') != null";
+
+  static const _keepsAuthorization = [
+    '///',
+    '/// An `Authorization` header already on the request is kept: the one the',
+    '/// caller passes, or the one of an interceptor before this one.',
+  ];
+
   /// A helper returning an interceptor that [change]s, on its way, the
   /// `request` of every operation that requires `scheme`. The requirements are
   /// the `security` entry of the request's `extra`, written by the service of
@@ -498,6 +506,7 @@ _transport = ApiTransport.intercepted(
     List<String> docs = const [],
     List<Parameter> options = const [],
     bool isAsync = false,
+    String? keeps,
   }) => Method((m) {
     m.docs.addAll([
       '/// Returns an [ApiInterceptor] that adds $adds to the requests',
@@ -512,7 +521,8 @@ _transport = ApiTransport.intercepted(
     m.optionalParameters.addAll([...options, _schemeParameter(schemeName)]);
     m.body = Code(
       'ApiInterceptor.from((request, next) ${isAsync ? 'async ' : ''}{ '
-      'if (!request.requires(scheme)) return next(request);\n$change })',
+      '${keeps == null ? 'if (!request.requires(scheme)) return next(request);' : 'if (!request.requires(scheme) || $keeps) { return next(request); }'}'
+      '\n$change })',
     );
   });
 
@@ -533,6 +543,8 @@ _transport = ApiTransport.intercepted(
     adds: 'a Bearer token',
     schemeName: schemeName,
     parameters: [_parameter('token')],
+    docs: _keepsAuthorization,
+    keeps: _hasAuthorization,
     change:
         r"return next(request.withHeader('Authorization', 'Bearer $token'));",
   );
@@ -548,7 +560,9 @@ _transport = ApiTransport.intercepted(
       '/// throws, the request is not sent: the generated methods throw an',
       '/// `ApiTransportException` of kind `unknown`, whose `cause` is the error.',
       '/// Obtaining the token (login flows) is up to you.',
+      ..._keepsAuthorization,
     ],
+    keeps: _hasAuthorization,
     parameters: [
       _parameter(
         'tokenProvider',
@@ -569,6 +583,12 @@ _transport = ApiTransport.intercepted(
     schemeName: schemeName,
     parameters: [_parameter('apiKey')],
     options: [_option('headerName', defaultHeaderName)],
+    docs: const [
+      '///',
+      '/// When [headerName] is `Authorization`, one already on the request is',
+      '/// kept.',
+    ],
+    keeps: "headerName.toLowerCase() == 'authorization' && $_hasAuthorization",
     change: 'return next(request.withHeader(headerName, apiKey));',
   );
 
@@ -587,6 +607,8 @@ _transport = ApiTransport.intercepted(
     adds: 'HTTP Basic auth',
     schemeName: schemeName,
     parameters: [_parameter('username'), _parameter('password')],
+    docs: _keepsAuthorization,
+    keeps: _hasAuthorization,
     change:
         r"""final credentials = base64.encode(utf8.encode('$username:$password'));
       return next(request.withHeader('Authorization', 'Basic $credentials'));""",

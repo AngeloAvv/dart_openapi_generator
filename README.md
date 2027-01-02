@@ -205,7 +205,7 @@ Each method receives:
 - Path parameters as positional required arguments (in path-template order)
 - Required request body as a positional required argument named `body` (optional body → named `body`), typed and encoded according to its media type — see [Request and response media types](#request-and-response-media-types)
 - Query parameters as named arguments (`required` or optional matching the spec)
-- Header parameters as named arguments typed from their schema (`int?`, an enum, `List<int>?`, ...)
+- Header parameters as named arguments typed from their schema (`int?`, an enum, `List<int>?`, ...). `Accept`, `Content-Type` and `Authorization` are always optional: omitted, the media type and the auth interceptor set them; passed, the value wins
 - Override parameters: `cancelToken`, `headers`, `extra`, `validateStatus`
 - `onSendProgress` (omitted for GET, HEAD, DELETE, OPTIONS)
 - `onReceiveProgress` (omitted for HEAD and DELETE)
@@ -377,7 +377,7 @@ final client = MyApiClient(
 | `$ref` | Local YAML and JSON files, including chains and JSON Pointers, for schemas, parameters, request bodies, responses, headers, callbacks, links and path items. See [Splitting a spec across files](#splitting-a-spec-across-files) |
 | Names | Any spec name becomes a valid, unique Dart identifier: non-identifier characters (`.`, `@`, `$`, ...) separate words, a leading digit is prefixed, collisions (with each other, with generated members, with Dart core types or with generated classes and files) get a numeric suffix or a trailing `_`; models and services do not import `package:dio`, so its exports (`Response`, `Options`, ...) never collide with a schema; wire names are kept |
 | Primitive types | `string`, `integer`, `number`, `boolean` |
-| Formats | `date-time` → `DateTime` (via `date_time_converter`); `uuid` → `UuidValue` (via `uuid_type`); `decimal` → `Decimal` (via `decimal_type`); `date` → `DateTime` at UTC midnight (via `date_type`); `uri` and `uri-reference` → `Uri`; in a `multipart/form-data` body, `binary` (3.0) and `contentMediaType` (3.1) → `ApiMultipartFile`; all other formats ignored |
+| Formats | `date-time` → `DateTime` (via `date_time_converter`); `uuid` → `UuidValue` (via `uuid_type`); `decimal` → `Decimal` (via `decimal_type`); `date` → `DateTime` at UTC midnight (via `date_type`); `uri` and `uri-reference` → `Uri`; `byte`, or a `contentEncoding` of `base64` or `base64url` → `Uint8List`, encoded and decoded by the client; in a `multipart/form-data` body, `binary` (3.0) and `contentMediaType` (3.1) → `ApiMultipartFile`; all other formats ignored |
 | `type: null` | Parsed as `NullSchema`; top-level null schemas produce no file; as a response the method returns `Future<void>`, as a JSON request body it sends `null` |
 | `nullable: true` (3.0) | Supported |
 | `type: [T, 'null']` (3.1) | Supported |
@@ -405,12 +405,12 @@ final client = MyApiClient(
 | `oneOf` without `discriminator` | Sealed class + `fromJson` that tries each variant, in descending order of required and then declared property counts, with ties (including overlapping scalars) in spec order |
 | `anyOf` | Generated like `oneOf` (without a `discriminator`, variants are tried in descending order of required and then declared property counts, with ties (including overlapping scalars) in spec order); `{type: 'null'}` branches make the result nullable — a property, an array item, a map value or a response body |
 | `servers` | `servers[0]` with its variable defaults is the default base URL; every server is listed in `static const List<String> servers`, and a server with `variables` gets a `static String serverN({...})` builder (typed enum for variables with `enum`) |
-| `servers` on a path item or an operation | The operation is sent to the first of those servers (variable defaults substituted), ignoring the client's `baseUrl` |
+| `servers` on a path item or an operation | The operation is sent to the first of those servers (variable defaults substituted). An absolute one ignores the client's `baseUrl`; a relative one is resolved against it (RFC 3986), so `/v2` replaces its path |
 | `securitySchemes` | `bearer`, `basic`, `apiKey` (header and query), `oauth2` and `openIdConnect` (bearer token from an async provider; no login flows); `mutualTLS` is configured on the HTTP client, see [Authentication](docs/advanced.mdx) |
 | `security` (document and operation level) | Supported: each operation's requirements (override, `security: []`, alternatives, optional `{}`, combined schemes) decide which auth interceptors apply |
 | Path parameters | Supported; `style` (`simple`, `label`, `matrix`) and `explode` honoured for primitives, arrays and objects, each piece URI-encoded via `Uri.encodeComponent` |
 | Query parameters | Supported (required and optional); `style` (`form`, `spaceDelimited`, `pipeDelimited`, `deepObject`) and `explode` honoured, arrays typed from `items`; `allowReserved` keeps RFC 3986 reserved characters unencoded, except `#`, `&` and `+` |
-| Header parameters | Supported (required and optional); typed from the schema and serialized with the `simple` style |
+| Header parameters | Supported (required and optional); typed from the schema and serialized with the `simple` style. `Accept`, `Content-Type` and `Authorization` are optional, and a passed value wins |
 | Parameters with `content` (path, query, header, cookie) | Typed from the media type's schema; `application/json` is sent JSON-encoded, `text/*` as is, other media types warned about |
 | Cookie parameters | Supported (required and optional); sent in one `Cookie` header, `form` style (`explode` honoured), values percent-encoded; not sent on Flutter web |
 | Request body (JSON) | `application/json`, `; charset=…` and `*/*+json` resolved to a typed `body` parameter |

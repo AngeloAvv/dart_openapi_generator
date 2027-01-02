@@ -43,6 +43,11 @@ ExampleApiClient.bearerAuth(partnerToken, scheme: 'partnerBearer'),
 The `extra` you pass to a method is merged over the generated one, so it can override
 `security` for a single call.
 
+An `Authorization` header already on the request is kept, in any case: the one passed to a method,
+as a typed argument or in `headers`, wins over the interceptor. The same holds for an API key whose
+header is `Authorization`. Of two interceptors writing it, the first one wins. API keys in other
+headers or in the query replace what is there.
+
 ### Bearer Token
 
 Emitted when the spec declares `type: http, scheme: bearer`. The factory returns an
@@ -61,7 +66,10 @@ Generated factory:
 ```dart
 static ApiInterceptor bearerAuth(String token, {String scheme = 'bearer'}) =>
     ApiInterceptor.from((request, next) {
-      if (!request.requires(scheme)) return next(request);
+      if (!request.requires(scheme) ||
+          request.header('Authorization') != null) {
+        return next(request);
+      }
       return next(request.withHeader('Authorization', 'Bearer $token'));
     });
 ```
@@ -90,7 +98,11 @@ Generated factory:
 static ApiInterceptor apiKeyAuth(String apiKey,
         {String headerName = 'X-Api-Key', String scheme = 'apiKey'}) =>
     ApiInterceptor.from((request, next) {
-      if (!request.requires(scheme)) return next(request);
+      if (!request.requires(scheme) ||
+          headerName.toLowerCase() == 'authorization' &&
+              request.header('Authorization') != null) {
+        return next(request);
+      }
       return next(request.withHeader(headerName, apiKey));
     });
 ```
@@ -140,7 +152,8 @@ asynchronous token provider and sets `Authorization: Bearer <token>` on the requ
 the scheme. Getting the token (login, authorization code, refresh) is not generated: the
 provider is yours.
 
-The provider is called for every request that requires the scheme, so it can hand out a cached
+The provider is called for every request that requires the scheme and has no `Authorization`
+header yet, so it can hand out a cached
 token and refresh it when it expires. It receives the scopes the operation requires, the union
 of the scopes of every `security` requirement that names the scheme:
 
@@ -490,7 +503,8 @@ does not, the method still ends at once, and the response is discarded when it a
 ```dart
 class FakeTransport implements ApiTransport {
   @override
-  Uri resolve(ApiRequest request) => Uri.parse('https://fake${request.path}');
+  Uri resolve(ApiRequest request) =>
+      Uri.parse(request.pathUnder('https://fake'));
 
   @override
   Future<ApiRawResponse> send(ApiRequest request) async => ApiRawResponse(
@@ -506,6 +520,10 @@ class FakeTransport implements ApiTransport {
 
 final users = await ExampleApiClient(transport: FakeTransport()).users.listUsers();
 ```
+
+`request.path` does not include a relative [server](/generated-code#servers) of the operation, which
+is in `request.server`: `request.pathUnder(baseUrl)` applies it. A `path` that does not start with
+a scheme is then still relative to your base URL only when `server` is null.
 
 `data` is what the `responseType` of the request asks for: a decoded JSON value, a `String`, a
 `Uint8List` or a `Stream<List<int>>`. A transport throws an `ApiResponseException` for a status it
@@ -530,6 +548,7 @@ does not accept, after the `validateStatus` of the request.
 | `string` / `number` + `format: decimal` | `Decimal`, or `String`/`double` (`num` in an [inline map](/generated-code#inline-maps)) with [`decimal_type: string`](/options-reference#uuid_type-and-decimal_type) |
 | `string` + `format: date` | `DateTime` at UTC midnight, or `String` with [`date_type: string`](/options-reference#date_type-1) |
 | `string` + `format: uri` / `uri-reference` | `Uri` |
+| `string` + `format: byte`, or `contentEncoding: base64` / `base64url` (3.1+) | `Uint8List` ([base64](/generated-code#base64-strings)); an enum and other encodings stay as they are |
 | `enum` (string, integer, number, boolean values) | Supported |
 | `allOf` (flat merge of object members, including multi-level inheritance) | Supported |
 | `properties`, `required`, `allOf`, ... beside `oneOf` / `anyOf` | Supported; combined with every object variant ([keywords beside a union](/generated-code#keywords-beside-a-union)) |
@@ -561,7 +580,7 @@ does not accept, after the `validateStatus` of the request.
 | `in: path` parameters | Supported (positional, URL-encoded) |
 | `in: query` parameters | Supported (required → named required, optional → named optional) |
 | `in: querystring` parameters (OpenAPI 3.2) | Supported — sent as the whole query string according to the `content` media type: form objects as one pair per property (arrays repeat the name, nested objects are JSON), JSON and text percent-encoded. A form `encoding` object is ignored. Default query parameters of the `Dio` you inject are still appended, unless a form pair has the same name (a JSON or text value suppresses none) |
-| `in: header` parameters | Supported (optional `String?` named params merged at runtime) |
+| `in: header` parameters | Supported — typed named params merged at runtime; `Accept`, `Content-Type` and `Authorization` are always optional |
 | `in: cookie` parameters | Supported — typed named params, sent in one `Cookie` header (`form` style, percent-encoded); not sent on Flutter web |
 | `requestBody` with a JSON media type (`application/json`, `; charset=…`, `*/*+json`) | Supported — typed `body` |
 | `requestBody` with `application/x-www-form-urlencoded` content | Supported — typed `body`, url-encoded (see [Generated Code](/generated-code#request-bodies)) |

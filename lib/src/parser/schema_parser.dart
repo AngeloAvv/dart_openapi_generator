@@ -408,7 +408,7 @@ final class SchemaParser {
         name: name,
         description: _descriptionOf(raw, name),
         primitiveType: effectiveType,
-        format: raw['format'] as String?,
+        format: _formatOf(raw, effectiveType),
         contentMediaType: raw['contentMediaType'] as String?,
         contentEncoding: raw['contentEncoding'] as String?,
         isNullable: isNullable,
@@ -1626,7 +1626,20 @@ final class SchemaParser {
     'uri-reference',
     'uuid',
     'decimal',
+    base64Format,
   };
+
+  /// The `format` of a primitive: a string with a base64 `contentEncoding` is
+  /// one of bytes, except a `format: binary` one.
+  static String? _formatOf(Map<dynamic, dynamic> raw, String type) {
+    final format = raw['format'] as String?;
+    if (type != 'string' || format == 'binary') return format;
+    return switch ('${raw['contentEncoding']}'.toLowerCase()) {
+      'base64url' => base64UrlFormat,
+      'base64' => base64Format,
+      _ => format,
+    };
+  }
 
   /// Keywords that never change the Dart type of a schema.
   static const _annotationKeywords = {
@@ -2145,6 +2158,8 @@ final class SchemaParser {
     return switch (schema) {
       EnumSchema(:final enumType, :final values) =>
         namesEnums ? ['enum', enumType, values] : enumType,
+      // Both alphabets are one Dart type.
+      PrimitiveSchema(isBytes: true) => [schema.primitiveType, base64Format],
       PrimitiveSchema(:final primitiveType, :final format) =>
         _typedFormats.contains(format)
             ? [primitiveType, format]
