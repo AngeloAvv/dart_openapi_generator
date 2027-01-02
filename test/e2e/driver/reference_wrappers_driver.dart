@@ -59,6 +59,8 @@ Future<void> main(List<String> args, SendPort port) async {
   final link = Uri.parse('https://example.com/a b');
   final bytes = Uint8List.fromList([251, 255, 254]);
   const tags = ['a', 'b'];
+  ApiMultipartFile file(String name) =>
+      ApiMultipartFile.fromBytes(utf8.encode(name), filename: name);
 
   out['plain parameters'] = await capture(
     () => api.plainParameters(
@@ -157,6 +159,8 @@ Future<void> main(List<String> args, SendPort port) async {
         sort: Sort.desc,
         typed: 't',
         box: Box(label: 'l'),
+        file: file('a.bin'),
+        files: [file('b.bin'), file('c.bin')],
       ),
     ),
   );
@@ -177,6 +181,8 @@ Future<void> main(List<String> args, SendPort port) async {
         sort: Sort.desc,
         typed: 't',
         box: Box(label: 'l'),
+        file: file('a.bin'),
+        files: [file('b.bin'), file('c.bin')],
       ),
     ),
   );
@@ -197,6 +203,8 @@ Future<void> main(List<String> args, SendPort port) async {
         sort: Sort.desc,
         typed: 't',
         box: Box(label: 'l'),
+        file: file('a.bin'),
+        files: [file('b.bin'), file('c.bin')],
       ),
     ),
   );

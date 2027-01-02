@@ -357,10 +357,13 @@ bool isBytesSchema(SchemaObject schema) => switch (aliasTarget(schema)) {
 };
 
 /// Whether [schema] is raw binary content (see [PrimitiveSchema.isBinary]),
-/// or an array of it.
-bool isBinarySchema(SchemaObject schema) => switch (schema) {
-  PrimitiveSchema() => schema.isBinary,
-  ArraySchema(:final items) => items is PrimitiveSchema && items.isBinary,
+/// an array of it, or an alias of either.
+bool isBinarySchema(SchemaObject schema) => switch (aliasTarget(schema)) {
+  PrimitiveSchema(:final isBinary) => isBinary,
+  ArraySchema(:final items) => switch (aliasTarget(items)) {
+    PrimitiveSchema(:final isBinary) => isBinary,
+    _ => false,
+  },
   _ => false,
 };
 

@@ -421,7 +421,8 @@ final class ModelGenerator {
         continue;
       }
       final schema = p.schema;
-      if (schema == null) continue;
+      // A file is an ApiMultipartFile, whatever component it refers to.
+      if (schema == null || p.isFile) continue;
       _addImportForSchema(selfFile, schema, imports);
     }
     return imports.toList()..sort();
@@ -1887,7 +1888,7 @@ final class ModelGenerator {
       final isFile = multipartBody && isBinarySchema(prop.schema);
       final dartType =
           isFile
-              ? (prop.schema is ArraySchema
+              ? (aliasTarget(prop.schema) is ArraySchema
                   ? 'List<ApiMultipartFile>'
                   : 'ApiMultipartFile')
               : isAny

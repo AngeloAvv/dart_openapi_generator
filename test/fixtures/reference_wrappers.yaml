@@ -55,6 +55,8 @@ paths:
                 sort: {$ref: '#/components/schemas/Sort'}
                 typed: {$ref: '#/components/schemas/Code'}
                 box: {$ref: '#/components/schemas/Box'}
+                file: {$ref: '#/components/schemas/File'}
+                files: {$ref: '#/components/schemas/Files'}
             encoding:
               typed: {contentType: text/plain}
       responses: {'204': {description: ok}}
@@ -110,6 +112,8 @@ paths:
                 sort: {allOf: [{$ref: '#/components/schemas/Sort'}]}
                 typed: {allOf: [{$ref: '#/components/schemas/Code'}]}
                 box: {allOf: [{$ref: '#/components/schemas/Box'}]}
+                file: {allOf: [{$ref: '#/components/schemas/File'}]}
+                files: {allOf: [{$ref: '#/components/schemas/Files'}]}
             encoding:
               typed: {contentType: text/plain}
       responses: {'204': {description: ok}}
@@ -165,6 +169,8 @@ paths:
                 sort: {anyOf: [{$ref: '#/components/schemas/Sort'}, {type: 'null'}]}
                 typed: {anyOf: [{$ref: '#/components/schemas/Code'}, {type: 'null'}]}
                 box: {anyOf: [{$ref: '#/components/schemas/Box'}, {type: 'null'}]}
+                file: {anyOf: [{$ref: '#/components/schemas/File'}, {type: 'null'}]}
+                files: {anyOf: [{$ref: '#/components/schemas/Files'}, {type: 'null'}]}
             encoding:
               typed: {contentType: text/plain}
       responses: {'204': {description: ok}}
@@ -188,6 +194,8 @@ components:
     Link: {type: string, format: uri}
     Blob: {type: string, format: byte}
     Tags: {type: array, items: {type: string}}
+    File: {type: string, format: binary}
+    Files: {type: array, items: {allOf: [{$ref: '#/components/schemas/File'}]}}
     Sort: {type: string, enum: [asc, desc]}
     Box: {type: object, properties: {label: {type: string}}}
     Labels:
