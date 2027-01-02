@@ -404,6 +404,11 @@ extension _ResponseGeneration on ServiceGenerator {
     final shape = _shapeOf(returnType, kind);
     final isJson = kind == _ResponseKind.json;
     final undecoded = _isRaw(success);
+    final nullIsEmpty =
+        emptyString &&
+        isJson &&
+        _isPlainString(returnType) &&
+        !returnType.isNullable;
     final source = _bodySource(
       'response.data',
       kind: kind,
@@ -412,11 +417,7 @@ extension _ResponseGeneration on ServiceGenerator {
       emptyIsNull:
           isJson &&
           !_takesEmptyText(returnType, response.schema, parsesEmpty: undecoded),
-      nullIsEmpty:
-          emptyString &&
-          isJson &&
-          _isPlainString(returnType) &&
-          !returnType.isNullable,
+      nullIsEmpty: nullIsEmpty,
     );
     // Text read from bytes is never null.
     if (kind == _ResponseKind.text &&
@@ -428,6 +429,7 @@ extension _ResponseGeneration on ServiceGenerator {
       isUndecoded: kind == _ResponseKind.text || kind == _ResponseKind.bytes,
       source: source,
       wrap: wrap ?? (value) => value,
+      isNeverNull: nullIsEmpty,
     );
   }
 

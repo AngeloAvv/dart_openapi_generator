@@ -446,6 +446,17 @@ SchemaObject aliasTarget(SchemaObject schema) => switch (schema) {
   _ => schema,
 };
 
+/// [schema] without the one-member `allOf` a reference is parsed into
+/// (`allOf: [$ref]`, `anyOf: [$ref, null]`), which has no name or the one of its
+/// target. A component that wraps another has a name of its own and is kept.
+/// The nullability of the wrapper is not carried over.
+SchemaObject referencedSchema(SchemaObject schema) => switch (schema) {
+  AllOfSchema(:final name, schemas: [final member])
+      when name == null || name == member.name =>
+    referencedSchema(member),
+  _ => schema,
+};
+
 /// Whether [schema] is an array, or an alias of one in [schemas]: an alias
 /// inside a cycle only holds the cyclic reference to its target.
 bool isArrayComponent(SchemaObject schema, Map<String, SchemaObject> schemas) {

@@ -3008,9 +3008,12 @@ final class _ResolvedProp {
   final bool isMapOfGenerated;
 
   /// Whether `==` and `hashCode` have to look inside the value: a list, a map
-  /// or bytes.
+  /// or bytes, behind a reference too.
   bool get isDeep =>
-      isListType || isMapType || schema != null && isBytesSchema(schema!);
+      isListType ||
+      isMapType ||
+      schema != null &&
+          (isBytesSchema(schema!) || aliasTarget(schema!) is ArraySchema);
 
   /// A `required` `writeOnly` property: the field is nullable, since a
   /// response omits it, but the caller must still supply it.

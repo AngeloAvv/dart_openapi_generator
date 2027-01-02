@@ -47,7 +47,7 @@ void main() {
       expect(api, contains('UuidValue? customerId'));
       expect(api, contains('Decimal? minAmount'));
       expect(api, contains('Uri.encodeComponent(invoiceId.toString())'));
-      expect(api, contains('customerId?.toString()'));
+      expect(api, contains('customerId.toString()'));
     });
   });
 

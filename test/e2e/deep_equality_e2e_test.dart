@@ -24,4 +24,29 @@ void main(List<String> args, SendPort port) {
       [true, true, false],
     );
   });
+
+  test('a list behind a reference wrapper compares by value', () async {
+    final generated = await generateFixture('reference_wrappers.yaml');
+    expect(
+      await runGeneratedSource(generated.files, r"""
+import 'dart:isolate';
+import 'generated/generated.dart';
+
+void main(List<String> args, SendPort port) {
+  Labels read(String property, String tag) => Labels.fromJson({
+    property: [tag],
+  });
+  port.send([
+    for (final property in ['plain', 'all', 'any'])
+      [
+        read(property, 'a') == read(property, 'a'),
+        read(property, 'a').hashCode == read(property, 'a').hashCode,
+        read(property, 'a') == read(property, 'b'),
+      ],
+  ]);
+}
+"""),
+      List.filled(3, [true, true, false]),
+    );
+  });
 }

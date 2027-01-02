@@ -1,0 +1,198 @@
+# Every form of a reference to a component without a class: the plain `$ref`,
+# `allOf` and `anyOf` with `null` must be sent alike.
+openapi: 3.1.0
+info: {title: Reference wrappers, version: "1"}
+paths:
+  /plain/{id}:
+    get:
+      operationId: plainParameters
+      tags: [items]
+      parameters:
+        - {name: id, in: path, required: true, schema: {$ref: '#/components/schemas/Id'}}
+        - {name: code, in: query, schema: {$ref: '#/components/schemas/Code'}}
+        - {name: count, in: query, schema: {$ref: '#/components/schemas/Count'}}
+        - {name: ratio, in: query, schema: {$ref: '#/components/schemas/Ratio'}}
+        - {name: flag, in: query, schema: {$ref: '#/components/schemas/Flag'}}
+        - {name: day, in: query, schema: {$ref: '#/components/schemas/Day'}}
+        - {name: moment, in: query, schema: {$ref: '#/components/schemas/Moment'}}
+        - {name: id, in: query, schema: {$ref: '#/components/schemas/Id'}}
+        - {name: amount, in: query, schema: {$ref: '#/components/schemas/Amount'}}
+        - {name: link, in: query, schema: {$ref: '#/components/schemas/Link'}}
+        - {name: blob, in: query, schema: {$ref: '#/components/schemas/Blob'}}
+        - {name: tags, in: query, schema: {$ref: '#/components/schemas/Tags'}}
+        - {name: sort, in: query, schema: {$ref: '#/components/schemas/Sort'}}
+        - {name: X-Code, in: header, schema: {$ref: '#/components/schemas/Code'}}
+        - {name: X-Day, in: header, schema: {$ref: '#/components/schemas/Day'}}
+        - {name: X-Blob, in: header, schema: {$ref: '#/components/schemas/Blob'}}
+        - {name: X-Tags, in: header, schema: {$ref: '#/components/schemas/Tags'}}
+        - {name: X-Sort, in: header, schema: {$ref: '#/components/schemas/Sort'}}
+        - {name: cCode, in: cookie, schema: {$ref: '#/components/schemas/Code'}}
+        - {name: cAmount, in: cookie, schema: {$ref: '#/components/schemas/Amount'}}
+        - {name: must, in: query, required: true, schema: {$ref: '#/components/schemas/Code'}}
+        - {name: filter, in: query, content: {application/json: {schema: {$ref: '#/components/schemas/Day'}}}}
+      responses: {'204': {description: ok}}
+    post:
+      operationId: plainForm
+      tags: [items]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                code: {$ref: '#/components/schemas/Code'}
+                count: {$ref: '#/components/schemas/Count'}
+                ratio: {$ref: '#/components/schemas/Ratio'}
+                flag: {$ref: '#/components/schemas/Flag'}
+                day: {$ref: '#/components/schemas/Day'}
+                moment: {$ref: '#/components/schemas/Moment'}
+                id: {$ref: '#/components/schemas/Id'}
+                amount: {$ref: '#/components/schemas/Amount'}
+                link: {$ref: '#/components/schemas/Link'}
+                blob: {$ref: '#/components/schemas/Blob'}
+                tags: {$ref: '#/components/schemas/Tags'}
+                sort: {$ref: '#/components/schemas/Sort'}
+                typed: {$ref: '#/components/schemas/Code'}
+                box: {$ref: '#/components/schemas/Box'}
+            encoding:
+              typed: {contentType: text/plain}
+      responses: {'204': {description: ok}}
+  /allOf/{id}:
+    get:
+      operationId: allOfParameters
+      tags: [items]
+      parameters:
+        - {name: id, in: path, required: true, schema: {allOf: [{$ref: '#/components/schemas/Id'}]}}
+        - {name: code, in: query, schema: {allOf: [{$ref: '#/components/schemas/Code'}]}}
+        - {name: count, in: query, schema: {allOf: [{$ref: '#/components/schemas/Count'}]}}
+        - {name: ratio, in: query, schema: {allOf: [{$ref: '#/components/schemas/Ratio'}]}}
+        - {name: flag, in: query, schema: {allOf: [{$ref: '#/components/schemas/Flag'}]}}
+        - {name: day, in: query, schema: {allOf: [{$ref: '#/components/schemas/Day'}]}}
+        - {name: moment, in: query, schema: {allOf: [{$ref: '#/components/schemas/Moment'}]}}
+        - {name: id, in: query, schema: {allOf: [{$ref: '#/components/schemas/Id'}]}}
+        - {name: amount, in: query, schema: {allOf: [{$ref: '#/components/schemas/Amount'}]}}
+        - {name: link, in: query, schema: {allOf: [{$ref: '#/components/schemas/Link'}]}}
+        - {name: blob, in: query, schema: {allOf: [{$ref: '#/components/schemas/Blob'}]}}
+        - {name: tags, in: query, schema: {allOf: [{$ref: '#/components/schemas/Tags'}]}}
+        - {name: sort, in: query, schema: {allOf: [{$ref: '#/components/schemas/Sort'}]}}
+        - {name: X-Code, in: header, schema: {allOf: [{$ref: '#/components/schemas/Code'}]}}
+        - {name: X-Day, in: header, schema: {allOf: [{$ref: '#/components/schemas/Day'}]}}
+        - {name: X-Blob, in: header, schema: {allOf: [{$ref: '#/components/schemas/Blob'}]}}
+        - {name: X-Tags, in: header, schema: {allOf: [{$ref: '#/components/schemas/Tags'}]}}
+        - {name: X-Sort, in: header, schema: {allOf: [{$ref: '#/components/schemas/Sort'}]}}
+        - {name: cCode, in: cookie, schema: {allOf: [{$ref: '#/components/schemas/Code'}]}}
+        - {name: cAmount, in: cookie, schema: {allOf: [{$ref: '#/components/schemas/Amount'}]}}
+        - {name: must, in: query, required: true, schema: {allOf: [{$ref: '#/components/schemas/Code'}]}}
+        - {name: filter, in: query, content: {application/json: {schema: {allOf: [{$ref: '#/components/schemas/Day'}]}}}}
+      responses: {'204': {description: ok}}
+    post:
+      operationId: allOfForm
+      tags: [items]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                code: {allOf: [{$ref: '#/components/schemas/Code'}]}
+                count: {allOf: [{$ref: '#/components/schemas/Count'}]}
+                ratio: {allOf: [{$ref: '#/components/schemas/Ratio'}]}
+                flag: {allOf: [{$ref: '#/components/schemas/Flag'}]}
+                day: {allOf: [{$ref: '#/components/schemas/Day'}]}
+                moment: {allOf: [{$ref: '#/components/schemas/Moment'}]}
+                id: {allOf: [{$ref: '#/components/schemas/Id'}]}
+                amount: {allOf: [{$ref: '#/components/schemas/Amount'}]}
+                link: {allOf: [{$ref: '#/components/schemas/Link'}]}
+                blob: {allOf: [{$ref: '#/components/schemas/Blob'}]}
+                tags: {allOf: [{$ref: '#/components/schemas/Tags'}]}
+                sort: {allOf: [{$ref: '#/components/schemas/Sort'}]}
+                typed: {allOf: [{$ref: '#/components/schemas/Code'}]}
+                box: {allOf: [{$ref: '#/components/schemas/Box'}]}
+            encoding:
+              typed: {contentType: text/plain}
+      responses: {'204': {description: ok}}
+  /anyOf/{id}:
+    get:
+      operationId: anyOfParameters
+      tags: [items]
+      parameters:
+        - {name: id, in: path, required: true, schema: {anyOf: [{$ref: '#/components/schemas/Id'}, {type: 'null'}]}}
+        - {name: code, in: query, schema: {anyOf: [{$ref: '#/components/schemas/Code'}, {type: 'null'}]}}
+        - {name: count, in: query, schema: {anyOf: [{$ref: '#/components/schemas/Count'}, {type: 'null'}]}}
+        - {name: ratio, in: query, schema: {anyOf: [{$ref: '#/components/schemas/Ratio'}, {type: 'null'}]}}
+        - {name: flag, in: query, schema: {anyOf: [{$ref: '#/components/schemas/Flag'}, {type: 'null'}]}}
+        - {name: day, in: query, schema: {anyOf: [{$ref: '#/components/schemas/Day'}, {type: 'null'}]}}
+        - {name: moment, in: query, schema: {anyOf: [{$ref: '#/components/schemas/Moment'}, {type: 'null'}]}}
+        - {name: id, in: query, schema: {anyOf: [{$ref: '#/components/schemas/Id'}, {type: 'null'}]}}
+        - {name: amount, in: query, schema: {anyOf: [{$ref: '#/components/schemas/Amount'}, {type: 'null'}]}}
+        - {name: link, in: query, schema: {anyOf: [{$ref: '#/components/schemas/Link'}, {type: 'null'}]}}
+        - {name: blob, in: query, schema: {anyOf: [{$ref: '#/components/schemas/Blob'}, {type: 'null'}]}}
+        - {name: tags, in: query, schema: {anyOf: [{$ref: '#/components/schemas/Tags'}, {type: 'null'}]}}
+        - {name: sort, in: query, schema: {anyOf: [{$ref: '#/components/schemas/Sort'}, {type: 'null'}]}}
+        - {name: X-Code, in: header, schema: {anyOf: [{$ref: '#/components/schemas/Code'}, {type: 'null'}]}}
+        - {name: X-Day, in: header, schema: {anyOf: [{$ref: '#/components/schemas/Day'}, {type: 'null'}]}}
+        - {name: X-Blob, in: header, schema: {anyOf: [{$ref: '#/components/schemas/Blob'}, {type: 'null'}]}}
+        - {name: X-Tags, in: header, schema: {anyOf: [{$ref: '#/components/schemas/Tags'}, {type: 'null'}]}}
+        - {name: X-Sort, in: header, schema: {anyOf: [{$ref: '#/components/schemas/Sort'}, {type: 'null'}]}}
+        - {name: cCode, in: cookie, schema: {anyOf: [{$ref: '#/components/schemas/Code'}, {type: 'null'}]}}
+        - {name: cAmount, in: cookie, schema: {anyOf: [{$ref: '#/components/schemas/Amount'}, {type: 'null'}]}}
+        - {name: must, in: query, required: true, schema: {anyOf: [{$ref: '#/components/schemas/Code'}, {type: 'null'}]}}
+        - {name: filter, in: query, content: {application/json: {schema: {anyOf: [{$ref: '#/components/schemas/Day'}, {type: 'null'}]}}}}
+      responses: {'204': {description: ok}}
+    post:
+      operationId: anyOfForm
+      tags: [items]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                code: {anyOf: [{$ref: '#/components/schemas/Code'}, {type: 'null'}]}
+                count: {anyOf: [{$ref: '#/components/schemas/Count'}, {type: 'null'}]}
+                ratio: {anyOf: [{$ref: '#/components/schemas/Ratio'}, {type: 'null'}]}
+                flag: {anyOf: [{$ref: '#/components/schemas/Flag'}, {type: 'null'}]}
+                day: {anyOf: [{$ref: '#/components/schemas/Day'}, {type: 'null'}]}
+                moment: {anyOf: [{$ref: '#/components/schemas/Moment'}, {type: 'null'}]}
+                id: {anyOf: [{$ref: '#/components/schemas/Id'}, {type: 'null'}]}
+                amount: {anyOf: [{$ref: '#/components/schemas/Amount'}, {type: 'null'}]}
+                link: {anyOf: [{$ref: '#/components/schemas/Link'}, {type: 'null'}]}
+                blob: {anyOf: [{$ref: '#/components/schemas/Blob'}, {type: 'null'}]}
+                tags: {anyOf: [{$ref: '#/components/schemas/Tags'}, {type: 'null'}]}
+                sort: {anyOf: [{$ref: '#/components/schemas/Sort'}, {type: 'null'}]}
+                typed: {anyOf: [{$ref: '#/components/schemas/Code'}, {type: 'null'}]}
+                box: {anyOf: [{$ref: '#/components/schemas/Box'}, {type: 'null'}]}
+            encoding:
+              typed: {contentType: text/plain}
+      responses: {'204': {description: ok}}
+  /notes:
+    post:
+      operationId: addNote
+      tags: [notes]
+      responses:
+        '200': {description: ok, content: {application/json: {schema: {type: integer}}}}
+        '201': {description: ok, content: {application/json: {schema: {type: string}}}}
+components:
+  schemas:
+    Code: {type: string}
+    Count: {type: integer}
+    Ratio: {type: number}
+    Flag: {type: boolean}
+    Day: {type: string, format: date}
+    Moment: {type: string, format: date-time}
+    Id: {type: string, format: uuid}
+    Amount: {type: string, format: decimal}
+    Link: {type: string, format: uri}
+    Blob: {type: string, format: byte}
+    Tags: {type: array, items: {type: string}}
+    Sort: {type: string, enum: [asc, desc]}
+    Box: {type: object, properties: {label: {type: string}}}
+    Labels:
+      type: object
+      properties:
+        plain: {$ref: '#/components/schemas/Tags'}
+        all: {allOf: [{$ref: '#/components/schemas/Tags'}]}
+        any: {anyOf: [{$ref: '#/components/schemas/Tags'}, {type: 'null'}]}
