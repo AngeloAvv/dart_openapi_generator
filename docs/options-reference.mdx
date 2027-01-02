@@ -47,12 +47,12 @@ targets:
 
 <Property name="date_time_converter" type="String">
   Strategy for serializing `string` + `format: date-time` schema fields — `'iso8601'` (default) or
-  `'timestamp'`. See [DateTimeConverter](#date_time_converter-1) below.
+  `'timestamp'`. See [DateTimeConverter](#date_time_converter) below.
 </Property>
 
 <Property name="date_type" type="String">
   Dart type of `string` + `format: date` schema fields — `'date_time'` (default) or `'string'`. See
-  [date_type](#date_type-1) below.
+  [date_type](#date_type) below.
 </Property>
 
 <Property name="uuid_type" type="String">
@@ -68,18 +68,18 @@ targets:
 <Property name="model_class_modifier" type="String">
   Class modifier applied to generated model classes — `'final'` (default) or `'none'`. Set it to
   `'none'` if you need to create test doubles for generated models. See
-  [model_class_modifier](#model_class_modifier-1) below.
+  [model_class_modifier](#model_class_modifier) below.
 </Property>
 
 <Property name="unknown_discriminator" type="String">
   What the generated `fromJson` of a `oneOf` (or `anyOf`) with a `discriminator` does with a value it has no
   variant for — `'strict'` (default) or `'lenient'`. See
-  [unknown_discriminator](#unknown_discriminator-1) below.
+  [unknown_discriminator](#unknown_discriminator) below.
 </Property>
 
 <Property name="lenient_unions" type="List<String>">
   Schema names of the unions that are lenient, even when `unknown_discriminator` is `'strict'`.
-  Defaults to none. See [lenient_unions](#lenient_unions-1) below.
+  Defaults to none. See [lenient_unions](#lenient_unions) below.
 </Property>
 
 <Property name="debug_logging" type="bool">
@@ -261,7 +261,7 @@ setUpAll(() {
 
 Controls what the generated `fromJson` of a `oneOf` (or `anyOf`) with a `discriminator` does when the
 discriminator value is not one it has a variant for. Applied to **every** such union; use
-[`lenient_unions`](#lenient_unions-1) to choose them one by one.
+[`lenient_unions`](#lenient_unions) to choose them one by one.
 
 | Value | Unrecognised value | Use it when |
 |-------|--------------------|-------------|
