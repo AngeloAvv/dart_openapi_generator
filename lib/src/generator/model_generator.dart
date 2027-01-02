@@ -113,6 +113,7 @@ final class ModelGenerator {
     _inlineMapValueModels = _layout.inlineMapValueModels;
     _schemas = document.schemas;
     final multipartBodies = multipartBodySchemaNames(document);
+    _multipartBodies = multipartBodies;
     _warnSharedMultipartModels(document, multipartBodies);
     _defaults = DefaultDecoder(
       schemas: document.schemas,
@@ -204,21 +205,19 @@ final class ModelGenerator {
     SpecDocument document,
     Set<String> multipartBodies,
   ) {
-    bool hasFiles(SchemaObject? schema, Set<SchemaObject> visited) {
-      if (schema == null || !visited.add(schema)) return false;
-      return switch (schema) {
-        ObjectSchema(:final properties) => properties.any(
-          (p) => isBinarySchema(p.schema),
-        ),
-        AllOfSchema(:final schemas) => schemas.any((s) => hasFiles(s, visited)),
-        _ => false,
-      };
-    }
+    bool hasFiles(SchemaObject? schema) => switch (schema) {
+      ObjectSchema(:final properties) => properties.any(
+        (p) => isBinarySchema(p.schema),
+      ),
+      AllOfSchema() => flattenAllOf(
+        schema,
+      ).properties.values.any((p) => isBinarySchema(p.schema)),
+      _ => false,
+    };
 
     final withFiles = {
       for (final name in multipartBodies)
-        if (hasFiles(document.schemas[name], Set<SchemaObject>.identity()))
-          name,
+        if (hasFiles(document.schemas[name])) name,
     };
     final uses = nonMultipartUses([
       ...document.operations,
@@ -559,6 +558,7 @@ final class ModelGenerator {
           ),
           extendsClause: extendsClause,
           implementsClauses: implementsClauses,
+          overrides: _inheritedGetters(specName),
         ),
       ],
       imports: {
@@ -644,6 +644,7 @@ final class ModelGenerator {
     required bool isConstEligible,
     String? extendsClause,
     List<String> implementsClauses = const [],
+    Set<String> overrides = const {},
   }) {
     return Class((c) {
       c.modifier = _classModifier;
@@ -659,6 +660,9 @@ final class ModelGenerator {
           Field((f) {
             f.modifier = FieldModifier.final$;
             f.name = p.fieldName;
+            if (overrides.contains(p.fieldName)) {
+              f.annotations.add(refer('override'));
+            }
             if (p.constraints['deprecated'] case final reason?) {
               f.annotations.add(
                 deprecatedAnnotation(
@@ -1250,36 +1254,24 @@ final class ModelGenerator {
           member is! ArraySchema) {
         continue;
       }
+      // A variant of the union it extends drops nothing.
+      final extendsShared = member is OneOfSchema && member.shared.isNotEmpty;
+      if (extendsShared &&
+          member.name != null &&
+          _layout
+              .unionsImplementedBy(specName)
+              .contains(_registry.dartClassName(member.name!))) {
+        continue;
+      }
       onWarning?.call(
         'allOf member of "$specName" is ${_memberKind(member)}, which cannot '
-        'be merged into an object: its properties are not part of the '
-        'generated class.',
+        'be merged into an object: '
+        '${extendsShared ? 'only the properties declared beside it are' : 'its properties are not'} '
+        'part of the generated class.',
       );
     }
 
-    final mergedProps =
-        flat.properties.values
-            .map(
-              (p) => SchemaProperty(
-                specName: p.specName,
-                schema: p.schema,
-                isRequired: flat.required.contains(p.specName),
-                constraints: p.constraints,
-                isReadOnly: p.isReadOnly,
-                isWriteOnly: p.isWriteOnly,
-                description: p.description,
-              ),
-            )
-            .toList();
-
-    final syntheticSchema = ObjectSchema(
-      name: schema.name,
-      description: schema.description,
-      isNullable: schema.isNullable,
-      properties: mergedProps,
-      required: flat.required.toList(),
-      additionalProperties: flat.additionalProperties,
-    );
+    final syntheticSchema = _merged(schema, flat);
 
     return _objectSpecs(
       specName,
@@ -1287,6 +1279,29 @@ final class ModelGenerator {
       selfFile,
       implementsClauses: implementsClauses,
       multipartBody: multipartBody,
+    );
+  }
+
+  /// The object [schema] is generated as, from its [flat] members.
+  static ObjectSchema _merged(AllOfSchema schema, FlattenedAllOf flat) {
+    return ObjectSchema(
+      name: schema.name,
+      description: schema.description,
+      isNullable: schema.isNullable,
+      properties: [
+        for (final p in flat.properties.values)
+          SchemaProperty(
+            specName: p.specName,
+            schema: p.schema,
+            isRequired: flat.required.contains(p.specName),
+            constraints: p.constraints,
+            isReadOnly: p.isReadOnly,
+            isWriteOnly: p.isWriteOnly,
+            description: p.description,
+          ),
+      ],
+      required: flat.required.toList(),
+      additionalProperties: flat.additionalProperties,
     );
   }
 
@@ -1302,6 +1317,79 @@ final class ModelGenerator {
   // ---------------------------------------------------------------------------
   // OneOfSchema emission (sealed class)
   // ---------------------------------------------------------------------------
+
+  Set<String> _multipartBodies = const {};
+
+  final _gettersByUnion = <String, Map<String, _ResolvedProp>>{};
+
+  /// The getters the sealed class of [specName] declares, by field name: the
+  /// properties declared beside the union that every variant has under one
+  /// Dart name and type. Nullable when it is in any variant.
+  Map<String, _ResolvedProp> _sharedGetters(String specName) =>
+      _gettersByUnion.putIfAbsent(specName, () {
+        final union = _schemas[specName];
+        // An `Unknown<Name>` variant only holds the payload.
+        if (union is! OneOfSchema ||
+            union.shared.isEmpty ||
+            _layout.oneOfPlan.unknownVariantOf(specName) != null) {
+          return const {};
+        }
+        final variants = <Map<String, _ResolvedProp>>[];
+        for (final branch in _layout.oneOfPlan.branchesOf(specName)) {
+          if (branch is SkippedBranch) continue;
+          if (branch is! ReusedRefBranch) return const {};
+          final schema = switch (branch.schema.name) {
+            final name? => _schemas[name] ?? branch.schema,
+            null => branch.schema,
+          };
+          final object = switch (schema) {
+            ObjectSchema() => schema,
+            AllOfSchema() => _merged(schema, flattenAllOf(schema)),
+            _ => null,
+          };
+          if (object == null) return const {};
+          variants.add({
+            // Its files are of the type its class declares them with.
+            for (final p in _resolveProperties(
+              branch.specName,
+              object,
+              multipartBody: _multipartBodies.contains(branch.specName),
+            ))
+              p.specName: p,
+          });
+        }
+        if (variants.isEmpty) return const {};
+        final names =
+            flattenAllOf(AllOfSchema(schemas: union.shared)).properties.keys;
+        final getters = <String, _ResolvedProp>{};
+        for (final name in names) {
+          final props = [for (final variant in variants) variant[name]];
+          final first = props.first;
+          if (first == null ||
+              props.any(
+                (p) =>
+                    p == null ||
+                    p.fieldName != first.fieldName ||
+                    p.dartType != first.dartType,
+              )) {
+            continue;
+          }
+          getters[first.fieldName] =
+              props.nonNulls.where((p) => p.isNullable).firstOrNull ?? first;
+        }
+        return getters;
+      });
+
+  /// The field names of [specName] that override a getter of a union it is a
+  /// variant of.
+  Set<String> _inheritedGetters(String specName) => {
+    for (final union in _layout.oneOfPlan.wrapperSpecNames)
+      if (_schemas[union] case OneOfSchema(shared: [_, ...])
+          when _layout.oneOfPlan
+              .branchesOf(union)
+              .any((b) => b is ReusedRefBranch && b.specName == specName))
+        ..._sharedGetters(union).keys,
+  };
 
   _SchemaSpecs _oneOfSpecs(
     String specName,
@@ -1381,14 +1469,25 @@ final class ModelGenerator {
             ? null
             : _registry.dartClassName(unknownSpecName);
 
-    final Map<String, String> wireToVariantSpec;
-    if (schema.discriminatorMapping != null) {
-      wireToVariantSpec = {
-        for (final e in schema.discriminatorMapping!.entries)
-          e.key: e.value.split('/').last,
-      };
-    } else {
-      wireToVariantSpec = {for (final a in arms) a.specName: a.specName};
+    // The `mapping` entries, then the component name of every `$ref` variant
+    // the mapping does not use for something else.
+    final wireToVariantSpec = <String, String>{
+      for (final MapEntry(:key, :value)
+          in schema.discriminatorMapping?.entries ??
+              const <MapEntry<String, String>>[])
+        key: value.split('/').last,
+    };
+    for (final branch in _layout.oneOfPlan.branchesOf(specName)) {
+      if (branch is! ReusedRefBranch) continue;
+      if (schema.implicitNameOf(branch.specName) case final name?) {
+        wireToVariantSpec.putIfAbsent(name, () => branch.specName);
+      }
+    }
+
+    final getters = _sharedGetters(specName);
+    for (final getter in getters.values) {
+      _addImportForSchema(selfFile, getter.schema!, imports);
+      if (getter.isFile) imports.add('../api_transport.dart');
     }
 
     body.add(
@@ -1419,6 +1518,20 @@ final class ModelGenerator {
             defaultSpecName: schema.discriminatorDefaultMapping,
           ),
         );
+        for (final getter in getters.values) {
+          c.methods.add(
+            Method((m) {
+              m.name = getter.fieldName;
+              m.type = MethodType.getter;
+              final type = getter.dartType;
+              m.returns = refer(getter.isNullable ? '$type?' : type);
+              if (getter.description?.trim() case final text?
+                  when text.isNotEmpty) {
+                m.docs.addAll(docLines(text));
+              }
+            }),
+          );
+        }
         c.methods.add(
           Method((m) {
             m.name = 'toJson';

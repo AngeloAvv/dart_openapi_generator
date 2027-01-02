@@ -83,6 +83,8 @@ final class OpenApiBuilder implements Builder {
       decimalType: config.decimalType,
     );
 
+    parseResult.document.warnings.forEach(onWarning);
+
     checkHttpClientDependency(config);
     checkStrongTypeDependencies(config, [
       sniffResult.map,

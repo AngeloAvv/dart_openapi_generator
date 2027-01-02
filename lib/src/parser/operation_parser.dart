@@ -216,13 +216,18 @@ final class OperationParser {
 
   /// Whether the media type of [content] that would be typed carries an
   /// inline schema (anything but a `$ref`).
-  static bool _isInline(Object? content, [String? mediaType]) {
+  bool _isInline(Object? content, [String? mediaType]) {
     if (content is! Map) return false;
     mediaType ??= selectMediaType(content.keys.map((k) => k.toString()));
     final media = mediaType == null ? null : content[mediaType];
     final schema = media is Map ? media['schema'] : null;
-    return schema is Map && schema.isNotEmpty && schema[r'$ref'] == null;
+    return schema is Map && schema.isNotEmpty && !_isReference(schema);
   }
+
+  /// Whether [schema] stands for another schema: a `$ref` with nothing beside
+  /// it that adds to it.
+  bool _isReference(Map schema) =>
+      schema.containsKey(r'$ref') && !_schemaParser.extendsRef(schema);
 
   /// Whether the generator types the request body of [mediaType], a key of
   /// [content], which belongs to the object at [pointer].
@@ -253,7 +258,8 @@ final class OperationParser {
     if (classifyMediaType(mediaType) == MediaTypeKind.json) return true;
     if (!isJsonRange(mediaType)) return false;
     final media = content[mediaType];
-    final schema = media is Map ? media['schema'] : null;
+    var schema = media is Map ? media['schema'] : null;
+    if (schema == true) schema = const <String, Object>{};
     return schema is Map &&
         !_isRawBinary(
           Map<String, dynamic>.from(schema),
@@ -275,8 +281,10 @@ final class OperationParser {
       if (schema[key] case final List members) {
         final values = [
           for (final (index, member) in members.indexed)
-            if (member is Map && !_isRawNull(member, '$source/$key/$index'))
-              (index, member),
+            // `allOf` takes no notice of `true`.
+            if (_branch(member, '$source/$key/$index') case final branch?
+                when key != 'allOf' || member != true)
+              (index, branch),
         ];
         if (values case [(final index, final member)]) {
           return _isRawBinary(
@@ -310,6 +318,17 @@ final class OperationParser {
           contentEncoding: schema['contentEncoding'] as String?,
         ).isBinary;
   }
+
+  /// The union branch [member], at [pointer], as a schema object, `true` being
+  /// `{}`; null when it is `false` or only `null`.
+  Map? _branch(Object? member, String pointer) => switch (member) {
+    true => const <String, Object>{},
+    Map()
+        when !_refResolver.isNever(member, pointer) &&
+            !_isRawNull(member, pointer) =>
+      member,
+    _ => null,
+  };
 
   /// Whether [raw], at [pointer], is a `{type: 'null'}` or a `$ref` to one.
   bool _isRawNull(Map raw, String pointer) {
@@ -826,13 +845,20 @@ final class OperationParser {
       Object? usedSchema = paramMap['schema'];
       var schemaPointer = '$paramPointer/schema';
       final contentRaw = paramMap['content'];
-      if (usedSchema is! Map && contentRaw is Map && contentRaw.isNotEmpty) {
+      if (usedSchema is! Map &&
+          usedSchema is! bool &&
+          contentRaw is Map &&
+          contentRaw.isNotEmpty) {
         contentMediaType = selectMediaType(contentRaw.keys.cast<String>());
         final mediaRaw = contentRaw[contentMediaType];
         usedSchema = mediaRaw is Map ? mediaRaw['schema'] : null;
         schemaPointer =
             '$paramPointer/content/'
             '${_encodePointerSegment(contentMediaType!)}/schema';
+      }
+
+      if (usedSchema is bool) {
+        usedSchema = _schemaParser.schemaMap(usedSchema, schemaPointer);
       }
 
       final deprecated =
@@ -901,6 +927,9 @@ final class OperationParser {
   /// errors are reported at its true location. [what] names the object in the
   /// circular-chain error.
   ///
+  /// A schema may be a boolean: `true` is read as `{}` and `false` as a schema
+  /// that matches nothing, for the parse of the schema itself to report.
+  ///
   /// A Reference Object may carry its own `summary` and `description`; they
   /// override the target's (OpenAPI 3.1). Along a chain, the one closest to
   /// the use site wins.
@@ -930,7 +959,7 @@ final class OperationParser {
         if (value is String) overrides.putIfAbsent(key, () => value);
       }
       if (map['deprecated'] == true) overrides['deprecated'] = true;
-      map = _refResolver.objectAt(ref, current);
+      map = _refResolver.objectAt(ref, current, booleans: what == 'schema');
       current = ref;
     }
     if (overrides.isNotEmpty) map = {...map, ...overrides};
@@ -1097,9 +1126,12 @@ final class OperationParser {
   /// Whether the raw [schema] of a response may give the response's name to a
   /// model, its own or the one of its items: not a `$ref`, which has the name
   /// of its target, nor a scalar or a value of any type.
-  static bool _mayNameModel(Object? schema, {bool includeItems = true}) {
-    if (schema is! Map || schema.containsKey(r'$ref')) return false;
-    if (['enum', 'allOf'].any(schema.containsKey)) return true;
+  bool _mayNameModel(Object? schema, {bool includeItems = true}) {
+    if (schema is! Map || _isReference(schema)) return false;
+    if (schema.containsKey(r'$ref') ||
+        ['enum', 'allOf'].any(schema.containsKey)) {
+      return true;
+    }
     if (schema['anyOf'] ?? schema['oneOf'] case final List members) {
       final values = [
         for (final m in members)
@@ -1310,7 +1342,12 @@ final class OperationParser {
     var raw = <String, dynamic>{};
     var source = '$pointer/itemSchema';
     if (declaresItems) {
-      if (media['itemSchema'] case final Map item) raw = Map.from(item);
+      if (media['itemSchema'] case final Object item
+          when item is Map || item is bool) {
+        raw = _schemaParser.schemaMap(item, source);
+      }
+    } else if (media is Map && media['schema'] == false) {
+      _schemaParser.schemaMap(false, '$pointer/schema');
     } else if (media is Map && media['schema'] is Map) {
       raw = Map.from(media['schema'] as Map);
       source = '$pointer/schema';
@@ -1524,18 +1561,19 @@ final class OperationParser {
       var variants = <_EventVariant>{
         (
           names: switch (properties) {
-            {'event': final Map event} => _eventNames(
-              Map.from(event),
-              '$source/properties/event',
-            ),
+            {'event': final Map event}
+                when !_refResolver.isNever(event, '$source/properties/event') =>
+              _eventNames(Map.from(event), '$source/properties/event'),
             _ => null,
           },
           data: switch (properties) {
-            {'data': final Map data} => _eventContent(
-              Map.from(data),
-              '$source/properties/data',
-              <String>{},
-            ),
+            {'data': final Map data}
+                when !_refResolver.isNever(data, '$source/properties/data') =>
+              _eventContent(
+                Map.from(data),
+                '$source/properties/data',
+                <String>{},
+              ),
             _ => null,
           },
         ),
@@ -1660,8 +1698,8 @@ final class OperationParser {
       if (target[key] case final List members) {
         final values = [
           for (final (index, member) in members.indexed)
-            if (member is Map && !_isRawNull(member, '$source/$key/$index'))
-              (index, member),
+            if (_branch(member, '$source/$key/$index') case final branch?)
+              (index, branch),
         ];
         // A lone member beside `null` is that member.
         if (values case [(final index, final member)]) {
@@ -1734,10 +1772,12 @@ final class OperationParser {
     String owner,
   ) {
     final schemaRaw = mediaTypeObject?['schema'];
-    if (schemaRaw is! Map) return null;
+    if (schemaRaw is! Map && schemaRaw is! bool) return null;
+    final source =
+        '$pointer/content/${_encodePointerSegment(mediaType)}/schema';
     return _schemaParser.parse(
-      Map<String, dynamic>.from(schemaRaw),
-      '$pointer/content/${_encodePointerSegment(mediaType)}/schema',
+      _schemaParser.schemaMap(schemaRaw, source),
+      source,
       owner: owner,
     );
   }
@@ -1758,17 +1798,22 @@ final class OperationParser {
         'header',
       );
       SchemaObject? parsedSchema;
-      if (header['schema'] case final Map schema) {
+      if (header['schema'] case final Object schema
+          when schema is Map || schema is bool) {
         parsedSchema = _schemaParser.parse(
-          Map<String, dynamic>.from(schema),
+          _schemaParser.schemaMap(schema, '$source/schema'),
           '$source/schema',
         );
       } else if (header['content'] case final Map content) {
         for (final entry in content.entries) {
-          if (entry.value case {'schema': final Map schema}) {
+          if (entry.value case {
+            'schema': final Object schema,
+          } when schema is Map || schema is bool) {
+            final pointer =
+                '$source/content/${_encodePointerSegment(entry.key.toString())}/schema';
             _schemaParser.parse(
-              Map<String, dynamic>.from(schema),
-              '$source/content/${_encodePointerSegment(entry.key.toString())}/schema',
+              _schemaParser.schemaMap(schema, pointer),
+              pointer,
             );
           }
         }

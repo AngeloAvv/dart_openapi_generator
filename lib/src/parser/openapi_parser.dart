@@ -98,14 +98,17 @@ final class OpenApiParser {
     for (final entry in schemas.entries) {
       final pointer =
           '#/components/schemas/${_encodePointerSegment(entry.key)}';
-      if (entry.value is Map) {
+      final value = entry.value;
+      // Nothing is generated for a `false` schema, which holds no value.
+      if ((value is Map || value == true) &&
+          !refResolver.isNever(value, pointer)) {
+        final raw = schemaParser.schemaMap(value, pointer);
         resolvedSchemas[entry.key] = schemaParser.parseWithName(
-          Map<String, dynamic>.from(entry.value as Map),
+          raw,
           pointer,
           entry.key,
         );
-        if (refResolver.deprecationOf(entry.value as Map, pointer)
-            case final deprecation?) {
+        if (refResolver.deprecationOf(raw, pointer) case final deprecation?) {
           deprecatedSchemas[entry.key] = deprecation.description;
         }
       }
@@ -118,6 +121,7 @@ final class OpenApiParser {
       resolvedSchemas,
       refResolver.componentDefinitions(schemas),
       sourceMap,
+      schemaParser.extendsRef,
     );
     for (final MapEntry(key: name, value: schema) in promoted.entries) {
       // Operations resolve `$ref`s through the cache: they must get the
@@ -234,12 +238,16 @@ final class OpenApiParser {
     });
 
     // --- (6) Assemble ---
+    // Last, with every schema parsed.
+    final schemasWithShared = schemaParser.applyShared(resolvedSchemas);
+
     return SpecDocument(
+      warnings: schemaParser.warnings.toList(),
       specVersion: specVersion,
       title: title,
       baseUrl: baseUrl,
       servers: servers,
-      schemas: resolvedSchemas,
+      schemas: schemasWithShared,
       operations: operations,
       receivedOperations: receivedOperations,
       securitySchemes: securitySchemesMap,

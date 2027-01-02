@@ -1288,21 +1288,17 @@ void main() {
         );
       });
 
-      test('a boolean branch → error at the branch, for anyOf and oneOf', () {
+      test('a true branch holds any value, for anyOf and oneOf', () {
         for (final keyword in ['anyOf', 'oneOf']) {
-          expect(
-            () => _makeParser().parse({
-              keyword: [
-                {'type': 'string'},
-                true,
-              ],
-            }, '#'),
-            throwsA(
-              isA<OpenApiParseException>()
-                  .having((e) => e.jsonPointer, 'jsonPointer', '#/$keyword/1')
-                  .having((e) => e.message, 'message', contains('`true`')),
-            ),
-          );
+          final union =
+              _makeParser().parse({
+                    keyword: [
+                      {'type': 'string'},
+                      true,
+                    ],
+                  }, '#')
+                  as OneOfSchema;
+          expect(union.variants.last, isA<AnySchema>());
         }
       });
 

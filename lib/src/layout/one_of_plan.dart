@@ -1,3 +1,4 @@
+import '../model/all_of_flattening.dart';
 import '../model/schema_object.dart';
 import '../model/spec_document.dart';
 import '../name_registry/name_converter.dart';
@@ -385,14 +386,9 @@ _Shape _schemaShape(SchemaObject schema) {
     return (required: schema.required.length, total: schema.properties.length);
   }
   if (schema is AllOfSchema) {
-    var req = 0;
-    var total = 0;
-    for (final member in schema.schemas) {
-      final shape = _schemaShape(member);
-      req += shape.required;
-      total += shape.total;
-    }
-    return (required: req, total: total);
+    // A property several members declare counts once.
+    final flat = flattenAllOf(schema);
+    return (required: flat.required.length, total: flat.properties.length);
   }
   if (schema is OneOfSchema) {
     // A union accepts any of its branches, so the payload it is guaranteed

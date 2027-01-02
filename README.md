@@ -191,6 +191,7 @@ final class User {
 | `type: array` (top-level) | `typedef Name = List<ItemType>;` |
 | `enum` | Dart `enum` with `static Name fromJson(T v)` and `T toJson()` methods |
 | `allOf` | Flat-merged `final class` (properties from all `object` members combined, through any depth of inheritance) |
+| `properties` / `required` / `allOf` beside `oneOf` or `anyOf` | Combined with every object variant (`PetCat`), with getters on the sealed class for the shared properties |
 | `oneOf` | `sealed class` parent; each `$ref` branch stays a standalone class that `implements` it, declared in the same file as the parent. With a `discriminator`, `fromJson` dispatches via switch expression; without one, it tries each variant in turn |
 | `anyOf` | Same as `oneOf`. `{type: 'null'}` branches make the result nullable, so `anyOf: [{$ref: Foo}, {type: 'null'}]` is a nullable `Foo`. A union of `integer` and `number` (`int \| float`) is a `num` |
 | `additionalProperties` | `Map<String, V>` field named `additionalProperties` |
@@ -394,7 +395,8 @@ final client = MyApiClient(
 | `array` without `items` (3.1+) | `List<Object?>`; OpenAPI 3.0 requires `items` |
 | `prefixItems` tuple (3.1+) | `List<T>` when every element it allows (positions, plus `items` or a `maxItems` that rules out trailing ones) has the same type, otherwise `List<Object?>`; position types are documented, not validated |
 | `allOf` | Flat merge of all `object` members, recursively through members that are `allOf` themselves; a member that is not an object (e.g. a `oneOf`) is reported as a warning |
-| `discriminator` on an `allOf` base | The base becomes a sealed class over the subtypes extending it; `fromJson` dispatches on the discriminator (explicit `mapping` or schema names) |
+| `discriminator` on an `allOf` base | The base becomes a sealed class over every subtype extending it; `fromJson` dispatches on the discriminator (schema names, plus the `mapping` keys) |
+| Boolean schemas | `true` is `Object?`; a `false` property or union branch is left out, and `false` where a value is needed fails the build |
 | `description` / `title` | Doc comments on classes, enums, typedefs, unions and fields |
 | `default` | A property that is not `required` and whose default can be written as a Dart constant (`String`, `bool`, numbers, enums, lists and maps) is non-nullable and takes it in the constructor and in `fromJson`; other defaults are applied by `fromJson` only. Optional query, header and cookie parameters take a constant default |
 | `deprecated` | `@Deprecated` on service methods, parameters, response headers, component schemas and fields, with the first paragraph of the description; also next to a `$ref` |

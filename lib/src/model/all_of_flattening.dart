@@ -58,6 +58,7 @@ FlattenedAllOf flattenAllOf(
   final unmerged = <SchemaObject>[];
   final reportable = <({SchemaObject member, bool direct})>[];
   final merged = Set<AllOfSchema>.identity();
+  final unions = Set<OneOfSchema>.identity();
   final conflicts = <String>[];
   Object? additionalProperties;
 
@@ -109,6 +110,14 @@ FlattenedAllOf flattenAllOf(
           }
         case AllOfSchema():
           merge(member, reported: reported && !owned(member));
+        // Extending a union brings what is declared beside it.
+        case OneOfSchema(shared: [_, ...]):
+          if (unions.add(member)) {
+            merge(AllOfSchema(schemas: member.shared), reported: false);
+          }
+          if (reported) {
+            reportable.add((member: member, direct: composition == schema));
+          }
         default:
           unmerged.add(member);
           if (reported) {
@@ -172,8 +181,13 @@ Map<String, Object?> _nearestDefaults(AllOfSchema schema) {
             found.putIfAbsent(specName, () => value);
           }
         }
-      } else if (declaration is AllOfSchema) {
-        for (final member in declaration.schemas) {
+      } else {
+        final members = switch (declaration) {
+          AllOfSchema(:final schemas) => schemas,
+          OneOfSchema(:final shared) => shared,
+          _ => const <SchemaObject>[],
+        };
+        for (final member in members) {
           if (member.name == null || _isTransparent(member)) {
             collect(member);
           } else {

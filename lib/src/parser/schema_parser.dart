@@ -12,10 +12,11 @@ import 'source_map.dart';
 /// Parses raw [Map<String, dynamic>] spec maps into [SchemaObject] instances.
 ///
 /// Implements the discrimination rules from OpenAPI 3.x § Schema Object:
-///   1. `$ref` key → resolve the target and apply use-site annotations
-///   2. `anyOf` key → [OneOfSchema] without a discriminator (see [_parseUnion])
-///   3. `allOf` key → [AllOfSchema]
-///   4. `oneOf` key → [OneOfSchema] (with optional discriminator validation)
+///   1. `$ref` key → resolve the target and apply use-site annotations; from
+///      3.1, with schema keywords beside it, it is an `allOf` member
+///   2. `anyOf` key → [OneOfSchema] (see [_parseUnion])
+///   3. `oneOf` key → [OneOfSchema] (with optional discriminator validation)
+///   4. `allOf` key → [AllOfSchema]
 ///   5. `enum` key → [EnumSchema]
 ///   6. `type == 'null'` → [NullSchema] (3.1+ only)
 ///   7. `type == 'array'` or `items` key → [ArraySchema]
@@ -51,6 +52,9 @@ final class SchemaParser {
   /// Where each inline schema was declared: composing or collapsing schemas
   /// moves them away from their position in the spec.
   final _declaredAt = Expando<String>();
+
+  /// What could not be represented in the generated code.
+  final warnings = <String>{};
 
   /// Whether the fields of a parameter model are being named: they belong to
   /// its operation, even when the parameter is shared.
@@ -135,6 +139,58 @@ final class SchemaParser {
     return null;
   }
 
+  /// Keywords that add to the schema a `$ref` points at, from OpenAPI 3.1.
+  static const _refSiblingKeywords = {
+    'properties',
+    'required',
+    'allOf',
+    'oneOf',
+    'anyOf',
+    'additionalProperties',
+    'patternProperties',
+  };
+
+  /// Whether [raw] is a `$ref` with keywords beside it that apply together
+  /// with the referenced schema. OpenAPI 3.0 ignores them.
+  bool extendsRef(Map raw) =>
+      raw[r'$ref'] is String &&
+      !specVersion.startsWith('3.0') &&
+      raw.keys.any(_refSiblingKeywords.contains);
+
+  /// The schema object [raw] at [pointer] stands for: `true` is `{}`, and
+  /// `false`, which no value matches, is an error wherever it cannot be left
+  /// out.
+  Map<String, dynamic> schemaMap(Object? raw, String pointer) {
+    if (raw == true) return {};
+    if (raw is Map) return Map<String, dynamic>.from(raw);
+    throw OpenApiParseException(
+      raw == false
+          ? 'The boolean schema `false` matches no value, so nothing can be '
+              'generated for it here.'
+          : 'A schema must be an object or a boolean, not `$raw`.',
+      jsonPointer: pointer,
+      sourceSpan: _sourceMap.spanAt(pointer),
+    );
+  }
+
+  /// The members [raw] composes, with their pointers: those of its `allOf`,
+  /// after the schema of a `$ref` beside them.
+  List<(Object?, String)> _members(Map<String, dynamic> raw, String pointer) {
+    final allOf = raw['allOf'];
+    if (raw.containsKey('allOf') && (allOf is! List || allOf.isEmpty)) {
+      throw OpenApiParseException(
+        '"allOf" must be a non-empty list of schemas.',
+        jsonPointer: '$pointer/allOf',
+        sourceSpan: _sourceMap.spanAt('$pointer/allOf'),
+      );
+    }
+    return [
+      if (raw[r'$ref'] case final String ref) ({r'$ref': ref}, pointer),
+      if (allOf is List)
+        for (final (i, member) in allOf.indexed) (member, '$pointer/allOf/$i'),
+    ];
+  }
+
   static String? _useSiteDescription(Map raw) =>
       (raw['description'] ?? (raw[r'$ref'] is String ? raw['summary'] : null))
           as String?;
@@ -147,7 +203,9 @@ final class SchemaParser {
   ) {
     final schema = _parse(raw, jsonPointer, name);
     // The name of an alias is the one of its target, which named its own.
-    return name == null || schema.name != name || raw[r'$ref'] is String
+    return name == null ||
+            schema.name != name ||
+            raw[r'$ref'] is String && !extendsRef(raw)
         ? schema
         : _nameMembers(schema, name);
   }
@@ -180,7 +238,7 @@ final class SchemaParser {
   }) {
     // Resolve the target without changing the schema shared by other uses.
     final ref = raw[r'$ref'];
-    if (ref is String) {
+    if (ref is String && !extendsRef(raw)) {
       final target = _refResolver.resolve(ref, jsonPointer, inherit: inherit);
       return _rebuild(
         target,
@@ -189,19 +247,17 @@ final class SchemaParser {
       );
     }
 
-    // 2. anyOf → OneOfSchema (see _parseUnion)
-    if (raw.containsKey('anyOf')) {
-      return _parseUnion(raw, jsonPointer, name, 'anyOf');
+    // 2. anyOf, oneOf → OneOfSchema, with an `allOf` beside them (see
+    // _parseUnion)
+    for (final keyword in const ['anyOf', 'oneOf']) {
+      if (raw.containsKey(keyword)) {
+        return _parseUnion(raw, jsonPointer, name, keyword);
+      }
     }
 
-    // 3. allOf → AllOfSchema
-    if (raw.containsKey('allOf')) {
+    // 3. allOf, or keywords beside a `$ref` → AllOfSchema
+    if (raw.containsKey('allOf') || ref is String) {
       return _parseAllOf(raw, jsonPointer, name, isParameter: isParameter);
-    }
-
-    // 4. oneOf → OneOfSchema
-    if (raw.containsKey('oneOf')) {
-      return _parseUnion(raw, jsonPointer, name, 'oneOf');
     }
 
     final type =
@@ -396,14 +452,7 @@ final class SchemaParser {
     String? name, {
     bool isParameter = false,
   }) {
-    final allOfList = raw['allOf'] as List?;
-    if (allOfList == null || allOfList.isEmpty) {
-      throw OpenApiParseException(
-        '"allOf" must be a non-empty list of schemas.',
-        jsonPointer: '$pointer/allOf',
-        sourceSpan: _sourceMap.spanAt('$pointer/allOf'),
-      );
-    }
+    final members = _members(raw, pointer);
     // `properties`, `patternProperties` and a typed `additionalProperties`
     // declared beside the `allOf` are one more object member. It goes
     // first, so that on a name conflict its property is the one kept when the members
@@ -412,14 +461,13 @@ final class SchemaParser {
     // by itself. When no member is an object (an alias of an enum, a primitive
     // or an array) the siblings are ignored, so the alias keeps being typed as
     // the schema it references.
-    final siblingProperties = raw['properties'];
+    // Beside a `$ref`, `additionalProperties: true` opens the referenced schema.
     final siblingRequired = raw['required'];
-    final addsFields =
-        (siblingProperties is Map && siblingProperties.isNotEmpty) ||
-        raw['additionalProperties'] is Map ||
-        _patternsOf(raw) != null;
+    final addsFields = _addsFields(raw);
     final addsMembers =
-        addsFields || (siblingRequired is List && siblingRequired.isNotEmpty);
+        addsFields ||
+        (siblingRequired is List && siblingRequired.isNotEmpty) ||
+        raw[r'$ref'] is String && raw['additionalProperties'] == true;
     // Siblings that only declare the schema an object (`type: object`, a
     // boolean `additionalProperties`, an empty `properties`) add no member of
     // their own, but keep an `allOf` of only untyped members an object class
@@ -428,7 +476,11 @@ final class SchemaParser {
     final normalizedType =
         rawType is List ? _normalizeTypeArray(rawType, raw, pointer) : null;
     final effectiveType = normalizedType != null ? normalizedType.$1 : rawType;
-    final allOfNullable = raw['nullable'] == true || normalizedType?.$2 == true;
+    // With a `$ref` beside them, every part has to let `null` through.
+    final allOfNullable =
+        raw[r'$ref'] is String
+            ? _admitsNull(raw, pointer, {}) ?? false
+            : raw['nullable'] == true || normalizedType?.$2 == true;
     final definesObject =
         effectiveType == 'object' ||
         raw.containsKey('additionalProperties') ||
@@ -436,42 +488,26 @@ final class SchemaParser {
         _patternsOf(raw) != null ||
         raw.containsKey('required');
     // A single-reference inline wrapper keeps its component's public type,
-    // unless it is not a parameter and declares properties of its own.
-    final wrapsReference =
-        allOfList.length == 1 &&
-        allOfList.single is Map &&
-        (allOfList.single as Map)[r'$ref'] is String;
+    // unless it is not a parameter and declares properties of its own. Keywords
+    // beside a `$ref` without an `allOf` combine with it instead (see below).
+    final besideRef = raw[r'$ref'] is String && !raw.containsKey('allOf');
+    final wrapsReference = switch (members) {
+      [(final Map member, _)] => !besideRef && member[r'$ref'] is String,
+      _ => false,
+    };
     final hasSiblings =
         (name != null || !wrapsReference || (!isParameter && addsFields)) &&
         (addsMembers || definesObject);
-    final sibling =
-        hasSiblings
-            ? _parseObject(
-              {
-                for (final key in const [
-                  'properties',
-                  'required',
-                  'additionalProperties',
-                  'patternProperties',
-                ])
-                  if (raw.containsKey(key)) key: raw[key],
-              },
-              pointer,
-              null,
-              false,
-            )
-            : null;
-    final schemas = <SchemaObject>[];
-    for (var i = 0; i < allOfList.length; i++) {
-      schemas.add(
+    final sibling = hasSiblings ? _parseSibling(raw, pointer) : null;
+    final schemas = [
+      for (final (member, memberPointer) in members)
         _parse(
-          Map<String, dynamic>.from(allOfList[i] as Map),
-          '$pointer/allOf/$i',
+          schemaMap(member, memberPointer),
+          memberPointer,
           null,
           inherit: true,
         ),
-      );
-    }
+    ];
     // An untyped member constrains nothing, so beside siblings it is dropped
     // and the siblings stay the object; alone it keeps the alias untyped.
     final untypedMembers = schemas.where(isUntypedSchema).toList();
@@ -480,6 +516,7 @@ final class SchemaParser {
           schema is ObjectSchema ||
           // Keep the siblings until the in-progress base is complete.
           isCyclicRef(schema) ||
+          (schema is OneOfSchema && schema.shared.isNotEmpty) ||
           (schema is AllOfSchema && !isUntypedSchema(schema)),
     );
     if (sibling != null &&
@@ -488,6 +525,25 @@ final class SchemaParser {
             : !composesObject && untypedMembers.isNotEmpty)) {
       schemas.removeWhere(untypedMembers.contains);
       schemas.insert(0, sibling);
+    }
+    // An inline `$ref` whose siblings would change nothing in a class, or have
+    // no class to change, is the plain reference.
+    if (name == null && besideRef) {
+      final target = schemas.last;
+      if (switch (schemas.length) {
+        1 => !identical(target, sibling),
+        _ =>
+          allOfNullable == isNullableThroughAliases(target) &&
+              _addsNothing(target, [schemas.first], null, pointer),
+      }) {
+        return _parseKeywords(
+          {...raw}..removeWhere((k, _) => _refSiblingKeywords.contains(k)),
+          pointer,
+          name,
+          inherit: false,
+          isParameter: isParameter,
+        );
+      }
     }
     _combinePatterns(schemas, pointer);
     // A component that only wraps an inline enum is that enum: an object class
@@ -508,7 +564,11 @@ final class SchemaParser {
     // When allOf has exactly one entry that resolved to a named schema, propagate
     // the resolved name and outer nullable flag so _dartType/fromJson/toJson
     // can emit the correct class name instead of 'dynamic'.
-    if (schemas.length == 1 && schemas.first.name != null) {
+    // A branch of a union that only extends it is still a class of its own,
+    // not another name for the union.
+    if (schemas.length == 1 &&
+        schemas.first.name != null &&
+        !_isBranch(name, schemas.first)) {
       return AllOfSchema(
         name: schemas.first.name,
         description: _descriptionOf(raw, name),
@@ -523,6 +583,254 @@ final class SchemaParser {
       isNullable: allOfNullable,
     );
   }
+
+  /// Whether the schema [raw] at [pointer] lets `null` through; null when
+  /// nothing in it says either way. It does when a part says so and none rules
+  /// it out.
+  bool? _admitsNull(Object? raw, String pointer, Set<String> seen) {
+    if (raw == false) return false;
+    if (raw is! Map) return null;
+    if (raw['nullable'] == true) return true;
+    bool? every(List<bool?> parts) =>
+        parts.contains(false)
+            ? false
+            : parts.contains(true)
+            ? true
+            : null;
+    final parts = <bool?>[
+      if (raw['type'] case final Object type)
+        type == 'null' || type is List && type.contains('null'),
+      if (raw['enum'] case final List values) values.contains(null),
+      if (raw['allOf'] case final List members)
+        for (final (i, member) in members.indexed)
+          _admitsNull(member, '$pointer/allOf/$i', seen),
+    ];
+    if (raw[r'$ref'] case final String ref) {
+      final target = _refResolver.location(ref, pointer);
+      if (seen.add(target)) {
+        parts.add(
+          _admitsNull(_refResolver.valueAt(target, pointer), target, seen),
+        );
+        // Only a cycle is skipped: another branch may reference the target too.
+        seen.remove(target);
+      }
+    }
+    for (final key in const ['anyOf', 'oneOf']) {
+      if (raw[key] case final List branches) {
+        final any = [
+          for (final (i, branch) in branches.indexed)
+            _admitsNull(branch, '$pointer/$key/$i', seen),
+        ];
+        parts.add(
+          any.contains(true)
+              ? true
+              : any.every((v) => v == false)
+              ? false
+              : null,
+        );
+      }
+    }
+    return every(parts);
+  }
+
+  /// Whether the component [name] is a branch of [union], which has keywords
+  /// beside its branches.
+  static bool _isBranch(String? name, SchemaObject union) =>
+      name != null &&
+      union is OneOfSchema &&
+      union.shared.isNotEmpty &&
+      union.variants.any(
+        (v) => (isCyclicRef(v) ? cyclicRefTargetName(v) : v.name) == name,
+      );
+
+  /// Makes every object variant of the unions in [schemas] the `allOf` of
+  /// itself and what is declared beside the union, and settles the implicit
+  /// discriminator value of each variant. Run once everything is parsed: a
+  /// variant can extend the union it is a branch of.
+  Map<String, SchemaObject> applyShared(Map<String, SchemaObject> schemas) {
+    final result = {...schemas};
+    // By union name: its aliases get the same variants.
+    final applied = <String, OneOfSchema>{};
+    for (final MapEntry(:key, value: union) in schemas.entries) {
+      if (union is! OneOfSchema ||
+          (union.shared.isEmpty && union.discriminatorPropertyName == null)) {
+        continue;
+      }
+      final owner = union.name ?? key;
+      final done = applied[owner] ??= _applyShared(union, owner, result);
+      _hoisted.forEach(
+        (name, schema) => result.putIfAbsent(name, () => schema),
+      );
+      result[key] = OneOfSchema(
+        name: union.name,
+        description: union.description,
+        isNullable: union.isNullable,
+        isAnyOf: union.isAnyOf,
+        sourceIndices: union.sourceIndices,
+        shared: union.shared,
+        discriminatorPropertyName: union.discriminatorPropertyName,
+        variants: done.variants,
+        implicitNames: done.implicitNames,
+        discriminatorMapping: done.discriminatorMapping,
+        discriminatorDefaultMapping: done.discriminatorDefaultMapping,
+      );
+    }
+    return result;
+  }
+
+  /// [union], named [owner], with its variants composed (see [applyShared]).
+  /// The composed ones are added to [schemas].
+  OneOfSchema _applyShared(
+    OneOfSchema union,
+    String owner,
+    Map<String, SchemaObject> schemas,
+  ) {
+    final variants = <SchemaObject>[];
+    final implicitNames = <String, String?>{};
+    final renamed = <String, String>{};
+    for (final (i, variant) in union.variants.indexed) {
+      final name =
+          isCyclicRef(variant) ? cyclicRefTargetName(variant) : variant.name;
+      final isInline = name == null || _hoisted.containsKey(name);
+      if (isInline && name != null) implicitNames[name] = null;
+      if (union.shared.isEmpty) {
+        variants.add(variant);
+        continue;
+      }
+      final target = schemas[name] ?? variant;
+      if (_extends(target, owner)) {
+        variants.add(target);
+        continue;
+      }
+      if (isCyclicRef(target) || !_isObjectLike(target)) {
+        warnings.add(_notMerged('Variant ${name ?? i} of "$owner"'));
+        variants.add(variant);
+        continue;
+      }
+      final at = '#/components/schemas/$owner';
+      if (_addsNothing(
+        target,
+        union.shared,
+        union.discriminatorPropertyName,
+        at,
+      )) {
+        variants.add(target);
+        continue;
+      }
+      // An inline branch keeps its name, a referenced one stays as it is.
+      final composed =
+          isInline && name != null
+              ? name
+              : allocateClassName(
+                '$owner${name == null ? 'Variant$i' : toPascalCase(name)}',
+              );
+      final composite = AllOfSchema(
+        name: composed,
+        description: target.description,
+        isNullable: target.isNullable,
+        schemas: _compose(target, union.shared, at, composed),
+      );
+      schemas[composed] = composite;
+      variants.add(composite);
+      implicitNames[composed] = isInline ? null : name;
+      if (!isInline) renamed[name] = composed;
+    }
+
+    String rename(String target) {
+      final last = target.split('/').last;
+      return renamed[schemas[last]?.name ?? last] ?? target;
+    }
+
+    return OneOfSchema(
+      variants: variants,
+      implicitNames: implicitNames,
+      discriminatorMapping: union.discriminatorMapping?.map(
+        (value, target) => MapEntry(value, rename(target)),
+      ),
+      discriminatorDefaultMapping: switch (union.discriminatorDefaultMapping) {
+        final target? => rename(target),
+        null => null,
+      },
+    );
+  }
+
+  /// Whether [schema] has the union [name] among its `allOf` members, at any
+  /// depth.
+  static bool _extends(SchemaObject schema, String name) =>
+      schema is AllOfSchema &&
+      schema.schemas.any(
+        (member) =>
+            member.name == name ||
+            (isCyclicRef(member) && cyclicRefTargetName(member) == name) ||
+            _extends(member, name),
+      );
+
+  /// The `allOf` members of [variant] composed with [shared]. The type of the
+  /// keys their patterns add, if new, is named after [composed], if given.
+  List<SchemaObject> _compose(
+    SchemaObject variant,
+    List<SchemaObject> shared,
+    String pointer, [
+    String? composed,
+  ]) {
+    // An untyped branch adds no member.
+    final members = [if (!isUntypedSchema(variant)) variant, ...shared];
+    final count = members.length;
+    _combinePatterns(members, pointer);
+    if (composed != null && members.length > count) {
+      members[0] = _nameMembers(members[0], composed);
+    }
+    return members;
+  }
+
+  /// Whether composing the union branch [variant] with the [shared] keywords
+  /// would change nothing in its class: the same properties, types,
+  /// requiredness, flags, defaults and undeclared keys. The type of the
+  /// discriminator property does not count: a variant often narrows it.
+  bool _addsNothing(
+    SchemaObject variant,
+    List<SchemaObject> shared,
+    String? discriminator,
+    String pointer,
+  ) {
+    if (isCyclicRef(variant)) return false;
+    final own = flattenAllOf(AllOfSchema(schemas: [variant]));
+    final extra = flattenAllOf(AllOfSchema(schemas: shared));
+    final composed = flattenAllOf(
+      AllOfSchema(schemas: _compose(variant, shared, pointer)),
+    );
+    String type(SchemaObject schema) => jsonEncode(_typeKey(schema));
+    String extraKeys(FlattenedAllOf flat) => switch (flat
+        .additionalProperties) {
+      final SchemaObject value =>
+        '${type(value)} ${isNullableThroughAliases(value)}',
+      true => 'open',
+      null when flat.properties.isEmpty => 'open',
+      _ => 'closed',
+    };
+    return composed.properties.values.every((property) {
+          final name = property.specName;
+          final mine = own.properties[name];
+          final theirs = extra.properties[name];
+          return mine != null &&
+              mine.isReadOnly == property.isReadOnly &&
+              mine.isWriteOnly == property.isWriteOnly &&
+              own.required.contains(name) == composed.required.contains(name) &&
+              const ['default', 'nullDefault'].every(
+                (key) =>
+                    jsonEncode(mine.constraints[key]) ==
+                    jsonEncode(property.constraints[key]),
+              ) &&
+              (theirs == null ||
+                  name == discriminator ||
+                  type(mine.schema) == type(theirs.schema));
+        }) &&
+        extraKeys(own) == extraKeys(composed);
+  }
+
+  static String _notMerged(String subject) =>
+      '$subject is not an object, so the keywords beside the union are not '
+      'part of it.';
 
   /// Parses a `oneOf` or `anyOf` ([keyword]) schema.
   ///
@@ -552,12 +860,42 @@ final class SchemaParser {
         sourceSpan: _sourceMap.spanAt('$pointer/$keyword'),
       );
     }
+    if (keyword == 'anyOf' && raw.containsKey('oneOf')) {
+      warnings.add(
+        '${_describe(name, pointer)} has both "anyOf" and "oneOf": "oneOf" '
+        'is not part of the generated code.',
+      );
+    }
+    final hasData =
+        _addsFields(raw) || raw.containsKey('allOf') || raw[r'$ref'] is String;
+    // Branches that only constrain what is beside them add no data.
+    if (hasData && branches.every(_onlyConstrains)) {
+      return _parseKeywords(
+        {...raw}
+          ..remove('anyOf')
+          ..remove('oneOf')
+          ..remove('discriminator'),
+        pointer,
+        name,
+        inherit: false,
+        isParameter: false,
+      );
+    }
     final type = raw['type'];
     if (type is List) _normalizeTypeArray(type, raw, pointer);
-    final all = _parseBranches(branches, '$pointer/$keyword');
+    final parsed = _parseBranches(branches, '$pointer/$keyword');
+    final all = [for (final v in parsed) v ?? const NullSchema()];
+    if (parsed.every((v) => v == null)) {
+      throw OpenApiParseException(
+        'Every "$keyword" branch is the boolean schema `false`: no value is '
+        'valid.',
+        jsonPointer: '$pointer/$keyword',
+        sourceSpan: _sourceMap.spanAt('$pointer/$keyword'),
+      );
+    }
     if (type == 'null' ||
         (type is List && type.isNotEmpty && type.every((t) => t == 'null'))) {
-      if (all.any(
+      if (parsed.nonNulls.any(
         (v) =>
             aliasTarget(v) is NullSchema ||
             isNullableThroughAliases(v) ||
@@ -581,13 +919,16 @@ final class SchemaParser {
         if (aliasTarget(all[i]) is! NullSchema) i,
     ];
     final variants = [for (final i in sourceIndices) all[i]];
-    final hasNullBranch = variants.length != all.length;
+    final hasNullBranch =
+        variants.length != parsed.where((v) => v != null).length;
     // `null` is valid when any branch accepts it: a `{type: 'null'}` branch,
     // `nullable: true` on the anyOf, or a branch that is nullable itself
     // (`{type: [string, 'null']}`, `{nullable: true}`, a nullable `$ref`) —
     // unless a `type` next to the anyOf rules it out (`type: object`).
     final isNullable =
         raw['nullable'] == true ||
+        // A nullable `$ref` beside the branches counts when all of them agree.
+        (extendsRef(raw) && _admitsNull(raw, pointer, {}) == true) ||
         (_siblingTypeAllowsNull(raw) &&
             (hasNullBranch || variants.any(isNullableThroughAliases)));
 
@@ -613,8 +954,100 @@ final class SchemaParser {
       keyword: keyword,
       isNullable: isNullable,
       sourceIndices: sourceIndices,
+      shared: _parseShared(raw, pointer, name),
     );
   }
+
+  /// Whether the union branch [branch] declares no data of its own, only
+  /// constraints such as `required`.
+  static bool _onlyConstrains(Object? branch) =>
+      branch is Map &&
+      (branch['type'] == null || branch['type'] == 'object') &&
+      !const [
+        r'$ref',
+        'properties',
+        'additionalProperties',
+        'patternProperties',
+        'items',
+        'prefixItems',
+        'enum',
+        'const',
+        'format',
+        'allOf',
+        'anyOf',
+        'oneOf',
+      ].any(branch.containsKey);
+
+  /// Whether the object keywords of [raw] declare data.
+  bool _addsFields(Map<String, dynamic> raw) {
+    final properties = raw['properties'];
+    return (properties is Map && properties.isNotEmpty) ||
+        raw['additionalProperties'] is Map ||
+        _patternsOf(raw) != null;
+  }
+
+  /// The object keywords of [raw], declared beside a composition.
+  ObjectSchema _parseSibling(Map<String, dynamic> raw, String pointer) =>
+      _parseObject(
+        {
+          for (final key in const [
+            'properties',
+            'required',
+            'additionalProperties',
+            'patternProperties',
+          ])
+            if (raw.containsKey(key)) key: raw[key],
+        },
+        pointer,
+        null,
+        false,
+      );
+
+  static String _describe(String? name, String pointer) =>
+      name == null ? 'The schema at "$pointer"' : 'Schema "$name"';
+
+  /// What the union [raw] declares beside its branches, as `allOf` members.
+  List<SchemaObject> _parseShared(
+    Map<String, dynamic> raw,
+    String pointer,
+    String? name,
+  ) {
+    final required = raw['required'];
+    final shared = <SchemaObject>[
+      if (_addsFields(raw) ||
+          raw['additionalProperties'] == true ||
+          (required is List && required.isNotEmpty))
+        _parseSibling(raw, pointer),
+    ];
+    for (final (member, memberPointer) in _members(raw, pointer)) {
+      final schema = _parse(
+        schemaMap(member, memberPointer),
+        memberPointer,
+        null,
+        inherit: true,
+      );
+      if (isUntypedSchema(schema)) continue;
+      if (isCyclicRef(schema) || _isObjectLike(schema)) {
+        shared.add(schema);
+      } else {
+        warnings.add(
+          '${_describe(name, pointer)}: the "allOf" member at "$memberPointer" '
+          'is not an object, so it is not part of the generated variants.',
+        );
+      }
+    }
+    return shared;
+  }
+
+  /// Whether [schema] is an object, so that it can be composed with others.
+  static bool _isObjectLike(SchemaObject schema) => switch (aliasTarget(
+    schema,
+  )) {
+    ObjectSchema() || AnySchema() => true,
+    final AllOfSchema composition =>
+      isUntypedSchema(composition) || _hasObjectMember(composition),
+    _ => false,
+  };
 
   /// Whether the `type` next to a composition keyword lets `null` through:
   /// true when there is none, or when it is `'null'` or a type array that
@@ -626,23 +1059,14 @@ final class SchemaParser {
         final type => type == 'null',
       };
 
-  List<SchemaObject> _parseBranches(List<dynamic> branches, String pointer) {
+  /// The branches of a union; `null` for a `false` one, which never matches.
+  List<SchemaObject?> _parseBranches(List<dynamic> branches, String pointer) {
     return [
       for (var i = 0; i < branches.length; i++)
-        switch (branches[i]) {
-          final Map<dynamic, dynamic> branch => _parse(
-            Map<String, dynamic>.from(branch),
-            '$pointer/$i',
-            null,
-          ),
-          final branch =>
-            throw OpenApiParseException(
-              'A branch must be a schema object, not ${branch is bool ? 'the '
-                      'boolean schema `$branch`' : '`$branch`'}.',
-              jsonPointer: '$pointer/$i',
-              sourceSpan: _sourceMap.spanAt('$pointer/$i'),
-            ),
-        },
+        if (_refResolver.isNever(branches[i], '$pointer/$i'))
+          null
+        else
+          _parse(schemaMap(branches[i], '$pointer/$i'), '$pointer/$i', null),
     ];
   }
 
@@ -656,6 +1080,7 @@ final class SchemaParser {
     required String keyword,
     required bool isNullable,
     required List<int> sourceIndices,
+    required List<SchemaObject> shared,
   }) {
     // A single-branch union in an inline position (a parameter, a body) is
     // just that branch with extra ceremony: collapse it instead of generating
@@ -674,6 +1099,19 @@ final class SchemaParser {
     if (variants.length == 1 &&
         raw['discriminator'] == null &&
         (name == null || (isNullable && variants.single.name != null))) {
+      final branch = variants.single;
+      if (shared.isNotEmpty) {
+        if (!isCyclicRef(branch) && !_isObjectLike(branch)) {
+          warnings.add(_notMerged(_describe(name, pointer)));
+        } else if (!_addsNothing(branch, shared, null, pointer)) {
+          return AllOfSchema(
+            name: name,
+            description: _descriptionOf(raw, name),
+            schemas: _compose(branch, shared, pointer),
+            isNullable: isNullable,
+          );
+        }
+      }
       return _collapseBranch(
         variants.single,
         raw['description'] as String?,
@@ -691,6 +1129,9 @@ final class SchemaParser {
         (type is List && type.contains('integer') && !type.contains('number'));
     if (raw['discriminator'] == null &&
         _isIntegerOrNumber(variants, integerOnly: integerOnly)) {
+      if (shared.isNotEmpty) {
+        warnings.add(_notMerged(_describe(name, pointer)));
+      }
       return PrimitiveSchema(
         name: name,
         description: raw['description'] as String?,
@@ -718,24 +1159,33 @@ final class SchemaParser {
       if (rawMapping != null) {
         discriminatorMapping = {
           for (final MapEntry(:key, :value) in rawMapping.entries)
-            key.toString():
-                _refResolver.pointerTargetName(
+            // The branch of a `false` schema is dropped, and so is its value.
+            if (!'$value'.startsWith('#') ||
+                !_refResolver.isNever({
+                  r'$ref': '$value',
+                }, '$pointer/discriminator/mapping/$key'))
+              key.toString():
+                  _refResolver.pointerTargetName(
+                    value.toString(),
+                    '$pointer/discriminator/mapping/$key',
+                  ) ??
                   value.toString(),
-                  '$pointer/discriminator/mapping/$key',
-                ) ??
-                value.toString(),
         };
       }
 
       // Validate discriminator: every resolved variant must have the property
       // Run AFTER resolution (variants list is now resolved) — Pitfall 7
-      _validateDiscriminator(
-        variants,
-        discriminatorPropertyName,
-        pointer,
-        keyword,
-        sourceIndices,
-      );
+      if (!shared.any(
+        (s) => _hasDiscriminatorProperty(s, discriminatorPropertyName!),
+      )) {
+        _validateDiscriminator(
+          variants,
+          discriminatorPropertyName,
+          pointer,
+          keyword,
+          sourceIndices,
+        );
+      }
 
       final rawDefault = discriminatorMap['defaultMapping'];
       if (rawDefault is String) {
@@ -766,6 +1216,7 @@ final class SchemaParser {
     }
 
     return OneOfSchema(
+      shared: shared,
       name: name,
       description: _descriptionOf(raw, name),
       isNullable: isNullable,
@@ -934,6 +1385,8 @@ final class SchemaParser {
         schemas: schema.schemas,
       ),
       OneOfSchema() => OneOfSchema(
+        shared: schema.shared,
+        implicitNames: schema.implicitNames,
         name: name,
         description: description,
         isNullable: isNullable,
@@ -983,6 +1436,9 @@ final class SchemaParser {
     return switch (schema) {
       ObjectSchema() => schema.properties.any((p) => p.specName == property),
       AllOfSchema() => schema.schemas.any(
+        (s) => _hasDiscriminatorProperty(s, property),
+      ),
+      OneOfSchema() => schema.shared.any(
         (s) => _hasDiscriminatorProperty(s, property),
       ),
       _ => false,
@@ -1068,7 +1524,9 @@ final class SchemaParser {
     bool isNullable,
   ) {
     final itemsRaw = raw['items'];
-    if (itemsRaw is! Map && specVersion.startsWith('3.0')) {
+    if (itemsRaw is! Map &&
+        itemsRaw is! bool &&
+        specVersion.startsWith('3.0')) {
       throw OpenApiParseException(
         'Array schema is missing required "items" field.',
         jsonPointer: '$pointer/items',
@@ -1091,7 +1549,7 @@ final class SchemaParser {
             ? (itemsRaw, '$pointer/items')
             : _commonElement(raw, tuple, pointer) ?? (null, '$pointer/items');
     final items =
-        itemSchema is Map
+        itemSchema is Map && !_refResolver.isNever(itemSchema, itemPointer)
             ? _parse(Map<String, dynamic>.from(itemSchema), itemPointer, null)
             : const AnySchema();
     var description = _descriptionOf(raw, name);
@@ -1205,6 +1663,7 @@ final class SchemaParser {
   /// [pointer] identifies the document that owns the schema and its inline
   /// subschemas.
   String _shapeOf(Object? schema, String pointer) {
+    if (schema == true) return _shapeOf(const <String, Object>{}, pointer);
     if (schema is! Map) return jsonEncode(schema);
     final entries = {
       for (final MapEntry(:key, :value) in schema.entries)
@@ -1317,14 +1776,23 @@ final class SchemaParser {
     final properties = <SchemaProperty>[];
 
     if (rawProperties != null) {
-      rawProperties.forEach((key, value) {
+      rawProperties.forEach((key, raw) {
         final propName = key.toString();
         final propPointer = '$pointer/properties/${_encode(propName)}';
-        final propSchema = _parse(
-          Map<String, dynamic>.from(value as Map),
-          propPointer,
-          null,
-        );
+        // A `false` property is never present.
+        if (_refResolver.isNever(raw, propPointer)) {
+          if (requiredList.contains(propName)) {
+            throw OpenApiParseException(
+              'Property "$propName" is required, but its schema is `false`, '
+              'which no value matches.',
+              jsonPointer: propPointer,
+              sourceSpan: _sourceMap.spanAt(propPointer),
+            );
+          }
+          return;
+        }
+        final value = schemaMap(raw, propPointer);
+        final propSchema = _parse(value, propPointer, null);
         properties.add(
           SchemaProperty(
             specName: propName,
@@ -1397,7 +1865,9 @@ final class SchemaParser {
       if (patterns != null)
         for (final MapEntry(:key, :value) in patterns.entries)
           (value, '$pointer/patternProperties/${_encode('$key')}'),
-      if (additional is Map) (additional, '$pointer/additionalProperties'),
+      if (additional is Map &&
+          !_refResolver.isNever(additional, '$pointer/additionalProperties'))
+        (additional, '$pointer/additionalProperties'),
     ];
     final values = <SchemaObject>[];
     var untyped = false;
@@ -1422,7 +1892,10 @@ final class SchemaParser {
     }
     if (additional == true) return true;
     if (untyped) return const AnySchema();
-    if (values.isEmpty) return additional is bool ? additional : null;
+    if (values.isEmpty) {
+      if (additional is bool) return additional;
+      return additional is Map && sources.isEmpty ? false : null;
+    }
     if (values.length == 1) return values.single;
     return _commonValue(values, '$pointer/patternProperties');
   }
@@ -1490,6 +1963,7 @@ final class SchemaParser {
     Iterable<ObjectSchema> objects(SchemaObject member) => switch (member) {
       ObjectSchema() => [member],
       AllOfSchema() when seen.add(member) => member.schemas.expand(objects),
+      OneOfSchema(:final shared) => shared.expand(objects),
       _ => const [],
     };
     final all = objects(schema).toList();
@@ -1637,6 +2111,7 @@ final class SchemaParser {
         );
       case (final OneOfSchema known, final OneOfSchema other):
         shared = OneOfSchema(
+          shared: known.shared,
           description: known.description,
           isNullable: known.isNullable,
           isAnyOf: known.isAnyOf,
@@ -1692,6 +2167,7 @@ final class SchemaParser {
             [value, discriminatorMapping![value]],
         ],
         ...variants.map((v) => member(v)),
+        if (schema.shared.isNotEmpty) ['shared', ...schema.shared.map(member)],
       ],
       ObjectSchema(
         :final properties,
@@ -1766,6 +2242,10 @@ final class SchemaParser {
         );
       case OneOfSchema(:final variants):
         return OneOfSchema(
+          shared: [
+            for (final member in schema.shared)
+              member.name == null ? _nameMembers(member, owner) : member,
+          ],
           name: schema.name,
           description: schema.description,
           isNullable: schema.isNullable,
@@ -2039,7 +2519,7 @@ final class SchemaParser {
     while (first is Map && first['allOf'] is List) {
       first = (first['allOf'] as List).first;
     }
-    return first is Map && !first.containsKey(r'$ref');
+    return first == true || first is Map && !first.containsKey(r'$ref');
   }
 
   /// Whether no member declares an `additionalProperties` policy.
@@ -2058,6 +2538,7 @@ final class SchemaParser {
     final seen = Set<AllOfSchema>.identity();
     bool visit(SchemaObject member) =>
         member is ObjectSchema ||
+        (member is OneOfSchema && member.shared.isNotEmpty) ||
         (member is AllOfSchema &&
             seen.add(member) &&
             member.schemas.any(visit));

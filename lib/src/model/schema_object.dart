@@ -180,7 +180,24 @@ final class OneOfSchema extends SchemaObject {
   /// Original branch positions when null branches were removed.
   final List<int>? sourceIndices;
 
+  /// What is declared beside the union (`properties`, `required`, `allOf`,
+  /// ...) and so applies to every variant. The parser makes each object variant
+  /// the `allOf` of itself and these.
+  final List<SchemaObject> shared;
+
+  /// The implicit discriminator value of the variants whose spec name is not
+  /// it: the branch's component name for a variant made of it and [shared],
+  /// `null` for an inline branch, which has none.
+  final Map<String, String?> implicitNames;
+
+  /// The discriminator value that selects the variant [specName] without a
+  /// `mapping` entry.
+  String? implicitNameOf(String specName) =>
+      implicitNames.containsKey(specName) ? implicitNames[specName] : specName;
+
   const OneOfSchema({
+    this.shared = const [],
+    this.implicitNames = const {},
     this.sourceIndices,
     super.name,
     super.description,

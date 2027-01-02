@@ -199,7 +199,7 @@ components:
         'type: object\nproperties:\n  name:\n    \$ref: "$ref"',
       );
       write('nested/bad.yaml', 'foo: [');
-      write('nested/file.yaml', 'List: [true]');
+      write('nested/file.yaml', 'List: [1]');
       expect(
         () => build(r'''
 components:
